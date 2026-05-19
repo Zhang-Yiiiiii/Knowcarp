@@ -1,0 +1,17 @@
+.venv/
+
+# ----- Python caches and build artifacts ------
+__pycache__/
+
+# ----- Environment / secrets ------
+.env
+
+# ----- Project data and runtime stores ------
+data/index/
+logs/
+
+# ----- Packaging and distribution ------
+backend/knowcarp.egg-info/
+
+# ----- Misc / project-specific ------
+CLAUDE.md
