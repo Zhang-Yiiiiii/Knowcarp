@@ -29,9 +29,7 @@ class ChatModelFactory:
         """
 
         if not self._config.llm_api_key:
-            raise RuntimeError(
-                "未配置 LLM_API_KEY 或 API_KEY，请补充模型访问配置。"
-            )
+            raise RuntimeError("未配置 LLM_API_KEY 或 API_KEY，请补充模型访问配置。")
 
         model_kwargs = {"api_key": self._config.llm_api_key, "temperature": 0}
         if self._config.llm_base_url:

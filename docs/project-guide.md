@@ -141,11 +141,22 @@ KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 F
 推荐使用的字段：
 
 ```env
-API_KEY=
-MODEL=gpt-5-nano
-API_BASE=https://api.ohmygpt.com/v1
+# LLM
+LLM_PROVIDER=openai
+LLM_MODEL=gpt-5-nano
+LLM_API_KEY=
+LLM_BASE_URL=https://api.ohmygpt.com/v1
+
+# RAG
 EMBEDDING_MODEL=BAAI/bge-small-zh-v1.5
+
+# Storage
+CHECKPOINT_SQLITE_PATH=data/state/langgraph_checkpoint.sqlite3
+APP_SQLITE_PATH=data/state/knowcarp.sqlite3
 ```
+
+当前推荐统一使用 `LLM_*` 变量名。历史变量 `API_KEY`、`MODEL`、`API_BASE`
+仅作为兼容别名保留。
 
 ## 6. 调用方式
 

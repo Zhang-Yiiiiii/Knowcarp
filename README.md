@@ -58,15 +58,31 @@ python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8011
 项目标准变量名如下：
 
 ```env
+# App
 APP_ENV=development
-API_KEY=
-MODEL=gpt-5-nano
-API_BASE=
+
+# LLM
+LLM_PROVIDER=openai
+LLM_MODEL=gpt-5-nano
+LLM_API_KEY=
+LLM_BASE_URL=
+
+# RAG
 EMBEDDING_MODEL=BAAI/bge-small-zh-v1.5
 CHUNK_SIZE=512
 CHUNK_OVERLAP=64
 SIMILARITY_TOP_K=4
+
+# Storage
+CHECKPOINT_SQLITE_PATH=data/state/langgraph_checkpoint.sqlite3
+APP_SQLITE_PATH=data/state/knowcarp.sqlite3
+
+# Agent runtime
+AGENT_MAX_ITERATIONS=4
 ```
+
+当前推荐统一使用 `LLM_*` 变量名。历史变量 `API_KEY`、`MODEL`、`API_BASE`
+仍保留兼容，但不建议继续作为主配置写法。
 
 ## 快速开始
 
