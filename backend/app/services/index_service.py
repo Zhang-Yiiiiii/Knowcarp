@@ -1,6 +1,5 @@
 """Index build and load service for the campus knowledge base."""
 
-from datetime import datetime
 from pathlib import Path
 import shutil
 
@@ -12,6 +11,7 @@ from llama_index.embeddings.huggingface import HuggingFaceEmbedding
 from app.config import settings
 from app.ingest.loaders import load_documents
 from app.models.schemas import BuildIndexResponse
+from app.utils.time_utils import utc_now
 
 
 class IndexService:
@@ -75,7 +75,7 @@ class IndexService:
             collection_name=settings.collection_name,
             source_dir=str(data_dir),
             document_count=len(documents),
-            indexed_at=datetime.utcnow(),
+            indexed_at=utc_now(),
         )
 
     def load_index(self) -> VectorStoreIndex:

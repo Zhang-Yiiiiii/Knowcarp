@@ -2,10 +2,10 @@
 
 import json
 from collections import Counter
-from datetime import datetime
 
 from app.config import settings
 from app.models.schemas import HotQuestionItem
+from app.utils.time_utils import utc_now
 
 
 class QueryLogService:
@@ -30,7 +30,7 @@ class QueryLogService:
             "question": question.strip(),
             "user_id": user_id,
             "mode": mode,
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": utc_now().isoformat(),
         }
         with self.log_path.open("a", encoding="utf-8") as file:
             file.write(json.dumps(record, ensure_ascii=False) + "\n")

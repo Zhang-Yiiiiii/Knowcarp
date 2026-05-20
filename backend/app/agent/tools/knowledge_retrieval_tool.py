@@ -9,8 +9,10 @@ from langchain_core.documents import Document
 from langchain_core.tools import BaseTool
 from pydantic import BaseModel, Field
 
+from app.config import settings
 from app.rag.retriever import build_retriever
 from app.rag.source_nodes import get_source_node_metadata, get_source_node_text
+from app.utils.text_utils import format_retrieved_context
 
 
 class KnowledgeRetrievalToolInput(BaseModel):
@@ -61,7 +63,7 @@ class KnowledgeRetrievalTool:
         )
         def retrieve_campus_knowledge(question: str) -> tuple[str, list[Document]]:
             """Retrieve relevant snippets from the campus knowledge base."""
-
+            # TODO 当前检索结果直接返回给模型，后续可以考虑增加一些简单的过滤和排序逻辑
             return self.retrieve(question)
 
         return retrieve_campus_knowledge
@@ -82,19 +84,8 @@ class KnowledgeRetrievalTool:
     def _serialize_documents(self, documents: list[Document]) -> str:
         """Serialize retrieved documents into model-facing context text."""
 
-        if not documents:
-            return (
-                "<retrieved_context>\n"
-                "No relevant context was retrieved from the campus knowledge "
-                "base.\n"
-                "</retrieved_context>"
-            )
-
-        lines = ["<retrieved_context>"]
-        for document in documents:
-            lines.append(f"Source: {document.metadata}")
-            lines.append("Content:")
-            lines.append(document.page_content)
-            lines.append("")
-        lines.append("</retrieved_context>")
-        return "\n".join(lines).strip()
+        return format_retrieved_context(
+            documents,
+            max_documents=settings.similarity_top_k,
+            per_document_limit=1200,
+        )

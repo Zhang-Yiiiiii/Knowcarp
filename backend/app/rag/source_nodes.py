@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 from typing import Any
 
 
@@ -25,11 +26,14 @@ def get_source_node_text(source_node: Any) -> str:
     get_content = getattr(node, "get_content", None)
     if callable(get_content):
         try:
+            signature = inspect.signature(get_content)
+        except (TypeError, ValueError):
+            return str(get_content())
+        if "metadata_mode" in signature.parameters:
             from llama_index.core.schema import MetadataMode
 
             return str(get_content(metadata_mode=MetadataMode.NONE))
-        except TypeError:
-            return str(get_content())
+        return str(get_content())
 
     page_content = getattr(node, "page_content", None)
     if page_content is not None:

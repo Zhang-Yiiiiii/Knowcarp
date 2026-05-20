@@ -1,5 +1,6 @@
 """Tests for CampusAgent chat behavior."""
 
+from datetime import datetime, timezone
 from pathlib import Path
 import sys
 
@@ -241,6 +242,61 @@ def test_campus_agent_falls_back_to_legacy_answer_without_llm(
     assert query_log.records == [
         ("宿舍门禁时间是什么时候？", "user-1", "retrieval-only")
     ]
+
+
+def test_campus_agent_records_distinct_turn_timestamps(monkeypatch) -> None:
+    """Persist separate user and assistant timestamps for one chat turn."""
+
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    config = Settings(_env_file=None)
+    query_log = _FakeQueryLogService()
+    conversation_store = _FakeConversationStore()
+    timestamps = iter(
+        [
+            datetime(2026, 5, 20, 10, 0, 0, tzinfo=timezone.utc),
+            datetime(2026, 5, 20, 10, 0, 3, tzinfo=timezone.utc),
+        ]
+    )
+
+    def _legacy_answerer(_: str) -> RetrievedAnswer:
+        return RetrievedAnswer(
+            answer="图书馆借阅区工作日开放到 22:00。",
+            mode="retrieval-only",
+            sources=[],
+        )
+
+    agent = CampusAgent(
+        config=config,
+        query_log_service_=query_log,
+        legacy_answerer=_legacy_answerer,
+        conversation_store_=conversation_store,
+        clock=lambda: next(timestamps),
+    )
+
+    response = agent.chat(
+        ChatRequest(message=ChatRequestMessage(content="图书馆几点关门？"))
+    )
+
+    saved_turn = conversation_store.saved_turns[0]
+    assert saved_turn["user_created_at"] == datetime(
+        2026,
+        5,
+        20,
+        10,
+        0,
+        0,
+        tzinfo=timezone.utc,
+    )
+    assert saved_turn["assistant_created_at"] == datetime(
+        2026,
+        5,
+        20,
+        10,
+        0,
+        3,
+        tzinfo=timezone.utc,
+    )
+    assert response.message.created_at == saved_turn["assistant_created_at"]
 
 
 def test_campus_agent_streams_chat_events_when_llm_is_configured(

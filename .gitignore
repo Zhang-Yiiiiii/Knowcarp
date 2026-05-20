@@ -2,6 +2,7 @@
 
 # ----- Python caches and build artifacts ------
 __pycache__/
+.pytest_cache
 
 # ----- Environment / secrets ------
 .env

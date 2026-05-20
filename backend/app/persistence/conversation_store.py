@@ -14,6 +14,7 @@ from app.models.schemas import (
     ConversationSummary,
     SourceSnippet,
 )
+from app.utils.text_utils import truncate_text
 
 
 class ConversationStore:
@@ -33,6 +34,7 @@ class ConversationStore:
         knowledge_base_id: str,
         user_message_id: str,
         user_content: str,
+        user_created_at: datetime,
         assistant_message_id: str,
         assistant_content: str,
         assistant_created_at: datetime,
@@ -42,9 +44,10 @@ class ConversationStore:
         """Persist one complete user/assistant turn into SQLite."""
 
         self._ensure_schema()
-        created_at = assistant_created_at.isoformat()
-        title = self._truncate_text(user_content, limit=80)
-        preview = self._truncate_text(assistant_content, limit=120)
+        user_created_at_text = user_created_at.isoformat()
+        assistant_created_at_text = assistant_created_at.isoformat()
+        title = truncate_text(user_content, limit=80)
+        preview = truncate_text(assistant_content, limit=120)
         sources_json = json.dumps(
             [source.model_dump(mode="json") for source in sources],
             ensure_ascii=False,
@@ -76,9 +79,9 @@ class ConversationStore:
                     user_id,
                     knowledge_base_id,
                     title,
-                    created_at,
-                    created_at,
-                    created_at,
+                    user_created_at_text,
+                    assistant_created_at_text,
+                    assistant_created_at_text,
                     preview,
                 ),
             )
@@ -100,7 +103,7 @@ class ConversationStore:
                     conversation_id,
                     "user",
                     user_content,
-                    created_at,
+                    user_created_at_text,
                     None,
                     None,
                     "[]",
@@ -124,7 +127,7 @@ class ConversationStore:
                     conversation_id,
                     "assistant",
                     assistant_content,
-                    created_at,
+                    assistant_created_at_text,
                     user_message_id,
                     mode,
                     sources_json,
@@ -138,7 +141,7 @@ class ConversationStore:
                 """,
                 (conversation_id,),
             ).fetchone()
-            message_count = int(row["message_count"] if row is not None else 0)
+            message_count = int(row["message_count"])
             connection.execute(
                 """
                 UPDATE conversations
@@ -150,8 +153,8 @@ class ConversationStore:
                 """,
                 (
                     message_count,
-                    created_at,
-                    created_at,
+                    assistant_created_at_text,
+                    assistant_created_at_text,
                     preview,
                     conversation_id,
                 ),
@@ -311,14 +314,6 @@ class ConversationStore:
             mode=row["mode"],
             sources=[SourceSnippet(**item) for item in source_items],
         )
-
-    def _truncate_text(self, text: str, limit: int) -> str:
-        """Collapse whitespace and shorten stored text previews."""
-
-        compact = " ".join(text.split())
-        if len(compact) <= limit:
-            return compact
-        return compact[: limit - 3] + "..."
 
 
 conversation_store = ConversationStore()

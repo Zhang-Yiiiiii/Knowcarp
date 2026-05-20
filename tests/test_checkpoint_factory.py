@@ -1,5 +1,6 @@
 """Tests for LangGraph checkpoint factory helpers."""
 
+import sqlite3
 from pathlib import Path
 import sys
 
@@ -59,3 +60,31 @@ def test_checkpoint_factory_round_trips_checkpoint_metadata(
     assert checkpoint_tuple.metadata["counters_since_delta_snapshot"] == {
         "messages": (1, 2)
     }
+
+
+def test_checkpoint_factory_persists_metadata_without_pickle(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    """Store checkpoint metadata in the safer JSON envelope format."""
+
+    checkpoint_path = tmp_path / "state" / "langgraph_checkpoint.sqlite3"
+    monkeypatch.setenv("CHECKPOINT_SQLITE_PATH", str(checkpoint_path))
+
+    config = Settings(_env_file=None)
+    saver = CheckpointFactory(config).build()
+    saver.put(
+        config={"configurable": {"thread_id": "thread-2", "checkpoint_ns": ""}},
+        checkpoint=empty_checkpoint(),
+        metadata={"source": "input", "step": 1},
+        new_versions={},
+    )
+
+    with sqlite3.connect(checkpoint_path) as connection:
+        row = connection.execute(
+            "SELECT metadata FROM checkpoints WHERE thread_id = ?",
+            ("thread-2",),
+        ).fetchone()
+
+    assert row is not None
+    assert bytes(row[0]).startswith(b"jsonplus:")

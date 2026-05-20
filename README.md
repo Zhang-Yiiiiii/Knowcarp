@@ -32,7 +32,7 @@ KnowCarp 是“校园生活百事通”项目，目标是把校园 FAQ 和常见
 - [backend/app/agent/tools/knowledge_retrieval_tool.py](backend/app/agent/tools/knowledge_retrieval_tool.py)：将现有 LlamaIndex 检索器包装为 agent 可调用工具。
 - [backend/app/persistence/conversation_store.py](backend/app/persistence/conversation_store.py)：会话与消息历史的 SQLite 持久化层。
 - [backend/app/ingest/loaders.py](backend/app/ingest/loaders.py)：原始文档装载逻辑。
-- [backend/app/ingest/pipeline.py](backend/app/ingest/pipeline.py)：索引构建与加载。
+- [backend/app/services/index_service.py](backend/app/services/index_service.py)：索引构建、加载与 LlamaIndex 运行时配置。
 - [backend/app/rag/answering.py](backend/app/rag/answering.py)：无 LLM 配置时的 retrieval-only 回退路径。
 - [backend/app/rag/source_nodes.py](backend/app/rag/source_nodes.py)：统一提取检索节点文本与元数据，隔离 LlamaIndex 细节。
 - [backend/app/services/query_log.py](backend/app/services/query_log.py)：查询日志与热点统计。

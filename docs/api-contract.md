@@ -174,8 +174,6 @@ data: {"detail":"错误信息"}
 - `message.completed` 的 `data` 结构与同步聊天接口响应体一致
 - 流式接口中的运行时错误以 `error` 事件返回，而不是 HTTP 4xx/5xx 响应体
 
-### 3.5 热点问题接口
-
 ### 3.5 会话列表接口
 
 `GET /chat/conversations?user_id=frontend-demo-user&limit=10`

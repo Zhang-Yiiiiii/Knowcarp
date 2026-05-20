@@ -136,10 +136,9 @@ def _build_client() -> TestClient:
     return TestClient(app)
 
 
-def test_create_chat_message_route(monkeypatch) -> None:
+def test_create_chat_message_route() -> None:
     """Return the assistant message payload from the sync chat endpoint."""
 
-    del monkeypatch
     client = _build_client()
 
     response = client.post(
@@ -157,10 +156,9 @@ def test_create_chat_message_route(monkeypatch) -> None:
     assert payload["message"]["content"] == "图书馆借阅区开放到 22:00。"
 
 
-def test_stream_chat_message_route(monkeypatch) -> None:
+def test_stream_chat_message_route() -> None:
     """Serialize chat events as SSE chunks for the stream endpoint."""
 
-    del monkeypatch
     client = _build_client()
 
     with client.stream(
@@ -180,10 +178,9 @@ def test_stream_chat_message_route(monkeypatch) -> None:
     assert '"conversation_id": "conv-route-1"' in body
 
 
-def test_list_chat_conversations_route(monkeypatch) -> None:
+def test_list_chat_conversations_route() -> None:
     """Return persisted conversation summaries for the frontend."""
 
-    del monkeypatch
     client = _build_client()
 
     response = client.get(
@@ -197,10 +194,9 @@ def test_list_chat_conversations_route(monkeypatch) -> None:
     assert payload["items"][0]["message_count"] == 2
 
 
-def test_get_chat_conversation_messages_route(monkeypatch) -> None:
+def test_get_chat_conversation_messages_route() -> None:
     """Return persisted message history for one conversation."""
 
-    del monkeypatch
     client = _build_client()
 
     response = client.get("/chat/conversations/conv-route-1/messages")

@@ -3,6 +3,7 @@
 from app.models.schemas import RetrievedAnswer, SourceSnippet
 from app.rag.retriever import build_retriever
 from app.rag.source_nodes import get_source_node_metadata, get_source_node_text
+from app.utils.text_utils import truncate_text
 
 
 def answer_question(question: str) -> RetrievedAnswer:
@@ -32,7 +33,7 @@ def _to_source_snippet(source_node) -> SourceSnippet:
     return SourceSnippet(
         source_path=str(metadata.get("source_path", "")),
         file_name=str(metadata.get("file_name", "")),
-        snippet=_truncate_text(text),
+        snippet=truncate_text(text),
         score=getattr(source_node, "score", None),
     )
 
@@ -55,12 +56,3 @@ def _fallback_answer(sources: list[SourceSnippet]) -> str:
         label = source.file_name or source.source_path or f"片段 {index}"
         lines.append(f"{index}. {label}: {source.snippet}")
     return "\n".join(lines)
-
-
-def _truncate_text(text: str, limit: int = 240) -> str:
-    """Collapse whitespace and truncate long snippets for API responses."""
-
-    compact = " ".join(text.split())
-    if len(compact) <= limit:
-        return compact
-    return compact[: limit - 3] + "..."

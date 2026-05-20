@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any, Callable, Iterator
 from uuid import uuid4
 
@@ -27,6 +27,8 @@ from app.models.schemas import (
 from app.persistence.conversation_store import ConversationStore, conversation_store
 from app.rag.answering import answer_question
 from app.services.query_log import QueryLogService, query_log_service
+from app.utils.text_utils import format_retrieved_context, truncate_text
+from app.utils.time_utils import utc_now
 
 
 @dataclass(frozen=True)
@@ -37,7 +39,7 @@ class _ChatContext:
     user_message_id: str
     assistant_message_id: str
     knowledge_base_id: str
-    created_at: datetime
+    user_created_at: datetime
 
 
 class CampusAgent:
@@ -51,6 +53,7 @@ class CampusAgent:
         agent_runtime: Any | None = None,
         retrieval_tool: KnowledgeRetrievalTool | None = None,
         conversation_store_: ConversationStore = conversation_store,
+        clock: Callable[[], datetime] = utc_now,
     ) -> None:
         """Store the dependencies used to answer campus questions.
 
@@ -61,6 +64,7 @@ class CampusAgent:
             agent_runtime: Optional prebuilt runtime for tests or overrides.
             retrieval_tool: Optional retrieval adapter for tests or overrides.
             conversation_store_: Persistence adapter for chat history.
+            clock: Time provider used for persisted timestamps.
         """
 
         self._config = config
@@ -69,6 +73,7 @@ class CampusAgent:
         self._agent_runtime = agent_runtime
         self._retrieval_tool = retrieval_tool
         self._conversation_store = conversation_store_
+        self._clock = clock
 
     def chat(self, request: ChatRequest) -> ChatResponse:
         """Create one assistant reply for the incoming chat message."""
@@ -79,7 +84,7 @@ class CampusAgent:
         else:
             response = self._chat_with_legacy(request, context)
 
-        self._record_chat_turn(request, response)
+        self._record_chat_turn(request, response, context)
         return response
 
     def stream_chat(self, request: ChatRequest) -> Iterator[ChatStreamEvent]:
@@ -104,7 +109,7 @@ class CampusAgent:
                     response = yield from self._stream_with_agent(request, context)
                 else:
                     response = yield from self._stream_with_legacy(request, context)
-                self._record_chat_turn(request, response)
+                self._record_chat_turn(request, response, context)
             except RuntimeError as exc:
                 yield ChatStreamEvent(event="error", data={"detail": str(exc)})
 
@@ -292,7 +297,7 @@ class CampusAgent:
             user_message_id=user_message_id,
             assistant_message_id=str(uuid4()),
             knowledge_base_id=knowledge_base_id,
-            created_at=datetime.now(timezone.utc),
+            user_created_at=self._clock(),
         )
 
     def _resolve_knowledge_base_id(self, request: ChatRequest) -> str:
@@ -338,14 +343,12 @@ class CampusAgent:
             "以下是系统预先从校园知识库中检索到的相关内容。",
             "请优先基于这些内容回答；如果仍不够，再继续调用检索工具。",
             "",
-            "<retrieved_context>",
+            format_retrieved_context(
+                retrieved_documents,
+                max_documents=self._config.similarity_top_k,
+                per_document_limit=1200,
+            ),
         ]
-        for document in retrieved_documents:
-            lines.append(f"Source: {document.metadata}")
-            lines.append("Content:")
-            lines.append(document.page_content)
-            lines.append("")
-        lines.append("</retrieved_context>")
         return "\n".join(lines).strip()
 
     def _build_agent_config(self, context: _ChatContext) -> dict[str, Any]:
@@ -353,7 +356,12 @@ class CampusAgent:
 
         return {"configurable": {"thread_id": context.conversation_id}}
 
-    def _record_chat_turn(self, request: ChatRequest, response: ChatResponse) -> None:
+    def _record_chat_turn(
+        self,
+        request: ChatRequest,
+        response: ChatResponse,
+        context: _ChatContext,
+    ) -> None:
         """Persist the user message metadata for later analytics."""
 
         self._conversation_store.save_turn(
@@ -362,6 +370,7 @@ class CampusAgent:
             knowledge_base_id=response.knowledge_base_id,
             user_message_id=response.message.parent_message_id,
             user_content=request.message.content,
+            user_created_at=context.user_created_at,
             assistant_message_id=response.message.message_id,
             assistant_content=response.message.content,
             assistant_created_at=response.message.created_at,
@@ -390,7 +399,7 @@ class CampusAgent:
                 message_id=context.assistant_message_id,
                 role="assistant",
                 content=answer,
-                created_at=context.created_at,
+                created_at=self._clock(),
                 parent_message_id=context.user_message_id,
             ),
             mode=mode,
@@ -481,7 +490,7 @@ class CampusAgent:
         return SourceSnippet(
             source_path=str(metadata.get("source_path", "")),
             file_name=str(metadata.get("file_name", "")),
-            snippet=self._truncate_text(document.page_content),
+            snippet=truncate_text(document.page_content),
             score=score_value,
         )
 
@@ -534,14 +543,6 @@ class CampusAgent:
             return ""
 
         return str(content).strip()
-
-    def _truncate_text(self, text: str, limit: int = 240) -> str:
-        """Collapse whitespace and truncate long snippets for API responses."""
-
-        compact = " ".join(text.split())
-        if len(compact) <= limit:
-            return compact
-        return compact[: limit - 3] + "..."
 
 
 campus_agent = CampusAgent()

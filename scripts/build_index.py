@@ -11,7 +11,7 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from app.config import settings
-from app.ingest.pipeline import build_index_from_directory
+from app.services.index_service import index_service
 
 
 def main() -> None:
@@ -22,7 +22,10 @@ def main() -> None:
         ValueError: Raised when no supported source files are available.
     """
 
-    result = build_index_from_directory(settings.raw_data_dir, reset_index=True)
+    result = index_service.build_index_from_directory(
+        settings.raw_data_dir,
+        reset_index=True,
+    )
     print(result.model_dump_json(indent=2))
 
 

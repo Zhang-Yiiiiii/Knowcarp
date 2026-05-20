@@ -50,7 +50,7 @@ KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 F
 ```text
 原始文档(data/raw)
     -> loaders.py 装载文档
-    -> pipeline.py 切分与建索引
+  -> index_service.py 配置切分器并建索引
     -> data/index 持久化索引
     -> 用户发送 chat message
     -> CampusAgent 统一入口
@@ -71,7 +71,7 @@ KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 F
 - [backend/app/ingest/loaders.py](backend/app/ingest/loaders.py)
   负责加载 FAQ JSON/CSV 和普通文档。
 
-- [backend/app/ingest/pipeline.py](backend/app/ingest/pipeline.py)
+- [backend/app/services/index_service.py](backend/app/services/index_service.py)
   负责初始化 LlamaIndex、构建索引以及加载持久化索引。
 
 - [backend/app/rag/retriever.py](backend/app/rag/retriever.py)
