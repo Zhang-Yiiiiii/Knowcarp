@@ -1,8 +1,10 @@
 """Factories for configured LLM clients."""
 
+from langchain_core.language_models import BaseChatModel
 from llama_index.llms.openai import OpenAI
 
 from app.config import settings
+from app.llm import ChatModelFactory
 
 
 def build_openai_llm() -> OpenAI:
@@ -24,3 +26,13 @@ def build_openai_llm() -> OpenAI:
         api_base=settings.openai_base_url,
         temperature=0,
     )
+
+
+def build_chat_model() -> BaseChatModel:
+    """Create the configured LangChain chat model.
+
+    Returns:
+        A LangChain chat model configured from the application settings.
+    """
+
+    return ChatModelFactory(settings).build()
