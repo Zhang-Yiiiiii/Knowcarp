@@ -17,6 +17,9 @@ KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 F
 过渡：有 LLM 配置时，系统会进入 Agent 路径；无 LLM 配置时，仍保留
 `retrieval-only` 回退路径。
 
+当前的边界已经进一步收敛：LlamaIndex 只负责文档装载、索引加载和检索，
+不再承担主问答链路中的 LLM 生成职责。
+
 ## 2. 当前能力边界
 
 当前版本已经实现：
@@ -51,6 +54,7 @@ KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 F
     -> data/index 持久化索引
     -> 用户发送 chat message
     -> CampusAgent 统一入口
+  -> conversation_store.py 持久化会话与消息历史
     -> 解析 conversation_id / message_id
     -> (有 LLM 配置) LangChain agent
     -> KnowledgeRetrievalTool 调用 LlamaIndex retriever
@@ -71,14 +75,24 @@ KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 F
   负责初始化 LlamaIndex、构建索引以及加载持久化索引。
 
 - [backend/app/rag/retriever.py](backend/app/rag/retriever.py)
-  负责创建 retriever 和 query engine。
+  负责创建基于本地索引的 retriever。
 
 - [backend/app/rag/answering.py](backend/app/rag/answering.py)
   负责无 LLM 配置时的 `retrieval-only` 回退回答与来源组装。
 
+- [backend/app/rag/source_nodes.py](backend/app/rag/source_nodes.py)
+  负责统一提取检索节点文本与元数据，隔离具体检索框架细节。
+
 - [backend/app/agent/campus_agent.py](backend/app/agent/campus_agent.py)
   负责把聊天请求与日志写入封装为统一服务入口，并处理会话 ID、消息 ID、
-  同步响应、流式事件以及 `retrieval-only` 回退路径。
+  同步响应、流式事件、会话列表、消息历史以及 `retrieval-only` 回退路径。
+
+- [backend/app/persistence/conversation_store.py](backend/app/persistence/conversation_store.py)
+  负责将会话摘要和消息历史持久化到业务 SQLite，供前端会话列表和历史加载使用。
+
+- [backend/app/api/endpoints](backend/app/api/endpoints)
+  负责按 system、knowledge、chat、analytics 划分路由模块，
+  [backend/app/api/routes.py](backend/app/api/routes.py) 只负责聚合。
 
 - [backend/app/agent/runtime/agent_runtime_factory.py](backend/app/agent/runtime/agent_runtime_factory.py)
   负责装配 LangChain agent、模型和 checkpoint。
@@ -231,6 +245,8 @@ python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8011
 - `POST /knowledge/build-index`
 - `POST /chat/messages`
 - `POST /chat/messages/stream`
+- `GET /chat/conversations`
+- `GET /chat/conversations/{conversation_id}/messages`
 - `GET /qa/hot-questions`
 
 ## 7. 返回结构说明

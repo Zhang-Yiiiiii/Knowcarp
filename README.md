@@ -13,10 +13,11 @@ KnowCarp 是“校园生活百事通”项目，目标是把校园 FAQ 和常见
 - 使用 LlamaIndex 构建本地持久化索引，不依赖额外向量数据库服务。
 - 内置中文系统提示词，明确 agent 身份为华南理工大学校园生活百事通。
 - 支持会话式聊天请求，使用 `conversation_id` 承载服务端线程状态。
+- 支持会话列表与历史消息查询，便于前端还原聊天侧边栏和会话详情。
 - 支持同步聊天响应与 SSE 流式输出。
 - 支持两种回答模式：
     - `rag+llm`：配置在线大模型后，由 LangChain agent 负责回答；遇到校内事实型问题、模型不确定的问题或依赖外部知识的问题时，优先调用校园知识库检索工具。
-    - `retrieval-only`：未配置在线模型时，回退到 LlamaIndex 检索结果模式，返回高相关知识片段和来源。
+    - `retrieval-only`：未配置在线模型时，回退到检索结果模式，返回高相关知识片段和来源。
 - 提供命令行入口与 FastAPI 接口，适合本地调试、演示和后续前后端分离扩展。
 - 自动记录问题日志，并提供热点问题查询接口。
 
@@ -25,11 +26,15 @@ KnowCarp 是“校园生活百事通”项目，目标是把校园 FAQ 和常见
 - [backend/app/main.py](backend/app/main.py)：FastAPI 服务入口。
 - [backend/app/config.py](backend/app/config.py)：环境变量与路径配置。
 - [backend/app/agent/campus_agent.py](backend/app/agent/campus_agent.py)：聊天入口编排，负责会话 ID、消息 ID、同步响应、流式事件以及 retrieval-only 回退路径。
+- [backend/app/api/routes.py](backend/app/api/routes.py)：HTTP 路由聚合入口。
+- [backend/app/api/endpoints](backend/app/api/endpoints)：按 system、knowledge、chat、analytics 划分的 HTTP 端点模块。
 - [backend/app/agent/runtime/agent_runtime_factory.py](backend/app/agent/runtime/agent_runtime_factory.py)：LangChain agent 运行时装配。
 - [backend/app/agent/tools/knowledge_retrieval_tool.py](backend/app/agent/tools/knowledge_retrieval_tool.py)：将现有 LlamaIndex 检索器包装为 agent 可调用工具。
+- [backend/app/persistence/conversation_store.py](backend/app/persistence/conversation_store.py)：会话与消息历史的 SQLite 持久化层。
 - [backend/app/ingest/loaders.py](backend/app/ingest/loaders.py)：原始文档装载逻辑。
 - [backend/app/ingest/pipeline.py](backend/app/ingest/pipeline.py)：索引构建与加载。
 - [backend/app/rag/answering.py](backend/app/rag/answering.py)：无 LLM 配置时的 retrieval-only 回退路径。
+- [backend/app/rag/source_nodes.py](backend/app/rag/source_nodes.py)：统一提取检索节点文本与元数据，隔离 LlamaIndex 细节。
 - [backend/app/services/query_log.py](backend/app/services/query_log.py)：查询日志与热点统计。
 - [scripts/build_index.py](scripts/build_index.py)：命令行索引构建脚本。
 - [scripts/ask.py](scripts/ask.py)：命令行聊天脚本。
@@ -237,7 +242,28 @@ curl.exe -N -X POST http://127.0.0.1:8011/chat/messages/stream -H "Content-Type:
 流式接口会返回 `conversation.started`、`message.delta`、`message.completed`
 等 SSE 事件。前端应累计 `message.delta`，并以 `message.completed` 作为最终落盘结果。
 
-### 8. 查询热点问题
+### 8. 查询会话列表
+
+```powershell
+Invoke-RestMethod -Uri "http://127.0.0.1:8011/chat/conversations?user_id=frontend-demo-user&limit=10" -Method Get
+```
+
+返回字段包括：
+
+- `conversation_id`：会话 ID
+- `title`：默认使用首条用户消息生成的会话标题
+- `last_message_preview`：最近一条 assistant 回复摘要
+- `message_count`：当前已持久化消息数
+
+### 9. 查询单个会话的历史消息
+
+```powershell
+Invoke-RestMethod -Uri "http://127.0.0.1:8011/chat/conversations/conv-demo-001/messages" -Method Get
+```
+
+该接口会返回会话元数据和完整消息数组，适合前端初始化聊天详情页。
+
+### 10. 查询热点问题
 
 ```powershell
 Invoke-RestMethod -Uri "http://127.0.0.1:8011/qa/hot-questions?limit=10" -Method Get

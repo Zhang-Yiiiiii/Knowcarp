@@ -1,32 +1,24 @@
-"""Question answering helpers for RAG and retrieval-only modes."""
+"""Question answering helpers for retrieval-only fallback responses."""
 
-from llama_index.core.schema import MetadataMode
-
-from app.config import settings
 from app.models.schemas import RetrievedAnswer, SourceSnippet
-from app.rag.retriever import build_query_engine, build_retriever
+from app.rag.retriever import build_retriever
+from app.rag.source_nodes import get_source_node_metadata, get_source_node_text
 
 
 def answer_question(question: str) -> RetrievedAnswer:
-    """Answer a question with LLM synthesis or retrieval-only fallback.
+    """Answer a question through retrieval-only fallback.
 
     Args:
         question: Natural-language question from the user.
 
     Returns:
-        A structured response containing the answer mode and source snippets.
+        A structured response containing retrieval snippets and a fallback answer.
     """
 
-    if settings.openai_api_key:
-        response = build_query_engine().query(question)
-        sources = [_to_source_snippet(node) for node in response.source_nodes]
-        answer = str(response)
-        mode = "rag+llm"
-    else:
-        nodes = build_retriever().retrieve(question)
-        sources = [_to_source_snippet(node) for node in nodes]
-        answer = _fallback_answer(sources)
-        mode = "retrieval-only"
+    nodes = build_retriever().retrieve(question)
+    sources = [_to_source_snippet(node) for node in nodes]
+    answer = _fallback_answer(sources)
+    mode = "retrieval-only"
 
     return RetrievedAnswer(answer=answer, mode=mode, sources=sources)
 
@@ -34,9 +26,8 @@ def answer_question(question: str) -> RetrievedAnswer:
 def _to_source_snippet(source_node) -> SourceSnippet:
     """Normalize a retrieved node into the public source snippet schema."""
 
-    node = getattr(source_node, "node", source_node)
-    metadata = getattr(node, "metadata", {}) or {}
-    text = node.get_content(metadata_mode=MetadataMode.NONE)
+    metadata = get_source_node_metadata(source_node)
+    text = get_source_node_text(source_node)
 
     return SourceSnippet(
         source_path=str(metadata.get("source_path", "")),

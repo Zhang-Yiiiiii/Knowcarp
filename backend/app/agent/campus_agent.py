@@ -18,10 +18,13 @@ from app.models.schemas import (
     ChatResponse,
     ChatResponseMessage,
     ChatStreamEvent,
+    ConversationListResponse,
+    ConversationMessagesResponse,
     HotQuestionResponse,
     RetrievedAnswer,
     SourceSnippet,
 )
+from app.persistence.conversation_store import ConversationStore, conversation_store
 from app.rag.answering import answer_question
 from app.services.query_log import QueryLogService, query_log_service
 
@@ -47,6 +50,7 @@ class CampusAgent:
         legacy_answerer: Callable[[str], RetrievedAnswer] = answer_question,
         agent_runtime: Any | None = None,
         retrieval_tool: KnowledgeRetrievalTool | None = None,
+        conversation_store_: ConversationStore = conversation_store,
     ) -> None:
         """Store the dependencies used to answer campus questions.
 
@@ -56,6 +60,7 @@ class CampusAgent:
             legacy_answerer: Existing retrieval-only answer function.
             agent_runtime: Optional prebuilt runtime for tests or overrides.
             retrieval_tool: Optional retrieval adapter for tests or overrides.
+            conversation_store_: Persistence adapter for chat history.
         """
 
         self._config = config
@@ -63,6 +68,7 @@ class CampusAgent:
         self._legacy_answerer = legacy_answerer
         self._agent_runtime = agent_runtime
         self._retrieval_tool = retrieval_tool
+        self._conversation_store = conversation_store_
 
     def chat(self, request: ChatRequest) -> ChatResponse:
         """Create one assistant reply for the incoming chat message."""
@@ -90,9 +96,7 @@ class CampusAgent:
                         "assistant_message_id": context.assistant_message_id,
                         "knowledge_base_id": context.knowledge_base_id,
                         "mode": (
-                            "rag+llm"
-                            if self._config.llm_api_key
-                            else "retrieval-only"
+                            "rag+llm" if self._config.llm_api_key else "retrieval-only"
                         ),
                     },
                 )
@@ -112,6 +116,29 @@ class CampusAgent:
         return HotQuestionResponse(
             items=self._query_log_service.top_questions(limit=limit)
         )
+
+    def list_conversations(
+        self,
+        limit: int = 20,
+        user_id: str | None = None,
+    ) -> ConversationListResponse:
+        """Return persisted conversations ordered by latest activity."""
+
+        return self._conversation_store.list_conversations(
+            user_id=user_id,
+            limit=limit,
+        )
+
+    def get_conversation_messages(
+        self,
+        conversation_id: str,
+    ) -> ConversationMessagesResponse:
+        """Return one persisted conversation with its full message history."""
+
+        result = self._conversation_store.get_conversation_messages(conversation_id)
+        if result is None:
+            raise RuntimeError(f"会话 {conversation_id} 不存在。")
+        return result
 
     def _chat_with_agent(
         self,
@@ -273,9 +300,7 @@ class CampusAgent:
 
         knowledge_base_id = request.knowledge_base_id or self._config.collection_name
         if knowledge_base_id != self._config.collection_name:
-            raise RuntimeError(
-                f"当前仅支持默认知识库 {self._config.collection_name}。"
-            )
+            raise RuntimeError(f"当前仅支持默认知识库 {self._config.collection_name}。")
         return knowledge_base_id
 
     def _build_agent_input_state(
@@ -331,6 +356,18 @@ class CampusAgent:
     def _record_chat_turn(self, request: ChatRequest, response: ChatResponse) -> None:
         """Persist the user message metadata for later analytics."""
 
+        self._conversation_store.save_turn(
+            conversation_id=response.conversation_id,
+            user_id=request.user_id,
+            knowledge_base_id=response.knowledge_base_id,
+            user_message_id=response.message.parent_message_id,
+            user_content=request.message.content,
+            assistant_message_id=response.message.message_id,
+            assistant_content=response.message.content,
+            assistant_created_at=response.message.created_at,
+            mode=response.mode,
+            sources=response.sources,
+        )
         self._query_log_service.record_question(
             question=request.message.content,
             user_id=request.user_id,

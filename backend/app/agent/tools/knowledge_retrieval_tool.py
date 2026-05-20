@@ -7,10 +7,10 @@ from typing import Any, Callable
 from langchain.tools import tool
 from langchain_core.documents import Document
 from langchain_core.tools import BaseTool
-from llama_index.core.schema import MetadataMode
 from pydantic import BaseModel, Field
 
 from app.rag.retriever import build_retriever
+from app.rag.source_nodes import get_source_node_metadata, get_source_node_text
 
 
 class KnowledgeRetrievalToolInput(BaseModel):
@@ -69,14 +69,13 @@ class KnowledgeRetrievalTool:
     def _to_document(self, source_node: Any) -> Document:
         """Normalize one retrieved node into a LangChain document artifact."""
 
-        node = getattr(source_node, "node", source_node)
-        metadata = dict(getattr(node, "metadata", {}) or {})
+        metadata = get_source_node_metadata(source_node)
         score = getattr(source_node, "score", None)
         if score is not None:
             metadata["score"] = score
 
         return Document(
-            page_content=node.get_content(metadata_mode=MetadataMode.NONE).strip(),
+            page_content=get_source_node_text(source_node).strip(),
             metadata=metadata,
         )
 

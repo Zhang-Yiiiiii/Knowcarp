@@ -75,6 +75,50 @@ class ChatResponse(BaseModel):
     finish_reason: str = "stop"
 
 
+class ConversationSummary(BaseModel):
+    """One persisted conversation summary returned to the client."""
+
+    conversation_id: str
+    user_id: str | None = None
+    knowledge_base_id: str
+    title: str
+    created_at: datetime
+    updated_at: datetime
+    last_message_at: datetime
+    last_message_preview: str
+    message_count: int
+
+
+class ConversationListResponse(BaseModel):
+    """Collection of persisted conversation summaries."""
+
+    items: list[ConversationSummary] = Field(default_factory=list)
+
+
+class ConversationMessage(BaseModel):
+    """One persisted user or assistant message in a conversation."""
+
+    message_id: str
+    role: Literal["user", "assistant"]
+    content: str
+    created_at: datetime
+    parent_message_id: str | None = None
+    mode: str | None = None
+    sources: list[SourceSnippet] = Field(default_factory=list)
+
+
+class ConversationMessagesResponse(BaseModel):
+    """Conversation metadata and full persisted message history."""
+
+    conversation_id: str
+    user_id: str | None = None
+    knowledge_base_id: str
+    title: str
+    created_at: datetime
+    updated_at: datetime
+    messages: list[ConversationMessage] = Field(default_factory=list)
+
+
 class ChatStreamEvent(BaseModel):
     """Structured event emitted by the streaming chat endpoint."""
 

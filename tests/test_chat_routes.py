@@ -8,11 +8,16 @@ from fastapi.testclient import TestClient
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR / "backend"))
 
+from app.api.dependencies import get_campus_agent
 from app.main import create_app
 from app.models.schemas import (
     ChatResponse,
     ChatResponseMessage,
     ChatStreamEvent,
+    ConversationListResponse,
+    ConversationMessage,
+    ConversationMessagesResponse,
+    ConversationSummary,
 )
 
 
@@ -76,14 +81,66 @@ class _FakeCampusAgent:
         del limit
         return {"items": []}
 
+    def list_conversations(self, limit: int = 20, user_id: str | None = None):
+        del limit, user_id
+        return ConversationListResponse(
+            items=[
+                ConversationSummary(
+                    conversation_id="conv-route-1",
+                    user_id="user-route-1",
+                    knowledge_base_id="campus_knowledge",
+                    title="图书馆几点关门？",
+                    created_at="2026-05-20T00:00:00Z",
+                    updated_at="2026-05-20T00:01:00Z",
+                    last_message_at="2026-05-20T00:01:00Z",
+                    last_message_preview="图书馆借阅区开放到 22:00。",
+                    message_count=2,
+                )
+            ]
+        )
+
+    def get_conversation_messages(self, conversation_id: str):
+        if conversation_id != "conv-route-1":
+            raise RuntimeError(f"会话 {conversation_id} 不存在。")
+
+        return ConversationMessagesResponse(
+            conversation_id="conv-route-1",
+            user_id="user-route-1",
+            knowledge_base_id="campus_knowledge",
+            title="图书馆几点关门？",
+            created_at="2026-05-20T00:00:00Z",
+            updated_at="2026-05-20T00:01:00Z",
+            messages=[
+                ConversationMessage(
+                    message_id="msg-user-1",
+                    role="user",
+                    content="图书馆几点关门？",
+                    created_at="2026-05-20T00:00:00Z",
+                ),
+                ConversationMessage(
+                    message_id="msg-asst-1",
+                    role="assistant",
+                    content="图书馆借阅区开放到 22:00。",
+                    created_at="2026-05-20T00:00:01Z",
+                    parent_message_id="msg-user-1",
+                    mode="rag+llm",
+                    sources=[],
+                ),
+            ],
+        )
+
+
+def _build_client() -> TestClient:
+    app = create_app()
+    app.dependency_overrides[get_campus_agent] = lambda: _FakeCampusAgent()
+    return TestClient(app)
+
 
 def test_create_chat_message_route(monkeypatch) -> None:
     """Return the assistant message payload from the sync chat endpoint."""
 
-    import app.api.routes as routes
-
-    monkeypatch.setattr(routes, "campus_agent", _FakeCampusAgent())
-    client = TestClient(create_app())
+    del monkeypatch
+    client = _build_client()
 
     response = client.post(
         "/chat/messages",
@@ -103,10 +160,8 @@ def test_create_chat_message_route(monkeypatch) -> None:
 def test_stream_chat_message_route(monkeypatch) -> None:
     """Serialize chat events as SSE chunks for the stream endpoint."""
 
-    import app.api.routes as routes
-
-    monkeypatch.setattr(routes, "campus_agent", _FakeCampusAgent())
-    client = TestClient(create_app())
+    del monkeypatch
+    client = _build_client()
 
     with client.stream(
         "POST",
@@ -123,3 +178,35 @@ def test_stream_chat_message_route(monkeypatch) -> None:
     assert "event: message.delta" in body
     assert "event: message.completed" in body
     assert '"conversation_id": "conv-route-1"' in body
+
+
+def test_list_chat_conversations_route(monkeypatch) -> None:
+    """Return persisted conversation summaries for the frontend."""
+
+    del monkeypatch
+    client = _build_client()
+
+    response = client.get(
+        "/chat/conversations",
+        params={"user_id": "user-route-1", "limit": 5},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["items"][0]["conversation_id"] == "conv-route-1"
+    assert payload["items"][0]["message_count"] == 2
+
+
+def test_get_chat_conversation_messages_route(monkeypatch) -> None:
+    """Return persisted message history for one conversation."""
+
+    del monkeypatch
+    client = _build_client()
+
+    response = client.get("/chat/conversations/conv-route-1/messages")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["conversation_id"] == "conv-route-1"
+    assert payload["messages"][0]["role"] == "user"
+    assert payload["messages"][1]["role"] == "assistant"

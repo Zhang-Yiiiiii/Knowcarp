@@ -11,7 +11,6 @@ from llama_index.embeddings.huggingface import HuggingFaceEmbedding
 
 from app.config import settings
 from app.ingest.loaders import load_documents
-from app.llm_factory import build_openai_llm
 from app.models.schemas import BuildIndexResponse
 
 
@@ -36,9 +35,6 @@ class IndexService:
             chunk_size=settings.chunk_size,
             chunk_overlap=settings.chunk_overlap,
         )
-
-        if settings.openai_api_key:
-            LlamaSettings.llm = build_openai_llm()
 
         self._is_configured = True
 

@@ -176,6 +176,74 @@ data: {"detail":"错误信息"}
 
 ### 3.5 热点问题接口
 
+### 3.5 会话列表接口
+
+`GET /chat/conversations?user_id=frontend-demo-user&limit=10`
+
+查询参数：
+
+- `user_id`：可选，按调用方用户标识过滤会话
+- `limit`：可选，返回数量上限，默认 `20`，最大 `100`
+
+响应体：
+
+```json
+{
+  "items": [
+    {
+      "conversation_id": "conv-demo-001",
+      "user_id": "frontend-demo-user",
+      "knowledge_base_id": "campus_knowledge",
+      "title": "图书馆借阅区什么时候关门？",
+      "created_at": "2026-05-20T10:00:00.000000+00:00",
+      "updated_at": "2026-05-20T10:01:00.000000+00:00",
+      "last_message_at": "2026-05-20T10:01:00.000000+00:00",
+      "last_message_preview": "图书馆借阅区开放时间为 8:00 至 22:00。",
+      "message_count": 2
+    }
+  ]
+}
+```
+
+### 3.6 会话消息历史接口
+
+`GET /chat/conversations/{conversation_id}/messages`
+
+响应体：
+
+```json
+{
+  "conversation_id": "conv-demo-001",
+  "user_id": "frontend-demo-user",
+  "knowledge_base_id": "campus_knowledge",
+  "title": "图书馆借阅区什么时候关门？",
+  "created_at": "2026-05-20T10:00:00.000000+00:00",
+  "updated_at": "2026-05-20T10:01:00.000000+00:00",
+  "messages": [
+    {
+      "message_id": "msg-user-001",
+      "role": "user",
+      "content": "图书馆借阅区什么时候关门？",
+      "created_at": "2026-05-20T10:00:00.000000+00:00",
+      "parent_message_id": null,
+      "mode": null,
+      "sources": []
+    },
+    {
+      "message_id": "msg-asst-001",
+      "role": "assistant",
+      "content": "图书馆借阅区开放时间为 8:00 至 22:00。",
+      "created_at": "2026-05-20T10:01:00.000000+00:00",
+      "parent_message_id": "msg-user-001",
+      "mode": "rag+llm",
+      "sources": []
+    }
+  ]
+}
+```
+
+### 3.7 热点问题接口
+
 `GET /qa/hot-questions?limit=10`
 
 响应体：
@@ -204,7 +272,7 @@ data: {"detail":"错误信息"}
 常见错误：
 
 - `400`：请求参数不合法、知识库 ID 不支持、或同步接口错误传入 `stream=true`
-- `404`：数据目录不存在
+- `404`：数据目录不存在，或会话 ID 不存在
 
 ## 5. 当前冻结的数据结构
 
@@ -256,6 +324,50 @@ data: {"detail":"错误信息"}
 {
   "event": "conversation.started | message.delta | message.completed | error",
   "data": {}
+}
+```
+
+### 会话列表响应
+
+```json
+{
+  "items": [
+    {
+      "conversation_id": "string",
+      "user_id": "string | null",
+      "knowledge_base_id": "string",
+      "title": "string",
+      "created_at": "datetime",
+      "updated_at": "datetime",
+      "last_message_at": "datetime",
+      "last_message_preview": "string",
+      "message_count": "integer"
+    }
+  ]
+}
+```
+
+### 会话消息历史响应
+
+```json
+{
+  "conversation_id": "string",
+  "user_id": "string | null",
+  "knowledge_base_id": "string",
+  "title": "string",
+  "created_at": "datetime",
+  "updated_at": "datetime",
+  "messages": [
+    {
+      "message_id": "string",
+      "role": "user | assistant",
+      "content": "string",
+      "created_at": "datetime",
+      "parent_message_id": "string | null",
+      "mode": "string | null",
+      "sources": []
+    }
+  ]
 }
 ```
 

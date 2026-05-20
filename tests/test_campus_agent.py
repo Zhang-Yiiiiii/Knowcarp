@@ -10,7 +10,15 @@ sys.path.insert(0, str(ROOT_DIR / "backend"))
 
 from app.agent.campus_agent import CampusAgent
 from app.config import Settings
-from app.models.schemas import ChatRequest, ChatRequestMessage, RetrievedAnswer
+from app.models.schemas import (
+    ChatRequest,
+    ChatRequestMessage,
+    ConversationListResponse,
+    ConversationMessage,
+    ConversationMessagesResponse,
+    ConversationSummary,
+    RetrievedAnswer,
+)
 
 
 class _FakeMessage:
@@ -77,6 +85,36 @@ class _FakeRetrievalTool:
         return "<retrieved_context>stub</retrieved_context>", self._documents
 
 
+class _FakeConversationStore:
+    """Minimal fake conversation store used by chat tests."""
+
+    def __init__(self) -> None:
+        self.saved_turns: list[dict] = []
+        self.list_calls: list[tuple[str | None, int]] = []
+        self.message_calls: list[str] = []
+        self.list_result = ConversationListResponse(items=[])
+        self.messages: dict[str, ConversationMessagesResponse] = {}
+
+    def save_turn(self, **kwargs) -> None:
+        self.saved_turns.append(kwargs)
+
+    def list_conversations(
+        self,
+        *,
+        user_id: str | None = None,
+        limit: int = 20,
+    ) -> ConversationListResponse:
+        self.list_calls.append((user_id, limit))
+        return self.list_result
+
+    def get_conversation_messages(
+        self,
+        conversation_id: str,
+    ) -> ConversationMessagesResponse | None:
+        self.message_calls.append(conversation_id)
+        return self.messages.get(conversation_id)
+
+
 def test_campus_agent_uses_agent_runtime_when_llm_is_configured(
     monkeypatch,
 ) -> None:
@@ -85,6 +123,7 @@ def test_campus_agent_uses_agent_runtime_when_llm_is_configured(
     monkeypatch.setenv("LLM_API_KEY", "test-key")
     config = Settings(_env_file=None)
     query_log = _FakeQueryLogService()
+    conversation_store = _FakeConversationStore()
     retrieved_documents = [
         Document(
             page_content="图书馆借阅区工作日开放到 22:00。",
@@ -120,6 +159,7 @@ def test_campus_agent_uses_agent_runtime_when_llm_is_configured(
         legacy_answerer=_legacy_answerer,
         agent_runtime=runtime,
         retrieval_tool=retrieval_tool,
+        conversation_store_=conversation_store,
     )
     request = ChatRequest(message=ChatRequestMessage(content="图书馆几点关门？"))
 
@@ -134,13 +174,18 @@ def test_campus_agent_uses_agent_runtime_when_llm_is_configured(
     assert response.sources[0].score == 0.92
     assert retrieval_tool.questions == ["图书馆几点关门？"]
     assert runtime.invocations[0][0]["messages"][0]["role"] == "user"
-    assert "用户问题：图书馆几点关门？" in runtime.invocations[0][0]["messages"][0]["content"]
+    assert (
+        "用户问题：图书馆几点关门？"
+        in runtime.invocations[0][0]["messages"][0]["content"]
+    )
     assert "<retrieved_context>" in runtime.invocations[0][0]["messages"][0]["content"]
     assert runtime.invocations[0][1] is not None
     assert (
         runtime.invocations[0][1]["configurable"]["thread_id"]
         == response.conversation_id
     )
+    assert conversation_store.saved_turns[0]["conversation_id"] == response.conversation_id
+    assert conversation_store.saved_turns[0]["mode"] == "rag+llm"
     assert query_log.records == [("图书馆几点关门？", None, "rag+llm")]
 
 
@@ -154,6 +199,7 @@ def test_campus_agent_falls_back_to_legacy_answer_without_llm(
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     config = Settings(_env_file=None)
     query_log = _FakeQueryLogService()
+    conversation_store = _FakeConversationStore()
     asked_questions: list[str] = []
 
     def _legacy_answerer(question: str) -> RetrievedAnswer:
@@ -170,6 +216,7 @@ def test_campus_agent_falls_back_to_legacy_answer_without_llm(
         query_log_service_=query_log,
         legacy_answerer=_legacy_answerer,
         agent_runtime=runtime,
+        conversation_store_=conversation_store,
     )
     request = ChatRequest(
         conversation_id="conv-1",
@@ -187,6 +234,8 @@ def test_campus_agent_falls_back_to_legacy_answer_without_llm(
     assert response.message.parent_message_id == "msg-user-1"
     assert response.mode == "retrieval-only"
     assert runtime.invocations == []
+    assert conversation_store.saved_turns[0]["conversation_id"] == "conv-1"
+    assert conversation_store.saved_turns[0]["mode"] == "retrieval-only"
     assert query_log.records == [
         ("宿舍门禁时间是什么时候？", "user-1", "retrieval-only")
     ]
@@ -200,6 +249,7 @@ def test_campus_agent_streams_chat_events_when_llm_is_configured(
     monkeypatch.setenv("LLM_API_KEY", "test-key")
     config = Settings(_env_file=None)
     query_log = _FakeQueryLogService()
+    conversation_store = _FakeConversationStore()
     retrieved_documents = [
         Document(
             page_content="图书馆借阅区工作日开放到 22:00。",
@@ -245,6 +295,7 @@ def test_campus_agent_streams_chat_events_when_llm_is_configured(
         legacy_answerer=_legacy_answerer,
         agent_runtime=runtime,
         retrieval_tool=retrieval_tool,
+        conversation_store_=conversation_store,
     )
     request = ChatRequest(
         conversation_id="conv-42",
@@ -271,5 +322,74 @@ def test_campus_agent_streams_chat_events_when_llm_is_configured(
     assert events[3].data["sources"][0]["file_name"] == "campus_guide.md"
     assert runtime.stream_invocations[0][2] == "values"
     assert retrieval_tool.questions == ["图书馆几点关门？"]
-    assert "用户问题：图书馆几点关门？" in runtime.stream_invocations[0][0]["messages"][0]["content"]
+    assert (
+        "用户问题：图书馆几点关门？"
+        in runtime.stream_invocations[0][0]["messages"][0]["content"]
+    )
+    assert conversation_store.saved_turns[0]["conversation_id"] == "conv-42"
     assert query_log.records == [("图书馆几点关门？", "user-42", "rag+llm")]
+
+
+def test_campus_agent_lists_persisted_conversations() -> None:
+    """Expose persisted conversations for frontend list views."""
+
+    conversation_store = _FakeConversationStore()
+    conversation_store.list_result = ConversationListResponse(
+        items=[
+            ConversationSummary(
+                conversation_id="conv-1",
+                user_id="user-1",
+                knowledge_base_id="campus_knowledge",
+                title="图书馆几点关门？",
+                created_at="2026-05-20T00:00:00Z",
+                updated_at="2026-05-20T00:01:00Z",
+                last_message_at="2026-05-20T00:01:00Z",
+                last_message_preview="图书馆借阅区工作日开放到 22:00。",
+                message_count=2,
+            )
+        ]
+    )
+    agent = CampusAgent(conversation_store_=conversation_store)
+
+    response = agent.list_conversations(limit=5, user_id="user-1")
+
+    assert response.items[0].conversation_id == "conv-1"
+    assert conversation_store.list_calls == [("user-1", 5)]
+
+
+def test_campus_agent_returns_persisted_conversation_messages() -> None:
+    """Expose persisted conversation history for frontend detail views."""
+
+    conversation_store = _FakeConversationStore()
+    conversation_store.messages["conv-1"] = ConversationMessagesResponse(
+        conversation_id="conv-1",
+        user_id="user-1",
+        knowledge_base_id="campus_knowledge",
+        title="图书馆几点关门？",
+        created_at="2026-05-20T00:00:00Z",
+        updated_at="2026-05-20T00:01:00Z",
+        messages=[
+            ConversationMessage(
+                message_id="msg-user-1",
+                role="user",
+                content="图书馆几点关门？",
+                created_at="2026-05-20T00:00:00Z",
+            ),
+            ConversationMessage(
+                message_id="msg-asst-1",
+                role="assistant",
+                content="图书馆借阅区工作日开放到 22:00。",
+                created_at="2026-05-20T00:01:00Z",
+                parent_message_id="msg-user-1",
+                mode="rag+llm",
+                sources=[],
+            ),
+        ],
+    )
+    agent = CampusAgent(conversation_store_=conversation_store)
+
+    response = agent.get_conversation_messages("conv-1")
+
+    assert response.messages[0].role == "user"
+    assert response.messages[1].role == "assistant"
+    assert conversation_store.message_calls == ["conv-1"]
