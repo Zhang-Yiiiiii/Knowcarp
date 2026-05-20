@@ -1,7 +1,6 @@
 """Tests for the knowledge retrieval tool adapter."""
 
 from pathlib import Path
-import json
 import sys
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
@@ -42,13 +41,15 @@ class _FakeRetriever:
         return self._nodes
 
 
-def test_knowledge_retrieval_tool_returns_json_sources() -> None:
-    """Normalize retriever output into the tool response payload."""
+def test_knowledge_retrieval_tool_returns_content_and_artifact() -> None:
+    """Return serialized context plus raw document artifacts."""
+
+    long_text = "图书馆借阅区开放时间为 8:00 至 22:00。" * 20
 
     retriever = _FakeRetriever(
         [
             _FakeSourceNode(
-                text="图书馆借阅区开放时间为 8:00 至 22:00。",
+                text=long_text,
                 metadata={
                     "source_path": "data/raw/campus_guide.md",
                     "file_name": "campus_guide.md",
@@ -59,23 +60,22 @@ def test_knowledge_retrieval_tool_returns_json_sources() -> None:
     )
     tool_adapter = KnowledgeRetrievalTool(retriever_builder=lambda: retriever)
 
-    result = json.loads(tool_adapter.retrieve("图书馆借阅区什么时候关门？"))
+    content, artifact = tool_adapter.retrieve("图书馆借阅区什么时候关门？")
 
     assert retriever.questions == ["图书馆借阅区什么时候关门？"]
-    assert result["question"] == "图书馆借阅区什么时候关门？"
-    assert len(result["sources"]) == 1
-    assert result["sources"][0]["file_name"] == "campus_guide.md"
+    assert content.startswith("<retrieved_context>")
+    assert long_text in content
+    assert len(artifact) == 1
+    assert artifact[0].metadata["file_name"] == "campus_guide.md"
+    assert artifact[0].page_content == long_text
 
 
 def test_knowledge_retrieval_tool_exposes_langchain_tool() -> None:
-    """Expose the adapter through a LangChain structured tool."""
+    """Expose the adapter through a LangChain content-and-artifact tool."""
 
     retriever = _FakeRetriever([])
     tool_adapter = KnowledgeRetrievalTool(retriever_builder=lambda: retriever)
     tool = tool_adapter.as_tool()
 
-    result = json.loads(tool.invoke({"question": "食堂几点关门？"}))
-
     assert tool.name == "retrieve_campus_knowledge"
-    assert result["question"] == "食堂几点关门？"
-    assert result["sources"] == []
+    assert tool.response_format == "content_and_artifact"
