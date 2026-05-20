@@ -1,6 +1,7 @@
 """Pydantic request and response schemas for the HTTP API."""
 
 from datetime import datetime
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -35,17 +36,55 @@ class SourceSnippet(BaseModel):
     score: float | None = None
 
 
-class QuestionRequest(BaseModel):
-    """Payload for asking a campus question."""
+class ChatRequestMessage(BaseModel):
+    """One incoming user message within a conversation."""
 
-    question: str = Field(min_length=2, max_length=500)
+    message_id: str | None = Field(default=None, max_length=100)
+    role: Literal["user"] = "user"
+    content: str = Field(min_length=2, max_length=4000)
+
+
+class ChatRequest(BaseModel):
+    """Payload for creating one assistant turn in a conversation."""
+
+    conversation_id: str | None = Field(default=None, max_length=100)
     user_id: str | None = Field(default=None, max_length=100)
+    message: ChatRequestMessage
+    stream: bool = False
+    knowledge_base_id: str | None = Field(default=None, max_length=100)
 
 
-class QuestionResponse(BaseModel):
-    """Answer payload returned by the QA endpoint."""
+class ChatResponseMessage(BaseModel):
+    """One assistant message returned to the client."""
 
-    question: str
+    message_id: str
+    role: Literal["assistant"] = "assistant"
+    content: str
+    created_at: datetime
+    parent_message_id: str
+
+
+class ChatResponse(BaseModel):
+    """Assistant turn payload returned by the chat endpoint."""
+
+    conversation_id: str
+    message: ChatResponseMessage
+    mode: str
+    knowledge_base_id: str
+    sources: list[SourceSnippet] = Field(default_factory=list)
+    finish_reason: str = "stop"
+
+
+class ChatStreamEvent(BaseModel):
+    """Structured event emitted by the streaming chat endpoint."""
+
+    event: str
+    data: dict[str, Any] = Field(default_factory=dict)
+
+
+class RetrievedAnswer(BaseModel):
+    """Internal answer payload used by retrieval and fallback paths."""
+
     answer: str
     mode: str
     sources: list[SourceSnippet] = Field(default_factory=list)

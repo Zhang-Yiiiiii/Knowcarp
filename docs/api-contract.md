@@ -2,20 +2,18 @@
 
 ## 1. 文档目的
 
-本文件用于冻结一期后端 message 格式，作为前端、推荐算法、部署和联调时的统一接口契约。
+本文件定义当前版本的对外 HTTP 接口格式，供前端、部署和联调使用。
 
-当前冻结版本：`v1`
+当前版本：`v2`
 
-冻结原则：
-
-- 一期内不随意变更字段名。
-- 若字段含义变化，应新增字段而不是复用旧字段。
-- 若未来需要破坏性改动，应单独升级版本，而不是直接覆盖当前格式。
+当前版本不兼容旧的单轮 `question/answer` 接口，统一切换为“消息 + 会话”
+聊天协议。
 
 ## 2. 基础约定
 
 - 服务默认地址：`http://127.0.0.1:8011`
 - 请求体编码：`application/json; charset=utf-8`
+- 流式接口响应类型：`text/event-stream`
 - 所有时间字段使用 ISO 8601 字符串
 - 所有路径字段使用字符串
 - 本文档中的路径示例均以仓库根目录为基准，使用相对路径表示
@@ -34,11 +32,6 @@
   "environment": "development"
 }
 ```
-
-字段说明：
-
-- `status`：服务状态
-- `environment`：运行环境
 
 ### 3.2 构建知识库索引
 
@@ -69,64 +62,119 @@
 }
 ```
 
-响应字段：
+### 3.3 同步聊天接口
 
-- `collection_name`：逻辑索引名称
-- `source_dir`：实际导入的数据目录
-- `document_count`：本次导入的文档条数
-- `indexed_at`：索引完成时间
-
-### 3.3 问答接口
-
-`POST /qa/ask`
+`POST /chat/messages`
 
 请求体：
 
 ```json
 {
-  "question": "华南理工大学24级大学城 C10 221的宿舍长是谁？",
-  "user_id": "frontend-demo-user"
+  "conversation_id": "conv-demo-001",
+  "user_id": "frontend-demo-user",
+  "message": {
+    "message_id": "msg-user-001",
+    "role": "user",
+    "content": "图书馆借阅区什么时候关门？"
+  },
+  "stream": false,
+  "knowledge_base_id": "campus_knowledge"
 }
 ```
 
 请求字段：
 
-- `question`：必填，问题文本，长度 2 到 500 字符
+- `conversation_id`：可选，会话 ID；为空时由服务端生成
 - `user_id`：可选，调用方用户标识，用于日志记录
+- `message.message_id`：可选，当前用户消息 ID；为空时由服务端生成
+- `message.role`：固定为 `user`
+- `message.content`：必填，消息文本，长度 2 到 4000 字符
+- `stream`：同步接口必须为 `false` 或省略；若为 `true`，应改调流式接口
+- `knowledge_base_id`：可选，当前版本仅支持默认值 `campus_knowledge`
 
 响应体：
 
 ```json
 {
-  "question": "华南理工大学24级大学城 C10 221的宿舍长是谁？",
-  "answer": "樊子谦",
+  "conversation_id": "conv-demo-001",
+  "message": {
+    "message_id": "msg-asst-001",
+    "role": "assistant",
+    "content": "图书馆借阅区开放时间为 8:00 至 22:00。",
+    "created_at": "2026-05-20T10:00:00.000000+00:00",
+    "parent_message_id": "msg-user-001"
+  },
   "mode": "rag+llm",
+  "knowledge_base_id": "campus_knowledge",
   "sources": [
     {
-      "source_path": "data/raw/private_verification_faq.json",
-      "file_name": "private_verification_faq.json",
-      "snippet": "问题：华南理工大学24级大学城 C10 221的宿舍长是谁？ 答案：华南理工大学24级大学城 C10 221 的宿舍长是樊子谦。",
-      "score": 0.95
+      "source_path": "data/raw/campus_guide.md",
+      "file_name": "campus_guide.md",
+      "snippet": "图书馆周一到周日均开放，自习区开放时间为 6:30 至 23:00，借阅区开放时间为 8:00 至 22:00。",
+      "score": 0.91
     }
-  ]
+  ],
+  "finish_reason": "stop"
 }
 ```
 
 响应字段：
 
-- `question`：原问题
-- `answer`：最终回答
+- `conversation_id`：会话 ID，同时也是服务端 checkpoint 的线程标识
+- `message`：本轮 assistant 消息对象
+- `message.message_id`：assistant 消息 ID
+- `message.role`：固定为 `assistant`
+- `message.content`：assistant 消息正文
+- `message.created_at`：生成时间
+- `message.parent_message_id`：当前 assistant 回复所对应的用户消息 ID
 - `mode`：回答模式，固定为 `rag+llm` 或 `retrieval-only`
+- `knowledge_base_id`：本次使用的知识库 ID
 - `sources`：来源片段数组
+- `finish_reason`：结束原因，当前固定为 `stop`
 
-`sources` 子字段：
+### 3.4 流式聊天接口
 
-- `source_path`：来源文件路径，本文档示例使用仓库相对路径
-- `file_name`：来源文件名
-- `snippet`：高相关文本片段
-- `score`：相似度分数，可能为空
+`POST /chat/messages/stream`
 
-### 3.4 热点问题接口
+请求体结构与 `POST /chat/messages` 相同，但接口会以 SSE 形式返回事件流。
+
+当前会发出的事件类型：
+
+#### `conversation.started`
+
+```text
+event: conversation.started
+data: {"conversation_id":"conv-demo-001","user_message_id":"msg-user-001","assistant_message_id":"msg-asst-001","knowledge_base_id":"campus_knowledge","mode":"rag+llm"}
+```
+
+#### `message.delta`
+
+```text
+event: message.delta
+data: {"conversation_id":"conv-demo-001","message_id":"msg-asst-001","delta":"图书馆借阅区开放到 22:00。"}
+```
+
+#### `message.completed`
+
+```text
+event: message.completed
+data: {"conversation_id":"conv-demo-001","message":{"message_id":"msg-asst-001","role":"assistant","content":"图书馆借阅区开放到 22:00。","created_at":"2026-05-20T10:00:00.000000+00:00","parent_message_id":"msg-user-001"},"mode":"rag+llm","knowledge_base_id":"campus_knowledge","sources":[],"finish_reason":"stop"}
+```
+
+#### `error`
+
+```text
+event: error
+data: {"detail":"错误信息"}
+```
+
+说明：
+
+- `message.delta` 只承载新增文本片段，前端需自行拼接完整回答
+- `message.completed` 的 `data` 结构与同步聊天接口响应体一致
+- 流式接口中的运行时错误以 `error` 事件返回，而不是 HTTP 4xx/5xx 响应体
+
+### 3.5 热点问题接口
 
 `GET /qa/hot-questions?limit=10`
 
@@ -143,15 +191,9 @@
 }
 ```
 
-响应字段：
-
-- `items`：热点问题数组
-- `question`：问题文本
-- `count`：出现次数
-
 ## 4. 错误响应约定
 
-当请求失败时，当前服务遵循 FastAPI 默认错误格式：
+同步接口失败时，服务遵循 FastAPI 默认错误格式：
 
 ```json
 {
@@ -161,29 +203,41 @@
 
 常见错误：
 
-- `400`：请求参数不合法，或索引未构建
+- `400`：请求参数不合法、知识库 ID 不支持、或同步接口错误传入 `stream=true`
 - `404`：数据目录不存在
 
-## 5. 一期冻结的 message 结构
+## 5. 当前冻结的数据结构
 
-一期内冻结以下结构：
-
-### 问答请求
+### 聊天请求
 
 ```json
 {
-  "question": "string",
-  "user_id": "string | null"
+  "conversation_id": "string | null",
+  "user_id": "string | null",
+  "message": {
+    "message_id": "string | null",
+    "role": "user",
+    "content": "string"
+  },
+  "stream": false,
+  "knowledge_base_id": "string | null"
 }
 ```
 
-### 问答响应
+### 聊天响应
 
 ```json
 {
-  "question": "string",
-  "answer": "string",
+  "conversation_id": "string",
+  "message": {
+    "message_id": "string",
+    "role": "assistant",
+    "content": "string",
+    "created_at": "datetime",
+    "parent_message_id": "string"
+  },
   "mode": "rag+llm | retrieval-only",
+  "knowledge_base_id": "string",
   "sources": [
     {
       "source_path": "string",
@@ -191,7 +245,17 @@
       "snippet": "string",
       "score": "number | null"
     }
-  ]
+  ],
+  "finish_reason": "string"
+}
+```
+
+### 流式事件
+
+```json
+{
+  "event": "conversation.started | message.delta | message.completed | error",
+  "data": {}
 }
 ```
 
@@ -204,21 +268,10 @@
 }
 ```
 
-### 热点问题响应
-
-```json
-{
-  "items": [
-    {
-      "question": "string",
-      "count": 1
-    }
-  ]
-}
-```
-
 ## 6. 对接建议
 
 - 前端对接时只依赖本文件中的字段，不要直接猜测后端内部实现。
+- 前端应复用同一个 `conversation_id` 继续多轮会话，以便服务端复用对应线程状态。
+- 若前端使用流式接口，应在本地累计 `message.delta`，并以 `message.completed` 为最终落盘结果。
 - 若前端需要对 `mode` 做展示，建议将 `rag+llm` 显示为“智能回答”，`retrieval-only` 显示为“检索结果”。
-- 若推荐算法模块需要复用问题日志，可直接读取热点接口，不要直接耦合日志文件。
+- 当前版本只有一个知识库，若未传 `knowledge_base_id`，默认使用 `campus_knowledge`。

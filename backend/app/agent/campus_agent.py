@@ -1,8 +1,10 @@
-"""Application-level agent that orchestrates QA requests."""
+"""Application-level agent that orchestrates chat requests."""
 
 from __future__ import annotations
 
-from typing import Any, Callable
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any, Callable, Iterator
 from uuid import uuid4
 
 from langchain_core.documents import Document
@@ -12,93 +14,224 @@ from app.agent.tools import KnowledgeRetrievalTool
 from app.config import Settings, settings
 from app.llm import ChatModelFactory
 from app.models.schemas import (
+    ChatRequest,
+    ChatResponse,
+    ChatResponseMessage,
+    ChatStreamEvent,
     HotQuestionResponse,
-    QuestionRequest,
-    QuestionResponse,
+    RetrievedAnswer,
     SourceSnippet,
 )
 from app.rag.answering import answer_question
 from app.services.query_log import QueryLogService, query_log_service
 
 
+@dataclass(frozen=True)
+class _ChatContext:
+    """Identifiers and metadata shared across one assistant turn."""
+
+    conversation_id: str
+    user_message_id: str
+    assistant_message_id: str
+    knowledge_base_id: str
+    created_at: datetime
+
+
 class CampusAgent:
-    """Coordinate answering requests and query log persistence."""
+    """Coordinate chat requests and query log persistence."""
 
     def __init__(
         self,
         config: Settings = settings,
         query_log_service_: QueryLogService = query_log_service,
-        legacy_answerer: Callable[[str], QuestionResponse] = answer_question,
+        legacy_answerer: Callable[[str], RetrievedAnswer] = answer_question,
         agent_runtime: Any | None = None,
+        retrieval_tool: KnowledgeRetrievalTool | None = None,
     ) -> None:
         """Store the dependencies used to answer campus questions.
 
         Args:
             config: Runtime settings loaded from environment variables.
             query_log_service_: Service that persists question metadata.
-            legacy_answerer: Existing LlamaIndex-based answer function.
+            legacy_answerer: Existing retrieval-only answer function.
             agent_runtime: Optional prebuilt runtime for tests or overrides.
+            retrieval_tool: Optional retrieval adapter for tests or overrides.
         """
 
         self._config = config
         self._query_log_service = query_log_service_
         self._legacy_answerer = legacy_answerer
         self._agent_runtime = agent_runtime
+        self._retrieval_tool = retrieval_tool
 
-    def answer(self, request: QuestionRequest) -> QuestionResponse:
-        """Answer a user question and persist the query metadata.
+    def chat(self, request: ChatRequest) -> ChatResponse:
+        """Create one assistant reply for the incoming chat message."""
 
-        Args:
-            request: User question payload from the CLI or HTTP layer.
-
-        Returns:
-            The final question response assembled by the RAG layer.
-        """
-
+        context = self._build_chat_context(request)
         if self._config.llm_api_key:
-            response = self._answer_with_agent(request)
+            response = self._chat_with_agent(request, context)
         else:
-            response = self._legacy_answerer(request.question)
+            response = self._chat_with_legacy(request, context)
 
-        self._query_log_service.record_question(
-            question=request.question,
-            user_id=request.user_id,
-            mode=response.mode,
-        )
+        self._record_chat_turn(request, response)
         return response
 
+    def stream_chat(self, request: ChatRequest) -> Iterator[ChatStreamEvent]:
+        """Stream one assistant reply as structured chat events."""
+
+        def _event_iterator() -> Iterator[ChatStreamEvent]:
+            try:
+                context = self._build_chat_context(request)
+                yield ChatStreamEvent(
+                    event="conversation.started",
+                    data={
+                        "conversation_id": context.conversation_id,
+                        "user_message_id": context.user_message_id,
+                        "assistant_message_id": context.assistant_message_id,
+                        "knowledge_base_id": context.knowledge_base_id,
+                        "mode": (
+                            "rag+llm"
+                            if self._config.llm_api_key
+                            else "retrieval-only"
+                        ),
+                    },
+                )
+                if self._config.llm_api_key:
+                    response = yield from self._stream_with_agent(request, context)
+                else:
+                    response = yield from self._stream_with_legacy(request, context)
+                self._record_chat_turn(request, response)
+            except RuntimeError as exc:
+                yield ChatStreamEvent(event="error", data={"detail": str(exc)})
+
+        return _event_iterator()
+
     def hot_questions(self, limit: int = 10) -> HotQuestionResponse:
-        """Return the most frequently asked questions from the query log.
-
-        Args:
-            limit: Maximum number of hot-question items to return.
-
-        Returns:
-            A response object containing the ranked hot questions.
-        """
+        """Return the most frequently asked questions from the query log."""
 
         return HotQuestionResponse(
             items=self._query_log_service.top_questions(limit=limit)
         )
 
-    def _answer_with_agent(self, request: QuestionRequest) -> QuestionResponse:
+    def _chat_with_agent(
+        self,
+        request: ChatRequest,
+        context: _ChatContext,
+    ) -> ChatResponse:
         """Answer a question through the LangChain agent runtime."""
 
-        state = self._get_agent_runtime().invoke(
-            {"messages": [{"role": "user", "content": request.question}]},
-            config={"configurable": {"thread_id": self._resolve_thread_id(request)}},
+        _, retrieved_documents = self._get_retrieval_tool().retrieve(
+            request.message.content
         )
-        sources = self._extract_sources(state)
+        state = self._get_agent_runtime().invoke(
+            self._build_agent_input_state(request, retrieved_documents),
+            config=self._build_agent_config(context),
+        )
+        sources = self._extract_sources(state) or self._documents_to_sources(
+            retrieved_documents
+        )
         answer = self._extract_answer_text(state)
         if not answer:
             answer = "未生成有效回答，请稍后重试。"
 
-        return QuestionResponse(
-            question=request.question,
+        return self._build_chat_response(
+            context=context,
             answer=answer,
             mode="rag+llm",
             sources=sources,
         )
+
+    def _chat_with_legacy(
+        self,
+        request: ChatRequest,
+        context: _ChatContext,
+    ) -> ChatResponse:
+        """Answer a question through the retrieval-only fallback path."""
+
+        result = self._legacy_answerer(request.message.content)
+        return self._build_chat_response(
+            context=context,
+            answer=result.answer,
+            mode=result.mode,
+            sources=result.sources,
+        )
+
+    def _stream_with_agent(
+        self,
+        request: ChatRequest,
+        context: _ChatContext,
+    ) -> Iterator[ChatStreamEvent]:
+        """Stream one LLM-backed assistant turn as chat events."""
+
+        _, retrieved_documents = self._get_retrieval_tool().retrieve(
+            request.message.content
+        )
+        full_answer = ""
+        latest_sources = self._documents_to_sources(retrieved_documents)
+
+        for state in self._get_agent_runtime().stream(
+            self._build_agent_input_state(request, retrieved_documents),
+            config=self._build_agent_config(context),
+            stream_mode="values",
+        ):
+            latest_sources = self._extract_sources(state) or latest_sources
+            current_answer = self._extract_answer_text(state)
+            delta = self._extract_delta_text(full_answer, current_answer)
+            if not delta:
+                continue
+
+            full_answer = current_answer
+            yield ChatStreamEvent(
+                event="message.delta",
+                data={
+                    "conversation_id": context.conversation_id,
+                    "message_id": context.assistant_message_id,
+                    "delta": delta,
+                },
+            )
+
+        if not full_answer:
+            full_answer = "未生成有效回答，请稍后重试。"
+
+        response = self._build_chat_response(
+            context=context,
+            answer=full_answer,
+            mode="rag+llm",
+            sources=latest_sources,
+        )
+        yield ChatStreamEvent(
+            event="message.completed",
+            data=response.model_dump(mode="json"),
+        )
+        return response
+
+    def _stream_with_legacy(
+        self,
+        request: ChatRequest,
+        context: _ChatContext,
+    ) -> Iterator[ChatStreamEvent]:
+        """Stream one retrieval-only assistant turn as chat events."""
+
+        result = self._legacy_answerer(request.message.content)
+        yield ChatStreamEvent(
+            event="message.delta",
+            data={
+                "conversation_id": context.conversation_id,
+                "message_id": context.assistant_message_id,
+                "delta": result.answer,
+            },
+        )
+        response = self._build_chat_response(
+            context=context,
+            answer=result.answer,
+            mode=result.mode,
+            sources=result.sources,
+        )
+        yield ChatStreamEvent(
+            event="message.completed",
+            data=response.model_dump(mode="json"),
+        )
+        return response
 
     def _get_agent_runtime(self) -> Any:
         """Build and cache the LangChain runtime used for LLM-backed answers."""
@@ -114,12 +247,120 @@ class CampusAgent:
             )
         return self._agent_runtime
 
-    def _resolve_thread_id(self, request: QuestionRequest) -> str:
-        """Return a stable checkpoint thread id for one user request."""
+    def _get_retrieval_tool(self) -> KnowledgeRetrievalTool:
+        """Build and cache the retrieval adapter used for grounding."""
 
-        if request.user_id and request.user_id.strip():
-            return request.user_id.strip()
-        return str(uuid4())
+        if self._retrieval_tool is None:
+            self._retrieval_tool = KnowledgeRetrievalTool()
+        return self._retrieval_tool
+
+    def _build_chat_context(self, request: ChatRequest) -> _ChatContext:
+        """Resolve identifiers and storage scope for one chat turn."""
+
+        knowledge_base_id = self._resolve_knowledge_base_id(request)
+        conversation_id = request.conversation_id or str(uuid4())
+        user_message_id = request.message.message_id or str(uuid4())
+        return _ChatContext(
+            conversation_id=conversation_id,
+            user_message_id=user_message_id,
+            assistant_message_id=str(uuid4()),
+            knowledge_base_id=knowledge_base_id,
+            created_at=datetime.now(timezone.utc),
+        )
+
+    def _resolve_knowledge_base_id(self, request: ChatRequest) -> str:
+        """Validate and return the target knowledge base identifier."""
+
+        knowledge_base_id = request.knowledge_base_id or self._config.collection_name
+        if knowledge_base_id != self._config.collection_name:
+            raise RuntimeError(
+                f"当前仅支持默认知识库 {self._config.collection_name}。"
+            )
+        return knowledge_base_id
+
+    def _build_agent_input_state(
+        self,
+        request: ChatRequest,
+        retrieved_documents: list[Document],
+    ) -> dict[str, Any]:
+        """Convert one chat request into a grounded agent input state."""
+
+        return {
+            "messages": [
+                {
+                    "role": request.message.role,
+                    "content": self._build_grounded_user_content(
+                        request.message.content,
+                        retrieved_documents,
+                    ),
+                }
+            ]
+        }
+
+    def _build_grounded_user_content(
+        self,
+        question: str,
+        retrieved_documents: list[Document],
+    ) -> str:
+        """Compose one grounded user message with pre-retrieved context."""
+
+        if not retrieved_documents:
+            return question
+
+        lines = [
+            f"用户问题：{question}",
+            "",
+            "以下是系统预先从校园知识库中检索到的相关内容。",
+            "请优先基于这些内容回答；如果仍不够，再继续调用检索工具。",
+            "",
+            "<retrieved_context>",
+        ]
+        for document in retrieved_documents:
+            lines.append(f"Source: {document.metadata}")
+            lines.append("Content:")
+            lines.append(document.page_content)
+            lines.append("")
+        lines.append("</retrieved_context>")
+        return "\n".join(lines).strip()
+
+    def _build_agent_config(self, context: _ChatContext) -> dict[str, Any]:
+        """Build the LangGraph config used for one conversation turn."""
+
+        return {"configurable": {"thread_id": context.conversation_id}}
+
+    def _record_chat_turn(self, request: ChatRequest, response: ChatResponse) -> None:
+        """Persist the user message metadata for later analytics."""
+
+        self._query_log_service.record_question(
+            question=request.message.content,
+            user_id=request.user_id,
+            mode=response.mode,
+        )
+
+    def _build_chat_response(
+        self,
+        context: _ChatContext,
+        answer: str,
+        mode: str,
+        sources: list[SourceSnippet],
+        finish_reason: str = "stop",
+    ) -> ChatResponse:
+        """Assemble one structured assistant message response."""
+
+        return ChatResponse(
+            conversation_id=context.conversation_id,
+            message=ChatResponseMessage(
+                message_id=context.assistant_message_id,
+                role="assistant",
+                content=answer,
+                created_at=context.created_at,
+                parent_message_id=context.user_message_id,
+            ),
+            mode=mode,
+            knowledge_base_id=context.knowledge_base_id,
+            sources=sources,
+            finish_reason=finish_reason,
+        )
 
     def _extract_answer_text(self, state: dict[str, Any]) -> str:
         """Extract the final AI answer text from the agent state."""
@@ -206,6 +447,23 @@ class CampusAgent:
             snippet=self._truncate_text(document.page_content),
             score=score_value,
         )
+
+    def _documents_to_sources(
+        self,
+        documents: list[Document],
+    ) -> list[SourceSnippet]:
+        """Convert a list of retrieved documents into API source snippets."""
+
+        return [self._to_source_snippet(document) for document in documents]
+
+    def _extract_delta_text(self, previous: str, current: str) -> str:
+        """Return the newly generated text between two streamed snapshots."""
+
+        if not current or current == previous:
+            return ""
+        if current.startswith(previous):
+            return current[len(previous) :]
+        return current
 
     def _get_message_value(self, message: Any, key: str) -> Any:
         """Read a field from either a LangChain message object or a dict."""

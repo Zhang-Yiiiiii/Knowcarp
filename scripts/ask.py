@@ -11,21 +11,27 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from app.agent.campus_agent import campus_agent
-from app.models.schemas import QuestionRequest
+from app.models.schemas import ChatRequest, ChatRequestMessage
 
 
 def main() -> None:
-    """Parse CLI input, execute one question, and print JSON output.
+    """Parse CLI input, execute one chat turn, and print JSON output.
 
     Raises:
-        SystemExit: Raised when the CLI question argument is missing.
+        SystemExit: Raised when the CLI message argument is missing.
     """
 
     if len(sys.argv) < 2:
-        raise SystemExit('Usage: python scripts/ask.py "食堂几点关门？"')
+        raise SystemExit(
+            'Usage: python scripts/ask.py "食堂几点关门？" [conversation_id]'
+        )
 
-    request = QuestionRequest(question=sys.argv[1])
-    response = campus_agent.answer(request)
+    conversation_id = sys.argv[2] if len(sys.argv) >= 3 else None
+    request = ChatRequest(
+        conversation_id=conversation_id,
+        message=ChatRequestMessage(content=sys.argv[1]),
+    )
+    response = campus_agent.chat(request)
     print(response.model_dump_json(indent=2))
 
 

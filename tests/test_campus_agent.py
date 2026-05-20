@@ -1,4 +1,4 @@
-"""Tests for CampusAgent transition behavior."""
+"""Tests for CampusAgent chat behavior."""
 
 from pathlib import Path
 import sys
@@ -10,7 +10,7 @@ sys.path.insert(0, str(ROOT_DIR / "backend"))
 
 from app.agent.campus_agent import CampusAgent
 from app.config import Settings
-from app.models.schemas import QuestionRequest, QuestionResponse
+from app.models.schemas import ChatRequest, ChatRequestMessage, RetrievedAnswer
 
 
 class _FakeMessage:
@@ -30,13 +30,25 @@ class _FakeMessage:
 class _FakeRuntime:
     """Minimal fake runtime that records invocations."""
 
-    def __init__(self, state: dict) -> None:
+    def __init__(self, state: dict, stream_states: list[dict] | None = None) -> None:
         self._state = state
+        self._stream_states = stream_states or [state]
         self.invocations: list[tuple[dict, dict | None]] = []
+        self.stream_invocations: list[tuple[dict, dict | None, str]] = []
 
     def invoke(self, state: dict, config: dict | None = None) -> dict:
         self.invocations.append((state, config))
         return self._state
+
+    def stream(
+        self,
+        state: dict,
+        config: dict | None = None,
+        stream_mode: str = "values",
+    ):
+        self.stream_invocations.append((state, config, stream_mode))
+        for stream_state in self._stream_states:
+            yield stream_state
 
 
 class _FakeQueryLogService:
@@ -53,6 +65,18 @@ class _FakeQueryLogService:
         return []
 
 
+class _FakeRetrievalTool:
+    """Minimal fake retrieval tool used by chat tests."""
+
+    def __init__(self, documents: list[Document]) -> None:
+        self._documents = documents
+        self.questions: list[str] = []
+
+    def retrieve(self, question: str):
+        self.questions.append(question)
+        return "<retrieved_context>stub</retrieved_context>", self._documents
+
+
 def test_campus_agent_uses_agent_runtime_when_llm_is_configured(
     monkeypatch,
 ) -> None:
@@ -61,21 +85,23 @@ def test_campus_agent_uses_agent_runtime_when_llm_is_configured(
     monkeypatch.setenv("LLM_API_KEY", "test-key")
     config = Settings(_env_file=None)
     query_log = _FakeQueryLogService()
+    retrieved_documents = [
+        Document(
+            page_content="图书馆借阅区工作日开放到 22:00。",
+            metadata={
+                "source_path": "data/raw/campus_guide.md",
+                "file_name": "campus_guide.md",
+                "score": 0.92,
+            },
+        )
+    ]
+    retrieval_tool = _FakeRetrievalTool(retrieved_documents)
     runtime = _FakeRuntime(
         {
             "messages": [
                 _FakeMessage(
                     message_type="tool",
-                    artifact=[
-                        Document(
-                            page_content="图书馆借阅区工作日开放到 22:00。",
-                            metadata={
-                                "source_path": "data/raw/campus_guide.md",
-                                "file_name": "campus_guide.md",
-                                "score": 0.92,
-                            },
-                        )
-                    ],
+                    artifact=retrieved_documents,
                 ),
                 _FakeMessage(
                     message_type="ai",
@@ -85,7 +111,7 @@ def test_campus_agent_uses_agent_runtime_when_llm_is_configured(
         }
     )
 
-    def _legacy_answerer(_: str) -> QuestionResponse:
+    def _legacy_answerer(_: str) -> RetrievedAnswer:
         raise AssertionError("Legacy answerer should not run when LLM is configured.")
 
     agent = CampusAgent(
@@ -93,27 +119,35 @@ def test_campus_agent_uses_agent_runtime_when_llm_is_configured(
         query_log_service_=query_log,
         legacy_answerer=_legacy_answerer,
         agent_runtime=runtime,
+        retrieval_tool=retrieval_tool,
     )
+    request = ChatRequest(message=ChatRequestMessage(content="图书馆几点关门？"))
 
-    response = agent.answer(QuestionRequest(question="图书馆几点关门？"))
+    response = agent.chat(request)
 
-    assert response.answer == "图书馆借阅区工作日开放到 22:00。"
+    assert response.message.content == "图书馆借阅区工作日开放到 22:00。"
+    assert response.message.role == "assistant"
     assert response.mode == "rag+llm"
+    assert response.knowledge_base_id == config.collection_name
     assert len(response.sources) == 1
     assert response.sources[0].file_name == "campus_guide.md"
     assert response.sources[0].score == 0.92
-    assert runtime.invocations[0][0] == {
-        "messages": [{"role": "user", "content": "图书馆几点关门？"}]
-    }
+    assert retrieval_tool.questions == ["图书馆几点关门？"]
+    assert runtime.invocations[0][0]["messages"][0]["role"] == "user"
+    assert "用户问题：图书馆几点关门？" in runtime.invocations[0][0]["messages"][0]["content"]
+    assert "<retrieved_context>" in runtime.invocations[0][0]["messages"][0]["content"]
     assert runtime.invocations[0][1] is not None
-    assert runtime.invocations[0][1]["configurable"]["thread_id"]
+    assert (
+        runtime.invocations[0][1]["configurable"]["thread_id"]
+        == response.conversation_id
+    )
     assert query_log.records == [("图书馆几点关门？", None, "rag+llm")]
 
 
 def test_campus_agent_falls_back_to_legacy_answer_without_llm(
     monkeypatch,
 ) -> None:
-    """Keep the legacy retrieval-only path when no LLM key is configured."""
+    """Keep the retrieval-only path when no LLM key is configured."""
 
     monkeypatch.delenv("LLM_API_KEY", raising=False)
     monkeypatch.delenv("API_KEY", raising=False)
@@ -122,10 +156,9 @@ def test_campus_agent_falls_back_to_legacy_answer_without_llm(
     query_log = _FakeQueryLogService()
     asked_questions: list[str] = []
 
-    def _legacy_answerer(question: str) -> QuestionResponse:
+    def _legacy_answerer(question: str) -> RetrievedAnswer:
         asked_questions.append(question)
-        return QuestionResponse(
-            question=question,
+        return RetrievedAnswer(
             answer="当前未配置在线大模型。",
             mode="retrieval-only",
             sources=[],
@@ -138,14 +171,105 @@ def test_campus_agent_falls_back_to_legacy_answer_without_llm(
         legacy_answerer=_legacy_answerer,
         agent_runtime=runtime,
     )
-
-    response = agent.answer(
-        QuestionRequest(question="宿舍门禁时间是什么时候？", user_id="user-1")
+    request = ChatRequest(
+        conversation_id="conv-1",
+        user_id="user-1",
+        message=ChatRequestMessage(
+            message_id="msg-user-1",
+            content="宿舍门禁时间是什么时候？",
+        ),
     )
 
+    response = agent.chat(request)
+
     assert asked_questions == ["宿舍门禁时间是什么时候？"]
+    assert response.conversation_id == "conv-1"
+    assert response.message.parent_message_id == "msg-user-1"
     assert response.mode == "retrieval-only"
     assert runtime.invocations == []
     assert query_log.records == [
         ("宿舍门禁时间是什么时候？", "user-1", "retrieval-only")
     ]
+
+
+def test_campus_agent_streams_chat_events_when_llm_is_configured(
+    monkeypatch,
+) -> None:
+    """Emit started, delta, and completed events for one streamed turn."""
+
+    monkeypatch.setenv("LLM_API_KEY", "test-key")
+    config = Settings(_env_file=None)
+    query_log = _FakeQueryLogService()
+    retrieved_documents = [
+        Document(
+            page_content="图书馆借阅区工作日开放到 22:00。",
+            metadata={
+                "source_path": "data/raw/campus_guide.md",
+                "file_name": "campus_guide.md",
+                "score": 0.92,
+            },
+        )
+    ]
+    retrieval_tool = _FakeRetrievalTool(retrieved_documents)
+    stream_states = [
+        {
+            "messages": [
+                _FakeMessage(
+                    message_type="tool",
+                    artifact=retrieved_documents,
+                ),
+                _FakeMessage(message_type="ai", content="图书馆"),
+            ]
+        },
+        {
+            "messages": [
+                _FakeMessage(
+                    message_type="tool",
+                    artifact=retrieved_documents,
+                ),
+                _FakeMessage(
+                    message_type="ai",
+                    content="图书馆借阅区工作日开放到 22:00。",
+                ),
+            ]
+        },
+    ]
+    runtime = _FakeRuntime(stream_states[-1], stream_states=stream_states)
+
+    def _legacy_answerer(_: str) -> RetrievedAnswer:
+        raise AssertionError("Legacy answerer should not run when LLM is configured.")
+
+    agent = CampusAgent(
+        config=config,
+        query_log_service_=query_log,
+        legacy_answerer=_legacy_answerer,
+        agent_runtime=runtime,
+        retrieval_tool=retrieval_tool,
+    )
+    request = ChatRequest(
+        conversation_id="conv-42",
+        user_id="user-42",
+        message=ChatRequestMessage(
+            message_id="msg-user-42",
+            content="图书馆几点关门？",
+        ),
+        stream=True,
+    )
+
+    events = list(agent.stream_chat(request))
+
+    assert events[0].event == "conversation.started"
+    assert events[0].data["conversation_id"] == "conv-42"
+    assert events[0].data["user_message_id"] == "msg-user-42"
+    assert events[1].event == "message.delta"
+    assert events[1].data["delta"] == "图书馆"
+    assert events[2].event == "message.delta"
+    assert events[2].data["delta"] == "借阅区工作日开放到 22:00。"
+    assert events[3].event == "message.completed"
+    assert events[3].data["conversation_id"] == "conv-42"
+    assert events[3].data["message"]["content"] == "图书馆借阅区工作日开放到 22:00。"
+    assert events[3].data["sources"][0]["file_name"] == "campus_guide.md"
+    assert runtime.stream_invocations[0][2] == "values"
+    assert retrieval_tool.questions == ["图书馆几点关门？"]
+    assert "用户问题：图书馆几点关门？" in runtime.stream_invocations[0][0]["messages"][0]["content"]
+    assert query_log.records == [("图书馆几点关门？", "user-42", "rag+llm")]

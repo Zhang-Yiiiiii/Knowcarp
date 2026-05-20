@@ -3,11 +3,11 @@
 from llama_index.core.schema import MetadataMode
 
 from app.config import settings
-from app.models.schemas import QuestionResponse, SourceSnippet
+from app.models.schemas import RetrievedAnswer, SourceSnippet
 from app.rag.retriever import build_query_engine, build_retriever
 
 
-def answer_question(question: str) -> QuestionResponse:
+def answer_question(question: str) -> RetrievedAnswer:
     """Answer a question with LLM synthesis or retrieval-only fallback.
 
     Args:
@@ -28,9 +28,7 @@ def answer_question(question: str) -> QuestionResponse:
         answer = _fallback_answer(sources)
         mode = "retrieval-only"
 
-    return QuestionResponse(
-        question=question, answer=answer, mode=mode, sources=sources
-    )
+    return RetrievedAnswer(answer=answer, mode=mode, sources=sources)
 
 
 def _to_source_snippet(source_node) -> SourceSnippet:

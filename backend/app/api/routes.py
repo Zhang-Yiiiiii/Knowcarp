@@ -1,17 +1,21 @@
-"""HTTP route handlers for health checks, indexing, and QA requests."""
+"""HTTP route handlers for health checks, indexing, and chat requests."""
 
+import json
+from collections.abc import Iterator
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import StreamingResponse
 
 from app.agent.campus_agent import campus_agent
 from app.config import settings
 from app.models.schemas import (
     BuildIndexRequest,
     BuildIndexResponse,
+    ChatRequest,
+    ChatResponse,
+    ChatStreamEvent,
     HotQuestionResponse,
-    QuestionRequest,
-    QuestionResponse,
 )
 from app.services.index_service import index_service
 
@@ -52,24 +56,41 @@ def build_index(request: BuildIndexRequest) -> BuildIndexResponse:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.post("/qa/ask", response_model=QuestionResponse)
-def ask_question(request: QuestionRequest) -> QuestionResponse:
-    """Answer a question through the campus agent.
+@router.post("/chat/messages", response_model=ChatResponse)
+def create_chat_message(request: ChatRequest) -> ChatResponse:
+    """Create one assistant message for the incoming chat request.
 
     Args:
-        request: Question payload submitted by the client.
+        request: Chat payload submitted by the client.
 
     Returns:
-        The final answer payload with mode and retrieved sources.
+        The final assistant message with mode and retrieved sources.
 
     Raises:
-        HTTPException: Raised when the question cannot be processed.
+        HTTPException: Raised when the request cannot be processed.
     """
 
+    if request.stream:
+        raise HTTPException(
+            status_code=400,
+            detail="流式输出请调用 /chat/messages/stream。",
+        )
+
     try:
-        return campus_agent.answer(request)
+        return campus_agent.chat(request)
     except RuntimeError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/chat/messages/stream")
+def stream_chat_message(request: ChatRequest) -> StreamingResponse:
+    """Stream one assistant message as Server-Sent Events."""
+
+    stream_request = request.model_copy(update={"stream": True})
+    return StreamingResponse(
+        _serialize_chat_events(campus_agent.stream_chat(stream_request)),
+        media_type="text/event-stream",
+    )
 
 
 @router.get("/qa/hot-questions", response_model=HotQuestionResponse)
@@ -86,3 +107,11 @@ def hot_questions(
     """
 
     return campus_agent.hot_questions(limit=limit)
+
+
+def _serialize_chat_events(events: Iterator[ChatStreamEvent]) -> Iterator[str]:
+    """Convert structured chat events into SSE payload chunks."""
+
+    for event in events:
+        payload = json.dumps(event.data, ensure_ascii=False)
+        yield f"event: {event.event}\ndata: {payload}\n\n"

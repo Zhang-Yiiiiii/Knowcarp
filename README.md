@@ -3,7 +3,7 @@
 KnowCarp 是“校园生活百事通”项目，目标是把校园 FAQ 和常见文档导入本地知识库，通过 RAG 与轻量 Agent 提供自然语言问答服务。
 
 
-当前版本已经具备可运行的最小闭环：文档导入、索引构建、命令行提问、HTTP API 提问、来源片段返回、热点问题统计。
+当前版本已经具备可运行的最小闭环：文档导入、索引构建、命令行聊天、会话式 HTTP API、SSE 流式输出、来源片段返回、热点问题统计。
 
 详细项目文档见 [docs/project-guide.md](docs/project-guide.md)，接口契约见 [docs/api-contract.md](docs/api-contract.md)。如果你只想快速跑通一次，按下面的“快速开始”和“调用方式”即可。
 
@@ -11,9 +11,12 @@ KnowCarp 是“校园生活百事通”项目，目标是把校园 FAQ 和常见
 
 - 支持导入 FAQ JSON/CSV、Markdown、TXT、PDF、DOCX 文档。
 - 使用 LlamaIndex 构建本地持久化索引，不依赖额外向量数据库服务。
-- 支持两种问答模式：
-    - `rag+llm`：配置在线大模型后，返回生成式自然语言答案。
-    - `retrieval-only`：未配置在线模型时，返回高相关知识片段和来源。
+- 内置中文系统提示词，明确 agent 身份为华南理工大学校园生活百事通。
+- 支持会话式聊天请求，使用 `conversation_id` 承载服务端线程状态。
+- 支持同步聊天响应与 SSE 流式输出。
+- 支持两种回答模式：
+    - `rag+llm`：配置在线大模型后，由 LangChain agent 负责回答；遇到校内事实型问题、模型不确定的问题或依赖外部知识的问题时，优先调用校园知识库检索工具。
+    - `retrieval-only`：未配置在线模型时，回退到 LlamaIndex 检索结果模式，返回高相关知识片段和来源。
 - 提供命令行入口与 FastAPI 接口，适合本地调试、演示和后续前后端分离扩展。
 - 自动记录问题日志，并提供热点问题查询接口。
 
@@ -21,12 +24,15 @@ KnowCarp 是“校园生活百事通”项目，目标是把校园 FAQ 和常见
 
 - [backend/app/main.py](backend/app/main.py)：FastAPI 服务入口。
 - [backend/app/config.py](backend/app/config.py)：环境变量与路径配置。
+- [backend/app/agent/campus_agent.py](backend/app/agent/campus_agent.py)：聊天入口编排，负责会话 ID、消息 ID、同步响应、流式事件以及 retrieval-only 回退路径。
+- [backend/app/agent/runtime/agent_runtime_factory.py](backend/app/agent/runtime/agent_runtime_factory.py)：LangChain agent 运行时装配。
+- [backend/app/agent/tools/knowledge_retrieval_tool.py](backend/app/agent/tools/knowledge_retrieval_tool.py)：将现有 LlamaIndex 检索器包装为 agent 可调用工具。
 - [backend/app/ingest/loaders.py](backend/app/ingest/loaders.py)：原始文档装载逻辑。
 - [backend/app/ingest/pipeline.py](backend/app/ingest/pipeline.py)：索引构建与加载。
-- [backend/app/rag/answering.py](backend/app/rag/answering.py)：问答模式选择与来源组装。
+- [backend/app/rag/answering.py](backend/app/rag/answering.py)：无 LLM 配置时的 retrieval-only 回退路径。
 - [backend/app/services/query_log.py](backend/app/services/query_log.py)：查询日志与热点统计。
 - [scripts/build_index.py](scripts/build_index.py)：命令行索引构建脚本。
-- [scripts/ask.py](scripts/ask.py)：命令行问答脚本。
+- [scripts/ask.py](scripts/ask.py)：命令行聊天脚本。
 - [data/raw](data/raw)：原始测试文档目录。
 - [data/index](data/index)：本地持久化索引目录。
 - [eval/questions.json](eval/questions.json)：样例评测问题。
@@ -84,13 +90,15 @@ AGENT_MAX_ITERATIONS=4
 当前推荐统一使用 `LLM_*` 变量名。历史变量 `API_KEY`、`MODEL`、`API_BASE`
 仍保留兼容，但不建议继续作为主配置写法。
 
+系统提示词内置在 [backend/app/config.py](backend/app/config.py) 中，默认使用中文角色设定“华南理工大学校园生活百事通”，并要求在回答校内事实型问题、模型不确定的问题或依赖外部知识的问题时优先调用知识库检索工具。该提示词不再通过 [/.env](.env) 配置。
+
 ## 快速开始
 
 1. 准备环境并安装依赖。
 2. 配置 [/.env](.env)。
 3. 把校园 FAQ 或校园文档放入 [data/raw](data/raw)。
 4. 构建索引。
-5. 通过命令行或 HTTP API 提问。
+5. 通过命令行或 HTTP API 发起聊天。
 
 建议同时混入一小部分“搜索引擎无法直接获得”的验证样本，例如宿舍内部信息或闭环测试数据。当前仓库已内置 [data/raw/private_verification_faq.json](data/raw/private_verification_faq.json) 用于验证 RAG 是否真正命中私有知识，而不是依赖模型常识作答。
 
@@ -117,18 +125,19 @@ python scripts/build_index.py
 }
 ```
 
-### 2. 命令行问答
+### 2. 命令行聊天
 
 ```powershell
 python scripts/ask.py "食堂几点关门？"
-python scripts/ask.py "宿舍报修怎么申请？"
+python scripts/ask.py "宿舍报修怎么申请？" conv-demo-001
 ```
 
 返回结果为 JSON，核心字段包括：
 
-- `question`：原始问题
-- `answer`：系统回答
+- `conversation_id`：会话 ID
+- `message`：assistant 消息对象
 - `mode`：`rag+llm` 或 `retrieval-only`
+- `knowledge_base_id`：本次使用的知识库
 - `sources`：来源片段列表
 
 ### 3. 启动 HTTP 服务
@@ -170,26 +179,43 @@ Invoke-RestMethod -Uri "http://127.0.0.1:8011/knowledge/build-index" -Method Pos
 - `data_dir`：要导入的文档目录，可省略，默认读取 [data/raw](data/raw)
 - `reset_index`：是否重建索引，默认 `true`
 
-### 6. 通过 API 提问
+### 6. 通过 API 发送聊天消息
 
 ```powershell
-$body = @{ question = "图书馆借阅区什么时候关门？" } | ConvertTo-Json
+$body = @{
+    conversation_id = "conv-demo-001"
+    user_id = "frontend-demo-user"
+    message = @{
+        message_id = "msg-user-001"
+        content = "图书馆借阅区什么时候关门？"
+    }
+} | ConvertTo-Json -Depth 5
 
-Invoke-RestMethod -Uri "http://127.0.0.1:8011/qa/ask" -Method Post -Body $body -ContentType "application/json; charset=utf-8"
+Invoke-RestMethod -Uri "http://127.0.0.1:8011/chat/messages" -Method Post -Body $body -ContentType "application/json; charset=utf-8"
 ```
 
 请求体字段：
 
-- `question`：必填，2 到 500 字符
+- `conversation_id`：可选，会话 ID；不传时由服务端生成
 - `user_id`：可选，用于日志记录
+- `message.message_id`：可选，用户消息 ID
+- `message.content`：必填，消息正文
+- `knowledge_base_id`：可选，当前仅支持默认值 `campus_knowledge`
 
 示例响应结构：
 
 ```json
 {
-    "question": "图书馆借阅区什么时候关门？",
-    "answer": "图书馆借阅区开放时间为 8:00 至 22:00。",
+    "conversation_id": "conv-demo-001",
+    "message": {
+        "message_id": "msg-asst-001",
+        "role": "assistant",
+        "content": "图书馆借阅区开放时间为 8:00 至 22:00。",
+        "created_at": "2026-05-20T10:00:00.000000+00:00",
+        "parent_message_id": "msg-user-001"
+    },
     "mode": "rag+llm",
+    "knowledge_base_id": "campus_knowledge",
     "sources": [
         {
             "source_path": "data/raw/campus_guide.md",
@@ -197,11 +223,21 @@ Invoke-RestMethod -Uri "http://127.0.0.1:8011/qa/ask" -Method Post -Body $body -
             "snippet": "图书馆周一到周日均开放，自习区开放时间为 6:30 至 23:00，借阅区开放时间为 8:00 至 22:00。",
             "score": 0.91
         }
-    ]
+    ],
+    "finish_reason": "stop"
 }
 ```
 
-### 7. 查询热点问题
+### 7. 通过 API 流式接收聊天消息
+
+```powershell
+curl.exe -N -X POST http://127.0.0.1:8011/chat/messages/stream -H "Content-Type: application/json" -d "{\"conversation_id\":\"conv-demo-001\",\"message\":{\"message_id\":\"msg-user-002\",\"content\":\"图书馆借阅区什么时候关门？\"}}"
+```
+
+流式接口会返回 `conversation.started`、`message.delta`、`message.completed`
+等 SSE 事件。前端应累计 `message.delta`，并以 `message.completed` 作为最终落盘结果。
+
+### 8. 查询热点问题
 
 ```powershell
 Invoke-RestMethod -Uri "http://127.0.0.1:8011/qa/hot-questions?limit=10" -Method Get
@@ -230,8 +266,8 @@ FAQ 建议格式示例：
 
 ## 运行模式说明
 
-- 当 [/.env](.env) 中配置了 `API_KEY` 时，系统使用 `rag+llm` 模式。
-- 当未配置 `API_KEY` 时，系统使用 `retrieval-only` 模式，只返回高相关片段与来源，不做生成式改写。
+- 当 [/.env](.env) 中配置了 `LLM_API_KEY` 时，系统使用 `rag+llm` 模式，由 LangChain agent 组织回答，并在需要校内知识依据时调用检索工具。
+- 当未配置 `LLM_API_KEY` 时，系统使用 `retrieval-only` 模式，只返回高相关片段与来源，不做生成式改写。
 
 ## 常见问题
 
@@ -247,9 +283,9 @@ python scripts/build_index.py
 
 确认 [data/raw](data/raw) 下存在可识别的 `.json`、`.csv`、`.txt`、`.md`、`.pdf`、`.docx` 文件。
 
-### 3. 命令行可以提问，但返回 `retrieval-only`
+### 3. 命令行可以聊天，但返回 `retrieval-only`
 
-说明 [/.env](.env) 中缺少有效的 `API_KEY`，或者模型地址不可访问。
+说明 [/.env](.env) 中缺少有效的 `LLM_API_KEY`，或者模型地址不可访问。
 
 ### 4. Windows 环境下模型缓存出现 symlink 警告
 

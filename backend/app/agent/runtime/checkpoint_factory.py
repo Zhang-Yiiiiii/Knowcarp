@@ -2,11 +2,31 @@
 
 from __future__ import annotations
 
+import pickle
 import sqlite3
+from typing import Any
 
 from langgraph.checkpoint.sqlite import SqliteSaver
 
 from app.config import Settings
+
+
+class _MetadataSerializerCompat:
+    """Adapt JsonPlusSerializer to the untyped metadata API used by SqliteSaver."""
+
+    def dumps(self, obj: Any) -> bytes:
+        """Serialize checkpoint metadata without losing Python value types."""
+
+        return pickle.dumps(obj, protocol=pickle.HIGHEST_PROTOCOL)
+
+    def loads(self, data: bytes | bytearray | memoryview | str) -> Any:
+        """Deserialize checkpoint metadata produced by dumps."""
+
+        if isinstance(data, memoryview):
+            data = data.tobytes()
+        if isinstance(data, str):
+            data = data.encode("utf-8")
+        return pickle.loads(bytes(data))
 
 
 class CheckpointFactory:
@@ -35,4 +55,6 @@ class CheckpointFactory:
             checkpoint_path,
             check_same_thread=False,
         )
-        return SqliteSaver(connection)
+        saver = SqliteSaver(connection)
+        saver.jsonplus_serde = _MetadataSerializerCompat()
+        return saver
