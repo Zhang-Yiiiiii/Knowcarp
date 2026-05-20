@@ -166,14 +166,12 @@ class ConversationStore:
         """Return persisted conversations ordered by latest activity."""
 
         self._ensure_schema()
-        query = (
-            """
+        query = """
             SELECT conversation_id, user_id, knowledge_base_id, title,
                    created_at, updated_at, last_message_at,
                    last_message_preview, message_count
             FROM conversations
             """
-        )
         parameters: tuple[object, ...]
         if user_id:
             query += " WHERE user_id = ?"
@@ -238,8 +236,7 @@ class ConversationStore:
             return
 
         with self._connect() as connection:
-            connection.executescript(
-                """
+            connection.executescript("""
                 CREATE TABLE IF NOT EXISTS conversations (
                     conversation_id TEXT PRIMARY KEY,
                     user_id TEXT,
@@ -271,8 +268,7 @@ class ConversationStore:
 
                 CREATE INDEX IF NOT EXISTS idx_conversations_last_message_at
                 ON conversations(last_message_at DESC);
-                """
-            )
+                """)
 
         self._schema_ready = True
 

@@ -184,7 +184,9 @@ def test_campus_agent_uses_agent_runtime_when_llm_is_configured(
         runtime.invocations[0][1]["configurable"]["thread_id"]
         == response.conversation_id
     )
-    assert conversation_store.saved_turns[0]["conversation_id"] == response.conversation_id
+    assert (
+        conversation_store.saved_turns[0]["conversation_id"] == response.conversation_id
+    )
     assert conversation_store.saved_turns[0]["mode"] == "rag+llm"
     assert query_log.records == [("图书馆几点关门？", None, "rag+llm")]
 

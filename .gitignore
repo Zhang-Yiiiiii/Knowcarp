@@ -8,6 +8,7 @@ __pycache__/
 
 # ----- Project data and runtime stores ------
 data/index/
+data/state/
 logs/
 
 # ----- Packaging and distribution ------
