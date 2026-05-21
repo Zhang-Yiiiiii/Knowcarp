@@ -1,0 +1,149 @@
+"""Pydantic request and response schemas for the HTTP API."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+
+class BuildIndexRequest(BaseModel):
+    """Payload for building or rebuilding the knowledge index."""
+
+    data_dir: str | None = Field(
+        default=None, description="Directory containing raw campus documents"
+    )
+    reset_index: bool = Field(
+        default=True,
+        description="Whether to rebuild the vector collection from scratch",
+    )
+
+
+class BuildIndexResponse(BaseModel):
+    """Result returned after the index build finishes."""
+
+    collection_name: str
+    source_dir: str
+    document_count: int
+    indexed_at: datetime
+
+
+class SourceSnippet(BaseModel):
+    """One retrieved source snippet returned to the client."""
+
+    source_path: str = ""
+    file_name: str = ""
+    snippet: str
+    score: float | None = None
+
+
+class ChatRequestMessage(BaseModel):
+    """One incoming user message within a conversation."""
+
+    message_id: str | None = Field(default=None, max_length=100)
+    role: Literal["user"] = "user"
+    content: str = Field(min_length=2, max_length=4000)
+
+
+class ChatRequest(BaseModel):
+    """Payload for creating one assistant turn in a conversation."""
+
+    conversation_id: str | None = Field(default=None, max_length=100)
+    user_id: str | None = Field(default=None, max_length=100)
+    message: ChatRequestMessage
+    stream: bool = False
+    knowledge_base_id: str | None = Field(default=None, max_length=100)
+
+
+class ChatResponseMessage(BaseModel):
+    """One assistant message returned to the client."""
+
+    message_id: str
+    role: Literal["assistant"] = "assistant"
+    content: str
+    created_at: datetime
+    parent_message_id: str
+
+
+class ChatResponse(BaseModel):
+    """Assistant turn payload returned by the chat endpoint."""
+
+    conversation_id: str
+    message: ChatResponseMessage
+    mode: str
+    knowledge_base_id: str
+    sources: list[SourceSnippet] = Field(default_factory=list)
+    finish_reason: str = "stop"
+
+
+class ConversationSummary(BaseModel):
+    """One persisted conversation summary returned to the client."""
+
+    conversation_id: str
+    user_id: str | None = None
+    knowledge_base_id: str
+    title: str
+    created_at: datetime
+    updated_at: datetime
+    last_message_at: datetime
+    last_message_preview: str
+    message_count: int
+
+
+class ConversationListResponse(BaseModel):
+    """Collection of persisted conversation summaries."""
+
+    items: list[ConversationSummary] = Field(default_factory=list)
+
+
+class ConversationMessage(BaseModel):
+    """One persisted user or assistant message in a conversation."""
+
+    message_id: str
+    role: Literal["user", "assistant"]
+    content: str
+    created_at: datetime
+    parent_message_id: str | None = None
+    mode: str | None = None
+    sources: list[SourceSnippet] = Field(default_factory=list)
+
+
+class ConversationMessagesResponse(BaseModel):
+    """Conversation metadata and full persisted message history."""
+
+    conversation_id: str
+    user_id: str | None = None
+    knowledge_base_id: str
+    title: str
+    created_at: datetime
+    updated_at: datetime
+    messages: list[ConversationMessage] = Field(default_factory=list)
+
+
+class ChatStreamEvent(BaseModel):
+    """Structured event emitted by the streaming chat endpoint."""
+
+    event: str
+    data: dict[str, Any] = Field(default_factory=dict)
+
+
+class RetrievedAnswer(BaseModel):
+    """Internal answer payload used by retrieval and fallback paths."""
+
+    answer: str
+    mode: str
+    sources: list[SourceSnippet] = Field(default_factory=list)
+
+
+class HotQuestionItem(BaseModel):
+    """One item in the hot-question ranking."""
+
+    question: str
+    count: int
+
+
+class HotQuestionResponse(BaseModel):
+    """Collection of hot-question ranking items."""
+
+    items: list[HotQuestionItem] = Field(default_factory=list)

@@ -1,0 +1,34 @@
+[project]
+name = "knowcarp"
+version = "0.1.0"
+description = "Campus life knowledge base with RAG and a lightweight QA agent"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0,<1.0.0",
+    "uvicorn[standard]>=0.32.0,<1.0.0",
+    "pydantic-settings>=2.6.0,<3.0.0",
+    "langchain>=1.0.0,<2.0.0",
+    "langchain-openai>=1.0.0,<2.0.0",
+    "langgraph>=1.0.0,<2.0.0",
+    "langgraph-checkpoint-sqlite>=1.0.0,<3.0.0",
+    "llama-index>=0.14.0,<0.15.0",
+    "llama-index-readers-file>=0.5.0,<0.6.0",
+    "llama-index-embeddings-huggingface>=0.7.0,<0.8.0",
+    "llama-index-llms-openai>=0.7.0,<0.8.0",
+    "python-dotenv>=1.0.1,<2.0.0",
+    "pypdf>=5.1.0,<7.0.0",
+    "docx2txt>=0.9,<1.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0,<9.0.0",
+]
+
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["backend"]
