@@ -16,8 +16,9 @@ backend/knowcarp.egg-info/
 
 # ===== 模型权重与缓存 =====
 # bge 等预训练模型缓存、双塔训练出的投影头权重
+# /models/ 用前导斜杠锚定仓库根，避免误伤 backend/app/models/
 .cache/
-models/
+/models/
 *.pt
 *.pth
 *.ckpt
