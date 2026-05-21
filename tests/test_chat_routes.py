@@ -206,3 +206,44 @@ def test_get_chat_conversation_messages_route() -> None:
     assert payload["conversation_id"] == "conv-route-1"
     assert payload["messages"][0]["role"] == "user"
     assert payload["messages"][1]["role"] == "assistant"
+
+
+def test_cors_preflight_allows_configured_frontend_origin() -> None:
+    """Answer CORS preflight requests for the configured frontend origin."""
+
+    client = _build_client()
+
+    response = client.options(
+        "/chat/messages",
+        headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+
+    assert response.status_code == 200
+    assert (
+        response.headers["access-control-allow-origin"]
+        == "http://localhost:5173"
+    )
+
+
+def test_stream_chat_sets_anti_buffering_headers() -> None:
+    """Set anti-buffering headers so SSE survives reverse proxies like Nginx."""
+
+    client = _build_client()
+
+    with client.stream(
+        "POST",
+        "/chat/messages/stream",
+        json={
+            "conversation_id": "conv-route-1",
+            "message": {"message_id": "msg-user-1", "content": "图书馆几点关门？"},
+        },
+    ) as response:
+        response.read()
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-cache"
+    assert response.headers["x-accel-buffering"] == "no"

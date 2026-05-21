@@ -33,3 +33,27 @@ def test_settings_keep_agent_prompt_out_of_env(monkeypatch) -> None:
     config = Settings(_env_file=None)
 
     assert config.agent_system_prompt == DEFAULT_AGENT_SYSTEM_PROMPT
+
+
+def test_settings_parse_cors_origins_into_list(monkeypatch) -> None:
+    """Split the comma-separated CORS origins value into a clean list."""
+
+    monkeypatch.setenv(
+        "CORS_ALLOW_ORIGINS",
+        "http://localhost:5173, http://127.0.0.1:5173 ,",
+    )
+
+    config = Settings(_env_file=None)
+
+    assert config.cors_origins == [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ]
+
+
+def test_settings_provide_default_cors_origins() -> None:
+    """Expose the local Vite dev server origins as the CORS default."""
+
+    config = Settings(_env_file=None)
+
+    assert "http://localhost:5173" in config.cors_origins

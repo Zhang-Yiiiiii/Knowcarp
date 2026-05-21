@@ -33,6 +33,10 @@ class Settings(BaseSettings):
 
     app_name: str = "KnowCarp Campus QA"
     app_env: str = "development"
+    cors_allow_origins: str = Field(
+        default="http://localhost:5173,http://127.0.0.1:5173",
+        validation_alias="CORS_ALLOW_ORIGINS",
+    )
 
     raw_data_dir: Path = Field(default=ROOT_DIR / "data" / "raw")
     index_dir: Path = Field(default=ROOT_DIR / "data" / "index")
@@ -88,6 +92,16 @@ class Settings(BaseSettings):
         """Return the canonical base URL for legacy OpenAI-compatible callers."""
 
         return self.llm_base_url
+
+    @property
+    def cors_origins(self) -> list[str]:
+        """Return the configured frontend origins allowed for CORS."""
+
+        return [
+            origin.strip()
+            for origin in self.cors_allow_origins.split(",")
+            if origin.strip()
+        ]
 
     @property
     def agent_system_prompt(self) -> str:

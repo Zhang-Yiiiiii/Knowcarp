@@ -49,6 +49,11 @@ def stream_chat_message(
     return StreamingResponse(
         _serialize_chat_events(agent.stream_chat(stream_request)),
         media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
     )
 
 
