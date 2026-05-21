@@ -1,0 +1,61 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { SettingsPage } from './SettingsPage'
+import { SETTINGS_STORAGE_KEY } from '../features/settings/settingsStore'
+
+beforeEach(() => {
+  localStorage.clear()
+  document.documentElement.removeAttribute('data-theme')
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('SettingsPage', () => {
+  it('切换深色模式开关会更新主题', async () => {
+    const user = userEvent.setup()
+    render(<SettingsPage />)
+
+    const themeSwitch = screen.getByRole('switch', { name: '深色模式' })
+    expect(themeSwitch).toHaveAttribute('aria-checked', 'false')
+
+    await user.click(themeSwitch)
+
+    expect(themeSwitch).toHaveAttribute('aria-checked', 'true')
+    expect(document.documentElement.dataset.theme).toBe('dark')
+  })
+
+  it('修改并保存后端地址后写入本地存储', async () => {
+    const user = userEvent.setup()
+    render(<SettingsPage />)
+
+    const input = screen.getByLabelText('后端服务地址')
+    await user.clear(input)
+    await user.type(input, 'http://10.0.0.5:8011')
+
+    const saveButton = screen.getByRole('button', { name: '保存地址' })
+    expect(saveButton).toBeEnabled()
+    await user.click(saveButton)
+
+    expect(localStorage.getItem(SETTINGS_STORAGE_KEY)).toContain('10.0.0.5')
+  })
+
+  it('测试连接成功时提示连接正常', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ status: 'ok', environment: 'development' }),
+      }),
+    )
+    const user = userEvent.setup()
+    render(<SettingsPage />)
+
+    await user.click(screen.getByRole('button', { name: '测试连接' }))
+
+    expect(await screen.findByText(/连接正常/)).toBeInTheDocument()
+  })
+})

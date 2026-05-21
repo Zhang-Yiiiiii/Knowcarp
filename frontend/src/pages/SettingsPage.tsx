@@ -1,0 +1,136 @@
+// 设置板块：后端地址、主题、用户标识等本地配置（一期无登录）。
+
+import { useState } from 'react'
+import { fetchHealth } from '../api/chatApi'
+import { ApiError } from '../api/client'
+import { useSettings } from '../features/settings/useSettings'
+
+type ConnectionState = 'idle' | 'testing' | 'ok' | 'fail'
+
+export function SettingsPage() {
+  const { settings, updateSettings } = useSettings()
+  const [draftBaseUrl, setDraftBaseUrl] = useState(settings.apiBaseUrl)
+  const [syncedBaseUrl, setSyncedBaseUrl] = useState(settings.apiBaseUrl)
+  const [connection, setConnection] = useState<ConnectionState>('idle')
+  const [connectionMessage, setConnectionMessage] = useState('')
+
+  // 渲染期调整 state：当已保存的后端地址变化时（如保存成功后），同步草稿输入框。
+  if (settings.apiBaseUrl !== syncedBaseUrl) {
+    setSyncedBaseUrl(settings.apiBaseUrl)
+    setDraftBaseUrl(settings.apiBaseUrl)
+  }
+
+  const trimmedDraft = draftBaseUrl.trim()
+  const isDirty = trimmedDraft !== '' && trimmedDraft !== settings.apiBaseUrl
+
+  const saveBaseUrl = () => {
+    if (!trimmedDraft) {
+      return
+    }
+    updateSettings({ apiBaseUrl: trimmedDraft })
+    setConnection('idle')
+    setConnectionMessage('')
+  }
+
+  const testConnection = async () => {
+    if (!trimmedDraft) {
+      return
+    }
+    setConnection('testing')
+    setConnectionMessage('')
+    try {
+      const health = await fetchHealth(trimmedDraft)
+      setConnection('ok')
+      setConnectionMessage(`连接正常（${health.status} / ${health.environment}）`)
+    } catch (err) {
+      setConnection('fail')
+      setConnectionMessage(
+        err instanceof ApiError ? err.message : '连接失败，请检查后端地址。',
+      )
+    }
+  }
+
+  return (
+    <section className="page settings-page" aria-label="设置">
+      <header className="page-header">
+        <div>
+          <h1 className="page-title">设置</h1>
+          <p className="page-subtitle">本地偏好与后端连接</p>
+        </div>
+      </header>
+
+      <div className="settings-card">
+        <h2 className="settings-section-title">后端连接</h2>
+        <label className="settings-field">
+          <span className="settings-label">后端服务地址</span>
+          <input
+            className="settings-input"
+            type="text"
+            aria-label="后端服务地址"
+            value={draftBaseUrl}
+            onChange={(event) => setDraftBaseUrl(event.target.value)}
+          />
+        </label>
+        <div className="settings-actions">
+          <button
+            className="primary-button"
+            type="button"
+            onClick={saveBaseUrl}
+            disabled={!isDirty}
+          >
+            保存地址
+          </button>
+          <button
+            className="ghost-button"
+            type="button"
+            onClick={testConnection}
+            disabled={connection === 'testing' || !trimmedDraft}
+          >
+            {connection === 'testing' ? '测试中…' : '测试连接'}
+          </button>
+        </div>
+        {connectionMessage && (
+          <p
+            className={`settings-hint settings-hint--${connection}`}
+            role="status"
+          >
+            {connectionMessage}
+          </p>
+        )}
+      </div>
+
+      <div className="settings-card">
+        <h2 className="settings-section-title">外观</h2>
+        <div className="settings-field settings-field--row">
+          <span className="settings-label">深色模式</span>
+          <button
+            className="switch"
+            type="button"
+            role="switch"
+            aria-label="深色模式"
+            aria-checked={settings.theme === 'dark'}
+            data-checked={settings.theme === 'dark'}
+            onClick={() =>
+              updateSettings({
+                theme: settings.theme === 'dark' ? 'light' : 'dark',
+              })
+            }
+          >
+            <span className="switch-knob" />
+          </button>
+        </div>
+      </div>
+
+      <div className="settings-card">
+        <h2 className="settings-section-title">账户</h2>
+        <div className="settings-field settings-field--row">
+          <span className="settings-label">用户标识</span>
+          <code className="settings-value">{settings.userId}</code>
+        </div>
+        <p className="settings-hint">
+          一期暂无登录功能，用户标识由浏览器本地生成，用于后端会话归属。
+        </p>
+      </div>
+    </section>
+  )
+}

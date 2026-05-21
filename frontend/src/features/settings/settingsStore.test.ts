@@ -1,0 +1,75 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  SETTINGS_STORAGE_KEY,
+  createDefaultSettings,
+  getSettingsSnapshot,
+  loadSettings,
+  saveSettings,
+  subscribeSettings,
+  updateStoredSettings,
+} from './settingsStore'
+
+beforeEach(() => {
+  localStorage.clear()
+})
+
+describe('settingsStore', () => {
+  it('首次加载返回默认设置并写入 localStorage', () => {
+    const settings = loadSettings()
+
+    expect(settings.apiBaseUrl).toBe('http://127.0.0.1:8011')
+    expect(settings.theme).toBe('light')
+    expect(settings.userId).toBeTruthy()
+    expect(localStorage.getItem(SETTINGS_STORAGE_KEY)).not.toBeNull()
+  })
+
+  it('保存后能读回相同的设置', () => {
+    const custom = {
+      ...createDefaultSettings(),
+      apiBaseUrl: 'http://192.168.1.2:9000',
+      theme: 'dark' as const,
+    }
+    saveSettings(custom)
+
+    const loaded = loadSettings()
+
+    expect(loaded.apiBaseUrl).toBe('http://192.168.1.2:9000')
+    expect(loaded.theme).toBe('dark')
+    expect(loaded.userId).toBe(custom.userId)
+  })
+
+  it('数据损坏时回退到默认设置', () => {
+    localStorage.setItem(SETTINGS_STORAGE_KEY, '{ 损坏的 json')
+
+    const settings = loadSettings()
+
+    expect(settings.apiBaseUrl).toBe('http://127.0.0.1:8011')
+  })
+})
+
+describe('settings 响应式 store', () => {
+  it('updateStoredSettings 更新快照并通知订阅者', () => {
+    const listener = vi.fn()
+    const unsubscribe = subscribeSettings(listener)
+
+    updateStoredSettings({ theme: 'dark' })
+
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(getSettingsSnapshot().theme).toBe('dark')
+    unsubscribe()
+  })
+
+  it('未更新时快照保持同一引用', () => {
+    expect(getSettingsSnapshot()).toBe(getSettingsSnapshot())
+  })
+
+  it('取消订阅后不再收到通知', () => {
+    const listener = vi.fn()
+    const unsubscribe = subscribeSettings(listener)
+    unsubscribe()
+
+    updateStoredSettings({ theme: 'dark' })
+
+    expect(listener).not.toHaveBeenCalled()
+  })
+})
