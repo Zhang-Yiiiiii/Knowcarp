@@ -147,3 +147,19 @@ class HotQuestionResponse(BaseModel):
     """Collection of hot-question ranking items."""
 
     items: list[HotQuestionItem] = Field(default_factory=list)
+
+
+class RecoItemModel(BaseModel):
+    """One recommendation item returned to the client."""
+
+    post_id: str
+    title: str
+    board: str
+    reco_score: float
+    reason: str | None = None
+
+
+class RecommendationResponse(BaseModel):
+    """Collection of recommendation items."""
+
+    items: list[RecoItemModel] = Field(default_factory=list)
