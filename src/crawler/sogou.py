@@ -36,7 +36,11 @@ class SogouWechatSearcher:
     Handles Sogou's JS redirect pages to resolve real mp.weixin.qq.com URLs.
     """
 
-    def __init__(self, delay: float = 2.0, max_pages: int = 20):
+    # Anti-spider backoff config
+    BACKOFF_BASE = 30   # seconds to wait when blocked
+    BACKOFF_MAX = 120   # max backoff
+
+    def __init__(self, delay: float = 8.0, max_pages: int = 20):
         self.delay = delay
         self.max_pages = max_pages
         self.session = requests.Session()
@@ -50,6 +54,7 @@ class SogouWechatSearcher:
             "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.5",
         })
         self._initialized = False
+        self._backoff_level = 0
 
     def _init_session(self):
         if not self._initialized:
@@ -77,10 +82,18 @@ class SogouWechatSearcher:
             url = f"{SOGOU_BASE}/weixin?type=2&query={quote(query)}&page={page}&ie=utf8"
             logger.info(f"Search page {page}: {url}")
 
-            resp = self.session.get(url, timeout=15)
-            if resp.status_code != 200:
-                logger.warning(f"Page {page} returned {resp.status_code}")
+            resp = self._get_with_backoff(url)
+            if resp is None:
+                logger.error(f"Gave up on page {page} after repeated blocks.")
                 break
+
+            if self._is_blocked(resp.text):
+                logger.warning(f"Blocked on page {page}, backing off...")
+                self._handle_block()
+                resp = self._get_with_backoff(url)
+                if resp is None or self._is_blocked(resp.text):
+                    logger.error(f"Still blocked on page {page}, skipping.")
+                    continue
 
             page_refs = self._parse_search_results(resp.text)
             if not page_refs:
@@ -88,17 +101,66 @@ class SogouWechatSearcher:
                 break
 
             # Resolve each Sogou redirect → real WeChat URL
+            resolved = 0
             for ref in page_refs:
+                self._check_and_backoff()  # Pre-redirect check
                 real_url = self._resolve_sogou_redirect(ref.url)
                 if real_url:
                     ref.url = real_url
                     all_refs.append(ref)
-                time.sleep(random.uniform(0.3, 0.8))
+                    resolved += 1
+                time.sleep(random.uniform(2.0, 4.0))
 
-            logger.info(f"Page {page}: collected {len(page_refs)} refs (total {len(all_refs)})")
-            time.sleep(self.delay + random.uniform(0, 1.5))
+            logger.info(f"Page {page}: {resolved}/{len(page_refs)} resolved (total {len(all_refs)})")
+            time.sleep(self.delay + random.uniform(3.0, 7.0))
 
         return all_refs
+
+    # ── Anti-spider helpers ─────────────────────────────────────
+
+    def _is_blocked(self, html: str) -> bool:
+        """Detect Sogou anti-spider / CAPTCHA pages."""
+        markers = ["antispider", "请输入验证码", "验证码", "imgCode", "verify.css"]
+        return any(m in html for m in markers) or len(html) < 200
+
+    def _handle_block(self):
+        """Escalate backoff and sleep."""
+        self._backoff_level += 1
+        wait = min(self.BACKOFF_BASE * self._backoff_level, self.BACKOFF_MAX)
+        logger.warning(f"Blocked! Backoff level {self._backoff_level}, sleeping {wait}s...")
+        time.sleep(wait)
+        # Refresh session
+        self.session = requests.Session()
+        self.session.headers.update({
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                "Chrome/120.0.0.0 Safari/537.36"
+            ),
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.5",
+        })
+        self._initialized = False
+        self._init_session()
+
+    def _check_and_backoff(self):
+        """If we're in backoff state, ensure minimum wait between requests."""
+        if self._backoff_level > 0:
+            time.sleep(random.uniform(5.0, 10.0))
+
+    def _get_with_backoff(self, url: str, max_retries: int = 3) -> requests.Response | None:
+        """GET with retry on block detection."""
+        for attempt in range(max_retries):
+            try:
+                resp = self.session.get(url, timeout=15)
+                if not self._is_blocked(resp.text):
+                    return resp
+                logger.warning(f"Block detected in response, retry {attempt+1}/{max_retries}")
+                self._handle_block()
+            except requests.RequestException as e:
+                logger.warning(f"Request error: {e}, retry {attempt+1}/{max_retries}")
+                time.sleep(10)
+        return None
 
     # ── Parse search result page ────────────────────────────────
 

@@ -1,0 +1,46 @@
+name: scut
+seed_urls:
+  # 学校主页
+  - https://www.scut.edu.cn
+  # 图书馆
+  - https://www.lib.scut.edu.cn
+  # 教务处
+  - https://jwc.scut.edu.cn
+  # 学生工作部
+  - https://www2.scut.edu.cn/student
+  # 后勤处
+  - https://www2.scut.edu.cn/hq
+  # 研究生院
+  - https://www2.scut.edu.cn/graduate
+  # 校团委
+  - https://www2.scut.edu.cn/youth
+  # 招生办
+  - https://admission.scut.edu.cn
+
+allowed_domains:
+  - scut.edu.cn
+  - www.scut.edu.cn
+  - www2.scut.edu.cn
+  - www.lib.scut.edu.cn
+  - jwc.scut.edu.cn
+
+max_depth: 3
+max_pages: 200
+delay_seconds: 2.0
+delay_jitter: 1.5
+request_timeout: 20
+max_retries: 3
+respect_robots_txt: true
+output_dir: data/raw/crawled
+
+url_include_patterns: []
+url_exclude_patterns:
+  # Skip downloads, media, and dynamic pages
+  - \.(pdf|doc|docx|xls|xlsx|ppt|pptx|zip|rar|jpg|jpeg|png|gif|mp4|avi|wmv|flv)(\?|$)
+  - /search\?
+  - /login
+  - /register
+  - javascript:
+  - mailto:
+  - /vod/
+  - /video/

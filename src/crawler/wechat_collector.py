@@ -3,18 +3,32 @@ End-to-end WeChat article collector.
 
 Pipeline:
   Sogou search (keyword / account) → discover article URLs
-  → fetch each article → extract title + content + metadata
-  → store to disk
+  → fetch each article → extract rich metadata + raw HTML
+  → store per-article files + aggregate JSON
+
+Output structure:
+  resource/wechat/
+  ├── all_articles.json        # aggregate (no raw HTML, for quick load)
+  ├── pages/
+  │   ├── <id>/
+  │   │   ├── raw.html         # original HTML
+  │   │   ├── extracted.txt    # cleaned text
+  │   │   └── meta.json        # full metadata
+  │   └── ...
+  └── stats.json
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import time
 import random
 import logging
 from pathlib import Path
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 
 import requests
 from bs4 import BeautifulSoup
@@ -26,7 +40,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class WechatArticle:
-    """Fully extracted WeChat article."""
+    """Fully extracted WeChat article with rich metadata."""
     title: str
     url: str
     account: str
@@ -34,9 +48,20 @@ class WechatArticle:
     content: str
     content_length: int
     keywords: list[str] = field(default_factory=list)
+    images: list[str] = field(default_factory=list)
+    links: list[str] = field(default_factory=list)
+    html_raw: str = ""
+    fetched_at: str = ""
+    source_account_id: str = ""      # gh_xxx
+    msg_index: int = 0
 
-    def to_dict(self) -> dict:
-        return {
+    @property
+    def page_id(self) -> str:
+        h = hashlib.sha256(self.url.encode()).hexdigest()[:12]
+        return f"{h}"
+
+    def to_dict(self, include_html: bool = False) -> dict:
+        d = {
             "title": self.title,
             "url": self.url,
             "account": self.account,
@@ -44,7 +69,15 @@ class WechatArticle:
             "content": self.content,
             "content_length": self.content_length,
             "keywords": self.keywords,
+            "images": self.images,
+            "links": self.links,
+            "fetched_at": self.fetched_at,
+            "source_account_id": self.source_account_id,
+            "msg_index": self.msg_index,
         }
+        if include_html:
+            d["html_raw"] = self.html_raw
+        return d
 
 
 class WechatArticleCollector:
@@ -52,15 +85,16 @@ class WechatArticleCollector:
     Discover and collect WeChat articles.
 
     Usage:
-        collector = WechatArticleCollector(output_dir="data/raw/crawled/wechat")
+        collector = WechatArticleCollector(output_dir="resource/wechat")
         articles = collector.collect_by_account("鲤工包打听", max_pages=5)
-        # or
         articles = collector.collect_by_keyword("华南理工大学 食堂", max_pages=3)
     """
 
-    def __init__(self, output_dir: str = "data/raw/crawled/wechat", delay: float = 2.0):
+    def __init__(self, output_dir: str = "resource/wechat", delay: float = 8.0):
         self.output_dir = Path(output_dir)
         self.output_dir.mkdir(parents=True, exist_ok=True)
+        self.pages_dir = self.output_dir / "pages"
+        self.pages_dir.mkdir(parents=True, exist_ok=True)
         self.delay = delay
         self.searcher = SogouWechatSearcher(delay=delay)
         self.fetch_session = requests.Session()
@@ -93,8 +127,8 @@ class WechatArticleCollector:
             article = self._fetch_one(ref)
             if article:
                 articles.append(article)
-            time.sleep(self.delay + random.uniform(0, 1.0))
-        self._save(articles)
+                self._save_one(article)
+            time.sleep(self.delay + random.uniform(0, 3.0))
         return articles
 
     def _fetch_one(self, ref: WechatArticleRef) -> WechatArticle | None:
@@ -107,9 +141,10 @@ class WechatArticleCollector:
             logger.warning(f"Request failed for {ref.url}: {e}")
             return None
 
-        soup = BeautifulSoup(resp.text, "lxml")
+        html = resp.text
+        soup = BeautifulSoup(html, "lxml")
 
-        # Title
+        # ── Title ──
         title = ""
         for sel in ["#activity-name", 'meta[property="og:title"]', "title"]:
             tag = soup.select_one(sel)
@@ -118,7 +153,7 @@ class WechatArticleCollector:
                 if title:
                     break
 
-        # Account name (from page, more reliable than Sogou)
+        # ── Account ──
         account = ref.account
         if not account:
             for sel in ["#js_name", ".rich_media_meta_nickname"]:
@@ -128,28 +163,54 @@ class WechatArticleCollector:
                     if account:
                         break
 
-        # Publish time
-        import re as _re
+        # ── Publish time ──
         publish_time = ""
-        ct_match = _re.search(r'var\s+ct\s*=\s*"(\d+)"', resp.text)
+        ct_match = re.search(r'var\s+ct\s*=\s*"(\d+)"', html)
         if ct_match:
-            from datetime import datetime as _dt
             ts = int(ct_match.group(1))
-            publish_time = _dt.fromtimestamp(ts).isoformat()
+            publish_time = datetime.fromtimestamp(ts).isoformat()
 
-        # Main content
+        # ── Source account ID ──
+        source_id = ""
+        uid_match = re.search(r'var\s+user_name\s*=\s*"([^"]*)"', html)
+        if uid_match:
+            source_id = uid_match.group(1)
+
+        # ── Main content ──
         content_div = soup.select_one("#js_content")
         content = ""
+        images: list[str] = []
+        links: list[str] = []
         if content_div:
+            # Remove hidden nodes
             for hidden in content_div.select('[style*="display:none"], [style*="display: none"], .hidden'):
                 hidden.decompose()
             content = content_div.get_text(separator="\n", strip=True)
+            # Extract images
+            for img in content_div.select("img[data-src], img[src]"):
+                src = img.get("data-src") or img.get("src") or ""
+                if src and src.startswith("http"):
+                    images.append(src)
+            # Extract links within content
+            for a in content_div.select("a[href]"):
+                href = a.get("href", "")
+                if href and href.startswith("http"):
+                    links.append(href)
 
-        # Keywords from page JS
+        # ── Keywords ──
         keywords: list[str] = []
-        kw_match = _re.search(r'var\s+msg_title\s*=\s*"([^"]*)"', resp.text)
+        kw_match = re.search(r'var\s+msg_title\s*=\s*"([^"]*)"', html)
         if kw_match:
             keywords.append(kw_match.group(1))
+        # Add account name as keyword
+        if account:
+            keywords.append(account)
+
+        # ── Message index ──
+        msg_idx = 0
+        idx_match = re.search(r'var\s+msg_daily_idx\s*=\s*"(\d+)"', html)
+        if idx_match:
+            msg_idx = int(idx_match.group(1))
 
         return WechatArticle(
             title=title or ref.title,
@@ -159,10 +220,28 @@ class WechatArticleCollector:
             content=content,
             content_length=len(content),
             keywords=keywords,
+            images=images,
+            links=links,
+            html_raw=html,
+            fetched_at=datetime.now(timezone.utc).isoformat(),
+            source_account_id=source_id,
+            msg_index=msg_idx,
         )
 
-    def _save(self, articles: list[WechatArticle]):
-        path = self.output_dir / "articles.json"
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump([a.to_dict() for a in articles], f, ensure_ascii=False, indent=2)
-        logger.info(f"Saved {len(articles)} articles to {path}")
+    # ── Per-article storage ─────────────────────────────────────
+
+    def _save_one(self, article: WechatArticle):
+        page_dir = self.pages_dir / article.page_id
+        page_dir.mkdir(parents=True, exist_ok=True)
+
+        # Raw HTML
+        (page_dir / "raw.html").write_text(article.html_raw, encoding="utf-8")
+
+        # Extracted text
+        (page_dir / "extracted.txt").write_text(article.content, encoding="utf-8")
+
+        # Metadata (without raw HTML to keep it small)
+        (page_dir / "meta.json").write_text(
+            json.dumps(article.to_dict(include_html=False), ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
