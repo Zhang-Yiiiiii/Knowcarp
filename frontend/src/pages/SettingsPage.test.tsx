@@ -7,6 +7,7 @@ import { SETTINGS_STORAGE_KEY } from '../features/settings/settingsStore'
 beforeEach(() => {
   localStorage.clear()
   document.documentElement.removeAttribute('data-theme')
+  document.documentElement.removeAttribute('data-accent')
 })
 
 afterEach(() => {
@@ -40,6 +41,15 @@ describe('SettingsPage', () => {
     await user.click(saveButton)
 
     expect(localStorage.getItem(SETTINGS_STORAGE_KEY)).toContain('10.0.0.5')
+  })
+
+  it('选择主题色后更新文档的 data-accent', async () => {
+    const user = userEvent.setup()
+    render(<SettingsPage />)
+
+    await user.click(screen.getByRole('button', { name: '沧海' }))
+
+    expect(document.documentElement.dataset.accent).toBe('ocean')
   })
 
   it('测试连接成功时提示连接正常', async () => {

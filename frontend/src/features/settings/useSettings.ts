@@ -20,6 +20,10 @@ export function useSettings(): UseSettingsResult {
     document.documentElement.dataset.theme = settings.theme
   }, [settings.theme])
 
+  useEffect(() => {
+    document.documentElement.dataset.accent = settings.accent
+  }, [settings.accent])
+
   const updateSettings = useCallback((patch: Partial<AppSettings>) => {
     updateStoredSettings(patch)
   }, [])

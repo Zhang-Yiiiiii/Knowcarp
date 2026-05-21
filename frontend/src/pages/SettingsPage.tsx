@@ -3,7 +3,9 @@
 import { useState } from 'react'
 import { fetchHealth } from '../api/chatApi'
 import { ApiError } from '../api/client'
+import { CheckIcon } from '../components/icons'
 import { useSettings } from '../features/settings/useSettings'
+import { ACCENT_THEMES } from '../features/settings/types'
 
 type ConnectionState = 'idle' | 'testing' | 'ok' | 'fail'
 
@@ -101,6 +103,35 @@ export function SettingsPage() {
 
       <div className="settings-card">
         <h2 className="settings-section-title">外观</h2>
+
+        <div className="settings-field">
+          <span className="settings-label">主题色</span>
+          <div className="theme-picker">
+            {ACCENT_THEMES.map((theme) => {
+              const active = settings.accent === theme.id
+              return (
+                <button
+                  key={theme.id}
+                  type="button"
+                  className="theme-swatch-wrap"
+                  aria-label={theme.label}
+                  aria-pressed={active}
+                  data-active={active}
+                  onClick={() => updateSettings({ accent: theme.id })}
+                >
+                  <span
+                    className="theme-swatch"
+                    style={{ background: theme.swatch }}
+                  >
+                    {active && <CheckIcon width={16} height={16} />}
+                  </span>
+                  <span className="theme-swatch-label">{theme.label}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
         <div className="settings-field settings-field--row">
           <span className="settings-label">深色模式</span>
           <button

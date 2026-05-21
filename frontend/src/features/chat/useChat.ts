@@ -61,6 +61,12 @@ export function useChat({ apiBaseUrl, userId }: UseChatOptions): UseChatResult {
             content: response.message.content,
             status: 'sent',
             createdAt: response.message.created_at,
+            mode: response.mode,
+            sources: response.sources.map((source) => ({
+              fileName: source.file_name,
+              snippet: source.snippet,
+              score: source.score,
+            })),
           },
         ])
       } catch (err) {

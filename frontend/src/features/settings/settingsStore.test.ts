@@ -19,8 +19,20 @@ describe('settingsStore', () => {
 
     expect(settings.apiBaseUrl).toBe('http://127.0.0.1:8011')
     expect(settings.theme).toBe('light')
+    expect(settings.accent).toBe('koi')
     expect(settings.userId).toBeTruthy()
     expect(localStorage.getItem(SETTINGS_STORAGE_KEY)).not.toBeNull()
+  })
+
+  it('保存并读回自定义主题色，无效值回退默认', () => {
+    saveSettings({ ...createDefaultSettings(), accent: 'ocean' })
+    expect(loadSettings().accent).toBe('ocean')
+
+    localStorage.setItem(
+      SETTINGS_STORAGE_KEY,
+      JSON.stringify({ accent: 'rainbow' }),
+    )
+    expect(loadSettings().accent).toBe('koi')
   })
 
   it('保存后能读回相同的设置', () => {

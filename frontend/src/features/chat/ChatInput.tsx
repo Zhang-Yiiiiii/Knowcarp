@@ -1,6 +1,7 @@
 // 聊天输入框：支持 Enter 发送、Shift+Enter 换行。
 
 import { useState } from 'react'
+import { SendIcon } from '../../components/icons'
 
 interface ChatInputProps {
   disabled: boolean
@@ -46,7 +47,8 @@ export function ChatInput({ disabled, onSend }: ChatInputProps) {
         type="submit"
         disabled={disabled || !value.trim()}
       >
-        发送
+        <SendIcon width={18} height={18} />
+        <span>发送</span>
       </button>
     </form>
   )

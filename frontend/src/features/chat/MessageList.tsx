@@ -1,20 +1,85 @@
-// 聊天消息列表：展示历史消息、空状态与"思考中"占位。
+// 聊天消息列表：头像气泡、模式徽章、来源引用、空状态、思考动画。
 
 import type { ChatMessage } from './types'
+import { KoiMark, SourceIcon, SparkleIcon } from '../../components/icons'
+
+const SUGGESTIONS = [
+  '图书馆借阅区几点关门？',
+  '宿舍报修怎么申请？',
+  '食堂营业到几点？',
+  '校园卡丢了怎么办？',
+]
 
 interface MessageListProps {
   messages: ChatMessage[]
   isSending: boolean
+  onSuggestionClick?: (question: string) => void
 }
 
-export function MessageList({ messages, isSending }: MessageListProps) {
+function ModeBadge({ mode }: { mode?: string }) {
+  if (!mode) {
+    return null
+  }
+  const isLlm = mode === 'rag+llm'
+  return (
+    <span className={`mode-badge mode-badge--${isLlm ? 'llm' : 'retrieval'}`}>
+      <SparkleIcon width={12} height={12} />
+      {isLlm ? '智能回答' : '检索结果'}
+    </span>
+  )
+}
+
+function SourceList({ sources }: { sources: NonNullable<ChatMessage['sources']> }) {
+  if (sources.length === 0) {
+    return null
+  }
+  return (
+    <details className="sources">
+      <summary className="sources-summary">
+        <SourceIcon width={13} height={13} />
+        参考来源 · {sources.length}
+      </summary>
+      <ol className="sources-list">
+        {sources.map((source, index) => (
+          <li key={`${source.fileName}-${index}`} className="source-item">
+            <span className="source-file">{source.fileName}</span>
+            <span className="source-snippet">{source.snippet}</span>
+          </li>
+        ))}
+      </ol>
+    </details>
+  )
+}
+
+export function MessageList({
+  messages,
+  isSending,
+  onSuggestionClick,
+}: MessageListProps) {
   if (messages.length === 0 && !isSending) {
     return (
-      <div className="chat-empty" role="status">
-        <p className="chat-empty-title">👋 你好，我是博学小鲤</p>
+      <div className="chat-empty">
+        <span className="chat-empty-badge" aria-hidden="true">
+          <KoiMark width={36} height={36} />
+        </span>
+        <p className="chat-empty-title">你好，我是博学小鲤</p>
         <p className="chat-empty-hint">
-          问我校历、食堂、图书馆、宿舍报修、社团联系方式等校园生活问题吧。
+          华南理工大学校园生活百事通。问我校历、食堂、图书馆、宿舍报修、社团联系方式等问题。
         </p>
+        {onSuggestionClick && (
+          <div className="chat-suggestions">
+            {SUGGESTIONS.map((question) => (
+              <button
+                key={question}
+                type="button"
+                className="chat-suggestion"
+                onClick={() => onSuggestionClick(question)}
+              >
+                {question}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     )
   }
@@ -26,25 +91,43 @@ export function MessageList({ messages, isSending }: MessageListProps) {
           key={message.id}
           className={`chat-message chat-message--${message.role}`}
         >
-          <span className="chat-message-role">
-            {message.role === 'user' ? '我' : '小鲤'}
+          <span
+            className={`chat-avatar chat-avatar--${message.role}`}
+            aria-hidden="true"
+          >
+            {message.role === 'assistant' ? (
+              <KoiMark width={18} height={18} />
+            ) : (
+              '我'
+            )}
           </span>
-          <div className="chat-message-bubble" data-status={message.status}>
-            {message.content}
-            {message.status === 'error' && (
-              <span className="chat-message-flag"> · 发送失败</span>
+          <div className="chat-stack">
+            {message.role === 'assistant' && <ModeBadge mode={message.mode} />}
+            <div className="chat-bubble" data-status={message.status}>
+              {message.content}
+              {message.status === 'error' && (
+                <span className="chat-bubble-flag"> · 发送失败</span>
+              )}
+            </div>
+            {message.role === 'assistant' && message.sources && (
+              <SourceList sources={message.sources} />
             )}
           </div>
         </li>
       ))}
       {isSending && (
         <li className="chat-message chat-message--assistant">
-          <span className="chat-message-role">小鲤</span>
+          <span className="chat-avatar chat-avatar--assistant" aria-hidden="true">
+            <KoiMark width={18} height={18} />
+          </span>
           <div
-            className="chat-message-bubble chat-message-bubble--typing"
+            className="chat-bubble chat-bubble--typing"
             role="status"
+            aria-label="正在思考"
           >
-            正在思考…
+            <span className="typing-dot" />
+            <span className="typing-dot" />
+            <span className="typing-dot" />
           </div>
         </li>
       )}

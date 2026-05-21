@@ -2,6 +2,7 @@
 // useSettings 通过 useSyncExternalStore 订阅本 store，保证各板块设置一致。
 
 import type { AppSettings } from './types'
+import { isAccentTheme } from './types'
 import { generateId } from '../../utils/id'
 
 export const SETTINGS_STORAGE_KEY = 'knowcarp.settings'
@@ -13,6 +14,7 @@ export function createDefaultSettings(): AppSettings {
     apiBaseUrl: DEFAULT_API_BASE_URL,
     userId: generateId('web'),
     theme: 'light',
+    accent: 'koi',
   }
 }
 
@@ -47,6 +49,7 @@ export function loadSettings(): AppSettings {
           ? parsed.userId
           : defaults.userId,
       theme: parsed.theme === 'dark' ? 'dark' : 'light',
+      accent: isAccentTheme(parsed.accent) ? parsed.accent : defaults.accent,
     }
   } catch {
     return defaults

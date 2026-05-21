@@ -1,5 +1,7 @@
 // 帖子板块：占位页。后端提供帖子接口后再实现具体功能。
 
+import { PostsIcon } from '../components/icons'
+
 export function PostsPage() {
   return (
     <section className="page placeholder-page" aria-label="帖子">
@@ -12,7 +14,7 @@ export function PostsPage() {
 
       <div className="placeholder-card" role="status">
         <span className="placeholder-icon" aria-hidden="true">
-          🚧
+          <PostsIcon width={30} height={30} />
         </span>
         <p className="placeholder-title">帖子功能开发中</p>
         <p className="placeholder-hint">
