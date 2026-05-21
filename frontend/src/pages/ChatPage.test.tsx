@@ -1,0 +1,54 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { ChatPage } from './ChatPage'
+
+beforeEach(() => {
+  localStorage.clear()
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('ChatPage', () => {
+  it('初始展示空状态引导语', () => {
+    render(<ChatPage />)
+
+    expect(screen.getByText(/你好，我是博学小鲤/)).toBeInTheDocument()
+  })
+
+  it('发送问题后展示用户消息与 assistant 回复', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          conversation_id: 'conv-1',
+          message: {
+            message_id: 'a-1',
+            role: 'assistant',
+            content: '图书馆借阅区开放到 22:00。',
+            created_at: '2026-05-21T00:00:00Z',
+            parent_message_id: 'u-1',
+          },
+          mode: 'rag+llm',
+          knowledge_base_id: 'campus_knowledge',
+          sources: [],
+          finish_reason: 'stop',
+        }),
+      }),
+    )
+    const user = userEvent.setup()
+    render(<ChatPage />)
+
+    await user.type(screen.getByLabelText('消息输入框'), '图书馆几点关门？')
+    await user.click(screen.getByRole('button', { name: '发送' }))
+
+    expect(
+      await screen.findByText('图书馆借阅区开放到 22:00。'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('图书馆几点关门？')).toBeInTheDocument()
+  })
+})
