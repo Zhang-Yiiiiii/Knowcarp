@@ -25,6 +25,13 @@ dependencies = [
 dev = [
     "pytest>=8.3.0,<9.0.0",
 ]
+# 推荐系统（backend/app/reco）依赖；这些通常已随
+# llama-index-embeddings-huggingface 一并装入，此处显式声明以保证干净环境可复现。
+reco = [
+    "numpy>=1.26,<3.0",
+    "sentence-transformers>=2.7,<6.0",
+    "torch>=2.0,<3.0",
+]
 
 [build-system]
 requires = ["setuptools>=68.0"]
