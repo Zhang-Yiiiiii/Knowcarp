@@ -1,11 +1,26 @@
 # KnowCarp
 
-KnowCarp 是“校园生活百事通”项目，目标是把校园 FAQ 和常见文档导入本地知识库，通过 RAG 与轻量 Agent 提供自然语言问答服务。
+KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生提供自然语言问答与定向内容推荐。系统把校园 FAQ 与常见文档导入本地知识库，通过 RAG + 轻量 Agent 提供问答服务，并基于向量召回提供帖子推荐能力。
 
+## 项目模块
 
-当前版本已经具备可运行的最小闭环：文档导入、索引构建、命令行聊天、会话式 HTTP API、SSE 流式输出、来源片段返回、热点问题统计。
+| 模块 | 位置 | 主要能力 |
+| --- | --- | --- |
+| **后端**（FastAPI） | [backend/app/](backend/app/) | 文档导入 → 索引构建 → 会话式聊天 API（同步 + SSE 流式）→ 来源片段返回 → 热点统计 |
+| **推荐系统** | [backend/app/reco/](backend/app/reco/) | 三段式流水线（召回 → 排序 → 重排过滤）；MVP 主线为冻结 bge 向量召回 + 热度兜底 + 加权排序；含合成数据生成器、双塔实验代码与离线评估 |
+| **前端**（React + Vite） | [frontend/](frontend/) | 聊天 / 帖子 / 设置 三板块，多主题（明暗 × 5 配色），完整对接后端契约 |
 
-详细项目文档见 [docs/project-guide.md](docs/project-guide.md)，接口契约见 [docs/api-contract.md](docs/api-contract.md)。如果你只想快速跑通一次，按下面的“快速开始”和“调用方式”即可。
+后端双模式：配置在线大模型走 `rag+llm`（生成式回答），未配置则降级 `retrieval-only`（仅返回相关片段）。
+
+## 文档索引
+
+- [docs/project-guide.md](docs/project-guide.md) — 后端整体设计与开发指引
+- [docs/api-contract.md](docs/api-contract.md) — 冻结的对外接口契约（前后端联调以此为准）
+- [docs/recommendation-design.md](docs/recommendation-design.md) — 推荐系统方案设计稿
+- [docs/reco-integration-contract.md](docs/reco-integration-contract.md) — 推荐与帖子后端 / 前端的集成契约
+- [frontend/README.md](frontend/README.md) — 前端独立说明
+
+> 如果你只想快速跑通后端，按下面的「快速开始」和「调用方式」即可。前端运行说明见 [frontend/README.md](frontend/README.md)。
 
 ## 功能概览
 
@@ -36,12 +51,17 @@ KnowCarp 是“校园生活百事通”项目，目标是把校园 FAQ 和常见
 - [backend/app/rag/answering.py](backend/app/rag/answering.py)：无 LLM 配置时的 retrieval-only 回退路径。
 - [backend/app/rag/source_nodes.py](backend/app/rag/source_nodes.py)：统一提取检索节点文本与元数据，隔离 LlamaIndex 细节。
 - [backend/app/services/query_log.py](backend/app/services/query_log.py)：查询日志与热点统计。
+- [backend/app/reco/](backend/app/reco/)：推荐系统模块（encoder / recall / two_tower / ranking / rerank / repository / pipeline / evaluation / learned_ranker），对外接口 `GET /reco/recommendations`。
+- [frontend/](frontend/)：React + Vite + TypeScript 前端（聊天 / 帖子 / 设置 三板块 + 多主题）。
 - [scripts/build_index.py](scripts/build_index.py)：命令行索引构建脚本。
 - [scripts/ask.py](scripts/ask.py)：命令行聊天脚本。
 - [data/raw](data/raw)：原始测试文档目录。
 - [data/index](data/index)：本地持久化索引目录。
 - [eval/questions.json](eval/questions.json)：样例评测问题。
+- [eval/reco/](eval/reco/)：推荐系统离线评估 driver 与结果报告。
 - [docs/api-contract.md](docs/api-contract.md)：冻结的一期接口契约文档。
+- [docs/recommendation-design.md](docs/recommendation-design.md)：推荐系统方案设计稿。
+- [docs/reco-integration-contract.md](docs/reco-integration-contract.md)：推荐与帖子后端 / 前端集成契约。
 
 ## 环境准备
 
@@ -319,8 +339,10 @@ python scripts/build_index.py
 
 ## 后续扩展方向
 
+- 帖子后端模型 + 阅读 / 点击埋点（推荐系统的真实信号源，目前依赖合成数据离线评估）
+- 在真实阅读数据上重新训练双塔（当前合成数据上双塔过拟合，MVP 暂用冻结 bge；详见 [eval/reco/](eval/reco/) 评估报告）
 - 用户贡献问答与审核流程
-- 多数据源抓取器
-- 前端对话页面
+- 注册登录与用户标识（前端已预留 `user_id`，后端鉴权待补）
+- 多数据源抓取器（校园官网 / 公众号 / 通知）
 - 更完整的评测集和命中率统计
 - 接入更复杂的 Agent 工作流
