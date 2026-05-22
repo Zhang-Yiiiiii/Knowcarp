@@ -5,7 +5,7 @@
 
 ## 0. 一句话现状
 
-推荐系统的**算法 + 离线评估已就绪**（`feature/reco-mvp` 分支，`backend/app/reco/`，全程 TDD，95 个测试通过），但**还没有真实数据源**：帖子板块后端、真实帖子、用户阅读行为埋点都还没建。因此对外接口 `GET /reco/recommendations` **目前默认返回 503**。本文说明补齐这条数据链路需要做什么。
+推荐系统的**算法 + 离线评估已就绪**（`feature/reco-mvp` 分支，`backend/app/reco/`，全程 TDD、测试全绿；reco 模块 70+ 个测试，连同后端全仓 97 passed + 2 个真实 bge 慢测默认跳过），但**还没有真实数据源**：帖子板块后端、真实帖子、用户阅读行为埋点都还没建。因此对外接口 `GET /reco/recommendations` **目前默认返回 503**。本文说明补齐这条数据链路需要做什么。
 
 推荐当前主线（双塔消融跑不赢已降级，详见 `eval/reco/two_tower_results.md`）：
 **冻结 bge 向量召回 + 热度兜底 + 加权排序**。
@@ -24,7 +24,7 @@
 | `board_id` | str | 所属板块（板块偏好 / 多样性配额） |
 | `title` | str | 标题（与正文一起喂给 bge 编码） |
 | `content` | str | 正文（**bge 语义编码的主要输入**，越实质越好） |
-| `created_at` | 可排序值 | 发布时间（新鲜度、热度兜底排序用）。推荐侧合成数据用递增 int；真实可用时间戳 / datetime，只要能比较先后即可 |
+| `created_at` | **数值**（int/float） | 发布时间（新鲜度、热度兜底排序用）。推荐侧对它做**算术**（freshness 归一化 = `created_at / max_created_at`），所以**必须是数值**——真实数据请传 epoch 秒等数值，**不要直接传 `datetime`**（会 `TypeError`） |
 
 **板块 id**：当前用 7 个 —— `course / dining / dorm / library / club / career / transport`
 （选课考务 / 食堂餐饮 / 宿舍后勤 / 图书馆 / 社团活动 / 就业实习 / 校园出行）。
@@ -85,7 +85,9 @@ GET /reco/recommendations?user_id=<可选>&limit=10&scene=feed
 ```
 
 - 字段沿用后端既有的 `{"items": [...]}` 外层风格。
+- **`board` 即帖子的板块 id**：推荐内部叫 `Post.board_id`，对外响应字段名是 `board`（pipeline 完成这层映射）。
 - `reason` 是给用户看的可空文案（如「近期热门」「最新发布」）。
+- **`limit` 越界（<1 或 >50）返回 422**（FastAPI 参数校验默认），不是 400 / 503。
 - **帖子后端未就绪时返回 503**（`{"detail": "推荐服务尚未接入真实数据..."}`），前端可据此先隐藏推荐入口或显示占位。
 
 ---

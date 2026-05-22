@@ -1,6 +1,7 @@
 """Shared FastAPI dependency providers for API route modules."""
 
 import os
+import threading
 
 from fastapi import HTTPException
 
@@ -22,6 +23,7 @@ def get_index_service() -> IndexService:
 
 
 _demo_pipeline: RecommendationPipeline | None = None
+_demo_lock = threading.Lock()
 
 
 def get_reco_pipeline() -> RecommendationPipeline:
@@ -46,7 +48,9 @@ def get_reco_pipeline() -> RecommendationPipeline:
 
     global _demo_pipeline
     if _demo_pipeline is None:
-        _demo_pipeline = _build_demo_pipeline(bge_path)
+        with _demo_lock:  # 双检锁：避免并发首请求重复加载 bge
+            if _demo_pipeline is None:
+                _demo_pipeline = _build_demo_pipeline(bge_path)
     return _demo_pipeline
 
 
