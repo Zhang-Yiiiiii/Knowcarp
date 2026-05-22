@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fetchHealth, fetchHotQuestions, sendMessage } from './chatApi'
+import {
+  fetchHealth,
+  fetchHotQuestions,
+  fetchRecommendations,
+  sendMessage,
+} from './chatApi'
 import { ApiError } from './client'
 
 interface FakeResponseInit {
@@ -143,6 +148,70 @@ describe('fetchHotQuestions', () => {
     await expect(fetchHotQuestions('http://api.test', 5)).rejects.toMatchObject({
       status: 503,
       message: '热点统计暂不可用',
+    })
+  })
+})
+
+
+describe('fetchRecommendations', () => {
+  it('按推荐契约组装请求并返回列表', async () => {
+    const fetchMock = fakeFetch({
+      items: [
+        {
+          post_id: 'post-1',
+          title: '宿舍报修怎么申请？',
+          board: 'dorm',
+          reco_score: 0.87,
+          reason: '根据你的搜索与阅读兴趣推荐',
+        },
+      ],
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await fetchRecommendations('http://api.test/', {
+      userId: 'web-1',
+      limit: 10,
+      scene: 'feed',
+    })
+
+    expect(result.items).toHaveLength(1)
+    expect(result.items[0]).toEqual({
+      post_id: 'post-1',
+      title: '宿舍报修怎么申请？',
+      board: 'dorm',
+      reco_score: 0.87,
+      reason: '根据你的搜索与阅读兴趣推荐',
+    })
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'http://api.test/reco/recommendations?user_id=web-1&limit=10&scene=feed',
+    )
+  })
+
+  it('未传参数时使用默认 limit 和 scene', async () => {
+    const fetchMock = fakeFetch({ items: [] })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await fetchRecommendations('http://api.test', { userId: '' })
+
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'http://api.test/reco/recommendations?limit=10&scene=feed',
+    )
+  })
+
+  it('推荐接口错误时透传 ApiError', async () => {
+    vi.stubGlobal(
+      'fetch',
+      fakeFetch(
+        { detail: '推荐服务尚未接入真实数据，请稍后再试。' },
+        { ok: false, status: 503 },
+      ),
+    )
+
+    await expect(
+      fetchRecommendations('http://api.test', { userId: 'web-1' }),
+    ).rejects.toMatchObject({
+      status: 503,
+      message: '推荐服务尚未接入真实数据，请稍后再试。',
     })
   })
 })

@@ -864,6 +864,12 @@ button {
   box-shadow: var(--glow-brand);
 }
 
+.posts-tab--disabled {
+  color: var(--text-3);
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
 .posts-toolbar-note {
   color: var(--text-3);
   font-size: 12.5px;
@@ -876,10 +882,6 @@ button {
 }
 
 .post-card {
-  display: grid;
-  grid-template-columns: 52px minmax(0, 1fr);
-  gap: 14px;
-  padding: 17px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--r-xl);
@@ -888,10 +890,30 @@ button {
     border-color 0.2s var(--ease);
 }
 
-.post-card:hover {
+.post-card:hover,
+.post-card:focus-within {
   transform: translateY(-2px);
   border-color: color-mix(in srgb, var(--brand) 34%, var(--border));
   box-shadow: var(--sh-lg);
+}
+
+.post-card-button {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  gap: 14px;
+  width: 100%;
+  padding: 17px;
+  color: inherit;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: inherit;
+  cursor: pointer;
+}
+
+.post-card-button:focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: 3px;
 }
 
 .post-avatar {
@@ -973,6 +995,35 @@ button {
   margin-top: 13px;
   color: var(--text-3);
   font-size: 12.5px;
+}
+
+.post-detail-placeholder,
+.post-status {
+  margin: 0 0 12px;
+  padding: 14px 15px;
+  color: var(--text-3);
+  font-size: 13.5px;
+  line-height: 1.65;
+  background: var(--surface-2);
+  border: 1px dashed var(--border-2);
+  border-radius: var(--r-md);
+}
+
+.post-status {
+  margin: 0;
+  text-align: center;
+}
+
+.post-detail-placeholder {
+  color: var(--brand-ink);
+  background: var(--brand-soft);
+  border-color: color-mix(in srgb, var(--brand) 28%, var(--border));
+}
+
+.post-status--error {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: var(--danger);
 }
 
 .posts-side-stack {

@@ -1,40 +1,26 @@
-// 帖子板块：展示静态信息流预览，并对接后端热点问题榜单。
+// 帖子板块：左侧展示后端推荐信息流，右侧独立加载热点问题榜单。
 
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { fetchHotQuestions } from '../api/chatApi'
+import { fetchHotQuestions, fetchRecommendations } from '../api/chatApi'
 import { ApiError } from '../api/client'
-import type { HotQuestionItem } from '../api/types'
+import type { HotQuestionItem, RecommendationItem } from '../api/types'
 import { useSettings } from '../features/settings/useSettings'
 
 const HOT_QUESTION_LIMIT = 10
+const RECOMMENDATION_LIMIT = 10
+const RECOMMENDATION_SCENE = 'feed'
 
-const PREVIEW_POSTS = [
-  {
-    id: 'library-hours',
-    badge: '图',
-    tone: 'orange',
-    author: '图书馆答疑组',
-    meta: '2 小时前 · 推荐指数 96',
-    title: '图书馆借阅区晚上几点关门？自习区还能继续待吗？',
-    summary:
-      '汇总借阅区、自习区、预约座位和夜间离馆规则，适合期末周临时查开放时间。',
-    tags: ['图书馆', '开放时间', '期末周'],
-    stats: ['浏览 2,418', '评论 36', '赞 128'],
-  },
-  {
-    id: 'dorm-repair',
-    badge: '修',
-    tone: 'green',
-    author: '宿舍生活助手',
-    meta: '今天 09:20 · 推荐指数 91',
-    title: '宿舍报修怎么申请？水电和门锁问题走哪个入口？',
-    summary:
-      '整理线上报修入口、常见材料和处理时段，避免在多个群聊里重复确认流程。',
-    tags: ['宿舍', '报修', '生活服务'],
-    stats: ['浏览 1,886', '评论 24', '赞 95'],
-  },
-]
+type RecommendationState =
+  | { status: 'loading'; baseUrl: string; userId: string; items: []; error: null }
+  | {
+      status: 'success'
+      baseUrl: string
+      userId: string
+      items: RecommendationItem[]
+      error: null
+    }
+  | { status: 'error'; baseUrl: string; userId: string; items: []; error: string }
 
 type HotQuestionState =
   | { status: 'success'; baseUrl: string; items: HotQuestionItem[]; error: null }
@@ -43,7 +29,58 @@ type HotQuestionState =
 export function PostsPage() {
   const { settings } = useSettings()
   const navigate = useNavigate()
+  const [recommendations, setRecommendations] = useState<RecommendationState>({
+    status: 'loading',
+    baseUrl: settings.apiBaseUrl,
+    userId: settings.userId,
+    items: [],
+    error: null,
+  })
+  const [selectedPost, setSelectedPost] = useState<{
+    baseUrl: string
+    userId: string
+    title: string
+  } | null>(null)
   const [hotQuestions, setHotQuestions] = useState<HotQuestionState | null>(null)
+
+  useEffect(() => {
+    let ignore = false
+    const baseUrl = settings.apiBaseUrl
+    const userId = settings.userId
+
+    fetchRecommendations(baseUrl, {
+      userId,
+      limit: RECOMMENDATION_LIMIT,
+      scene: RECOMMENDATION_SCENE,
+    })
+      .then((response) => {
+        if (!ignore) {
+          setRecommendations({
+            status: 'success',
+            baseUrl,
+            userId,
+            items: response.items,
+            error: null,
+          })
+        }
+      })
+      .catch((err: unknown) => {
+        if (!ignore) {
+          setRecommendations({
+            status: 'error',
+            baseUrl,
+            userId,
+            items: [],
+            error:
+              err instanceof ApiError ? err.message : '推荐列表加载失败，请稍后重试。',
+          })
+        }
+      })
+
+    return () => {
+      ignore = true
+    }
+  }, [settings.apiBaseUrl, settings.userId])
 
   useEffect(() => {
     let ignore = false
@@ -93,48 +130,50 @@ export function PostsPage() {
       </header>
 
       <div className="posts-grid" aria-label="帖子预览">
-        <section className="posts-feed-panel" aria-label="推荐帖子预览">
+        <section className="posts-feed-panel" aria-label="推荐帖子信息流">
           <div className="posts-feed-toolbar">
             <div className="posts-tabs" role="tablist" aria-label="帖子排序">
-              <button className="posts-tab posts-tab--active" type="button">
+              <button
+                aria-selected="true"
+                className="posts-tab posts-tab--active"
+                role="tab"
+                type="button"
+              >
                 推荐
               </button>
-              <button className="posts-tab" type="button">
+              <button
+                aria-disabled="true"
+                aria-selected="false"
+                className="posts-tab posts-tab--disabled"
+                disabled
+                role="tab"
+                type="button"
+              >
                 最新
               </button>
             </div>
-            <span className="posts-toolbar-note">静态预览 · 待帖子接口接入</span>
+            <span className="posts-toolbar-note">推荐接口 · 最新暂未开放</span>
           </div>
 
-          <div className="post-list">
-            {PREVIEW_POSTS.map((post) => (
-              <article className="post-card" key={post.id}>
-                <span className={`post-avatar post-avatar--${post.tone}`} aria-hidden="true">
-                  {post.badge}
-                </span>
-                <div className="post-main">
-                  <div className="post-meta">
-                    <span className="post-author">{post.author}</span>
-                    <span>{post.meta}</span>
-                  </div>
-                  <h2 className="post-title">{post.title}</h2>
-                  <p className="post-summary">{post.summary}</p>
-                  <div className="post-tags">
-                    {post.tags.map((tag) => (
-                      <span className="post-tag" key={tag}>
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
-                  <div className="post-stats">
-                    {post.stats.map((stat) => (
-                      <span key={stat}>{stat}</span>
-                    ))}
-                  </div>
-                </div>
-              </article>
-            ))}
-          </div>
+          {selectedPost?.baseUrl === settings.apiBaseUrl &&
+          selectedPost.userId === settings.userId ? (
+            <p className="post-detail-placeholder" role="status">
+              帖子详情暂未开放：{selectedPost.title}
+            </p>
+          ) : null}
+
+          <RecommendationList
+            apiBaseUrl={settings.apiBaseUrl}
+            userId={settings.userId}
+            state={recommendations}
+            onItemClick={(item) =>
+              setSelectedPost({
+                baseUrl: settings.apiBaseUrl,
+                userId: settings.userId,
+                title: item.title,
+              })
+            }
+          />
         </section>
 
         <aside className="posts-side-stack" aria-label="热搜与接口说明">
@@ -155,6 +194,69 @@ export function PostsPage() {
       </div>
     </section>
   )
+}
+
+function RecommendationList({
+  apiBaseUrl,
+  userId,
+  state,
+  onItemClick,
+}: {
+  apiBaseUrl: string
+  userId: string
+  state: RecommendationState
+  onItemClick: (item: RecommendationItem) => void
+}) {
+  if (state.status === 'loading' || state.baseUrl !== apiBaseUrl || state.userId !== userId) {
+    return (
+      <p className="post-status" role="status">
+        推荐加载中...
+      </p>
+    )
+  }
+
+  if (state.status === 'error') {
+    return (
+      <p className="post-status post-status--error" role="alert">
+        {state.error}
+      </p>
+    )
+  }
+
+  if (state.items.length === 0) {
+    return <p className="post-status">暂无推荐帖子</p>
+  }
+
+  return (
+    <div className="post-list">
+      {state.items.map((item) => (
+        <article className="post-card" key={item.post_id}>
+          <button className="post-card-button" type="button" onClick={() => onItemClick(item)}>
+            <span className="post-avatar" aria-hidden="true">
+              {boardInitial(item.board)}
+            </span>
+            <div className="post-main">
+              <div className="post-meta">
+                <span className="post-author">板块 {item.board}</span>
+                <span>推荐分 {formatScore(item.reco_score)}</span>
+              </div>
+              <h2 className="post-title">{item.title}</h2>
+              <p className="post-summary">{item.reason || '推荐理由暂未提供'}</p>
+            </div>
+          </button>
+        </article>
+      ))}
+    </div>
+  )
+}
+
+function boardInitial(board: string): string {
+  const trimmed = board.trim()
+  return trimmed ? trimmed.slice(0, 1).toUpperCase() : '荐'
+}
+
+function formatScore(score: number): string {
+  return Number.isFinite(score) ? score.toFixed(2) : '0.00'
 }
 
 function HotQuestionList({

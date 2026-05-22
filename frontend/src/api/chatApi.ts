@@ -1,6 +1,11 @@
 // 聊天相关后端接口的调用入口。
 
-import type { ChatResponse, HealthResponse, HotQuestionResponse } from './types'
+import type {
+  ChatResponse,
+  HealthResponse,
+  HotQuestionResponse,
+  RecommendationResponse,
+} from './types'
 import { apiFetch } from './client'
 
 /** 发送一条用户消息所需的参数。 */
@@ -44,6 +49,37 @@ export async function fetchHotQuestions(
   return apiFetch<HotQuestionResponse>(
     baseUrl,
     `/qa/hot-questions?limit=${encodeURIComponent(String(safeLimit))}`,
+    { method: 'GET' },
+  )
+}
+
+
+/** 推荐信息流请求参数。 */
+export interface FetchRecommendationsParams {
+  userId?: string | null
+  limit?: number
+  scene?: string
+}
+
+/** 调用 GET /reco/recommendations，读取帖子推荐信息流。 */
+export async function fetchRecommendations(
+  baseUrl: string,
+  params: FetchRecommendationsParams = {},
+): Promise<RecommendationResponse> {
+  const searchParams = new URLSearchParams()
+  const userId = params.userId?.trim()
+  const limit = Math.min(50, Math.max(1, Math.floor(params.limit ?? 10)))
+  const scene = params.scene?.trim() || 'feed'
+
+  if (userId) {
+    searchParams.set('user_id', userId)
+  }
+  searchParams.set('limit', String(limit))
+  searchParams.set('scene', scene)
+
+  return apiFetch<RecommendationResponse>(
+    baseUrl,
+    `/reco/recommendations?${searchParams.toString()}`,
     { method: 'GET' },
   )
 }

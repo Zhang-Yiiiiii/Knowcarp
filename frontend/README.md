@@ -9,7 +9,7 @@
 | 板块 | 路由 | 状态 |
 | --- | --- | --- |
 | 聊天 | `/chat` | 已对接后端 `POST /chat/messages`；含**模式徽章**（智能回答 / 检索结果）与**可展开的「参考来源」**（基于后端 `sources` 字段） |
-| 帖子 | `/posts` | 已对接后端 `GET /qa/hot-questions?limit=10` 热搜排行榜；左侧为静态信息流预览，点击热搜可跳转聊天并预填草稿 |
+| 帖子 | `/posts` | 左侧已对接后端 `GET /reco/recommendations?user_id=<userId>&limit=10&scene=feed` 推荐信息流；`最新` 暂未实现并保持禁用；右侧热搜排行榜继续对接 `GET /qa/hot-questions?limit=10`，点击热搜可跳转聊天并预填草稿 |
 | 设置 | `/settings` | 本地设置：后端地址（可测连接）、**主题色 × 5**、深色模式、用户标识 |
 
 ## 多主题
@@ -50,7 +50,8 @@ npm run build      # 类型检查 + 生产构建
 - 默认后端地址 `http://127.0.0.1:8011`，可在「设置」板块改地址并测连接。
 - 浏览器直连后端需后端开启 CORS（后端 `.env` 配 `CORS_ALLOW_ORIGINS=http://localhost:5173,http://127.0.0.1:5173`，已是默认值）。
 - 接口字段严格对应 [../docs/api-contract.md](../docs/api-contract.md)；后端字段改名只波及 `src/api/`（`useChat` 把后端 snake_case 映射为前端 camelCase 模型）。
-- 帖子页当前只真实加载 `GET /qa/hot-questions?limit=10` 热搜问题；推荐 / 最新信息流仍是静态预览，不调用 `/reco/recommendations`。
+- 帖子页左侧真实加载 `GET /reco/recommendations?user_id=<userId>&limit=10&scene=feed` 推荐列表，使用设置页的 `userId`；推荐服务返回 503 时只在推荐区显示错误，右侧热搜仍独立加载。
+- 帖子页 `最新` tab 暂未实现并保持禁用，不触发额外请求；右侧热搜继续调用 `GET /qa/hot-questions?limit=10`。
 - SSE 流式回答接口已预留，若部署到 Nginx 反代请保持 `proxy_buffering off`（后端响应已带 `X-Accel-Buffering: no`）。
 
 ## 测试

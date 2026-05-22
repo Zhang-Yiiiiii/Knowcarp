@@ -43,3 +43,17 @@ export interface HotQuestionItem {
 export interface HotQuestionResponse {
   items: HotQuestionItem[]
 }
+
+/** GET /reco/recommendations 的单条推荐帖子。 */
+export interface RecommendationItem {
+  post_id: string
+  title: string
+  board: string
+  reco_score: number
+  reason: string | null
+}
+
+/** GET /reco/recommendations 的响应体。 */
+export interface RecommendationResponse {
+  items: RecommendationItem[]
+}
