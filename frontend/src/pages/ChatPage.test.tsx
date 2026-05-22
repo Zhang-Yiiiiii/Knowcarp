@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import userEvent from '@testing-library/user-event'
 import { ChatPage } from './ChatPage'
 
@@ -11,11 +12,31 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+function renderChatPage(path = '/chat') {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <ChatPage />
+    </MemoryRouter>,
+  )
+}
+
 describe('ChatPage', () => {
   it('初始展示空状态引导语', () => {
-    render(<ChatPage />)
+    renderChatPage()
 
     expect(screen.getByText(/你好，我是博学小鲤/)).toBeInTheDocument()
+  })
+
+  it('从 draft query 参数预填输入框且不会自动发送', () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderChatPage(
+      '/chat?draft=%E9%A3%9F%E5%A0%82%E5%87%A0%E7%82%B9%E5%85%B3%E9%97%A8%EF%BC%9F',
+    )
+
+    expect(screen.getByLabelText('消息输入框')).toHaveValue('食堂几点关门？')
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('发送问题后展示用户消息与 assistant 回复', async () => {
@@ -41,7 +62,7 @@ describe('ChatPage', () => {
       }),
     )
     const user = userEvent.setup()
-    render(<ChatPage />)
+    renderChatPage()
 
     await user.type(screen.getByLabelText('消息输入框'), '图书馆几点关门？')
     await user.click(screen.getByRole('button', { name: '发送' }))

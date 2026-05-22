@@ -65,7 +65,17 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 
 ## 环境准备
 
-推荐方式是使用虚拟环境，并通过激活 `.venv` 后再执行后续命令：
+推荐方式是使用虚拟环境，并通过激活 `.venv` 后再执行后续命令。
+
+### macOS / Linux
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+```
+
+### Windows
 
 ```powershell
 python -m venv .venv

@@ -6,10 +6,11 @@ import { SendIcon } from '../../components/icons'
 interface ChatInputProps {
   disabled: boolean
   onSend: (content: string) => void
+  initialDraft?: string
 }
 
-export function ChatInput({ disabled, onSend }: ChatInputProps) {
-  const [value, setValue] = useState('')
+export function ChatInput({ disabled, onSend, initialDraft = '' }: ChatInputProps) {
+  const [value, setValue] = useState(initialDraft)
 
   const submit = () => {
     const content = value.trim()

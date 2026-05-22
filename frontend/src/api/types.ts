@@ -32,3 +32,14 @@ export interface HealthResponse {
   status: string
   environment: string
 }
+
+/** GET /qa/hot-questions 的单条热点问题。 */
+export interface HotQuestionItem {
+  question: string
+  count: number
+}
+
+/** GET /qa/hot-questions 的响应体。 */
+export interface HotQuestionResponse {
+  items: HotQuestionItem[]
+}

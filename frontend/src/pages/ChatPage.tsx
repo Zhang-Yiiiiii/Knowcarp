@@ -1,12 +1,15 @@
 // 聊天板块：对接 Knowcarp 后端的校园生活智能问答。
 
 import { useEffect, useRef } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { ChatInput } from '../features/chat/ChatInput'
 import { MessageList } from '../features/chat/MessageList'
 import { useChat } from '../features/chat/useChat'
 import { useSettings } from '../features/settings/useSettings'
 
 export function ChatPage() {
+  const [searchParams] = useSearchParams()
+  const draft = searchParams.get('draft') ?? ''
   const { settings } = useSettings()
   const { messages, isSending, error, send, reset } = useChat({
     apiBaseUrl: settings.apiBaseUrl,
@@ -53,7 +56,12 @@ export function ChatPage() {
         </p>
       )}
 
-      <ChatInput disabled={isSending} onSend={send} />
+      <ChatInput
+        key={draft}
+        disabled={isSending}
+        onSend={send}
+        initialDraft={draft}
+      />
     </section>
   )
 }

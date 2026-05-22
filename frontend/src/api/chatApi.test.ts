@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fetchHealth, sendMessage } from './chatApi'
+import { fetchHealth, fetchHotQuestions, sendMessage } from './chatApi'
 import { ApiError } from './client'
 
 interface FakeResponseInit {
@@ -112,5 +112,37 @@ describe('fetchHealth', () => {
 
     expect(health.status).toBe('ok')
     expect(fetchMock.mock.calls[0][0]).toBe('http://api.test/health')
+  })
+})
+
+describe('fetchHotQuestions', () => {
+  it('请求热点问题接口并返回列表', async () => {
+    const fetchMock = fakeFetch({
+      items: [
+        { question: '食堂几点关门？', count: 3 },
+        { question: '宿舍报修怎么申请？', count: 2 },
+      ],
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await fetchHotQuestions('http://api.test/', 10)
+
+    expect(result.items).toHaveLength(2)
+    expect(result.items[0]).toEqual({ question: '食堂几点关门？', count: 3 })
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'http://api.test/qa/hot-questions?limit=10',
+    )
+  })
+
+  it('热点问题接口错误时透传 ApiError', async () => {
+    vi.stubGlobal(
+      'fetch',
+      fakeFetch({ detail: '热点统计暂不可用' }, { ok: false, status: 503 }),
+    )
+
+    await expect(fetchHotQuestions('http://api.test', 5)).rejects.toMatchObject({
+      status: 503,
+      message: '热点统计暂不可用',
+    })
   })
 })

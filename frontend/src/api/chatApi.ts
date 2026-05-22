@@ -1,6 +1,6 @@
 // 聊天相关后端接口的调用入口。
 
-import type { ChatResponse, HealthResponse } from './types'
+import type { ChatResponse, HealthResponse, HotQuestionResponse } from './types'
 import { apiFetch } from './client'
 
 /** 发送一条用户消息所需的参数。 */
@@ -33,4 +33,17 @@ export async function sendMessage(params: SendMessageParams): Promise<ChatRespon
 /** 调用 GET /health，用于设置页测试后端连通性。 */
 export async function fetchHealth(baseUrl: string): Promise<HealthResponse> {
   return apiFetch<HealthResponse>(baseUrl, '/health', { method: 'GET' })
+}
+
+/** 调用 GET /qa/hot-questions，读取问答日志统计出的热点问题。 */
+export async function fetchHotQuestions(
+  baseUrl: string,
+  limit = 10,
+): Promise<HotQuestionResponse> {
+  const safeLimit = Math.max(1, Math.floor(limit))
+  return apiFetch<HotQuestionResponse>(
+    baseUrl,
+    `/qa/hot-questions?limit=${encodeURIComponent(String(safeLimit))}`,
+    { method: 'GET' },
+  )
 }
