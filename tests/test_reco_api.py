@@ -83,9 +83,26 @@ def test_recommendations_limit_validation() -> None:
     assert client.get("/reco/recommendations?limit=999").status_code == 422
 
 
-def test_recommendations_503_without_data_source() -> None:
-    """不注入流水线时，默认 provider 返回 503（帖子后端未就绪）。"""
+def test_recommendations_503_without_data_source(monkeypatch) -> None:
+    """未设 RECO_BGE_MODEL_PATH 且未注入流水线时，默认 provider 返回 503。"""
 
+    monkeypatch.delenv("RECO_BGE_MODEL_PATH", raising=False)
     app.dependency_overrides.pop(get_reco_pipeline, None)
     response = TestClient(app).get("/reco/recommendations?user_id=u1")
     assert response.status_code == 503
+
+
+def test_recommendations_demo_mode_when_bge_path_set(monkeypatch) -> None:
+    """设了 RECO_BGE_MODEL_PATH 时进入演示模式（合成数据 + bge），不再 503。"""
+
+    import app.api.dependencies as deps
+
+    monkeypatch.setenv("RECO_BGE_MODEL_PATH", "/fake-bge")
+    monkeypatch.setattr(deps, "_demo_pipeline", None)
+    # 替换真实 bge 构造，避免测试加载模型
+    monkeypatch.setattr(deps, "_build_demo_pipeline", lambda path: _synthetic_pipeline())
+    app.dependency_overrides.pop(get_reco_pipeline, None)
+
+    response = TestClient(app).get("/reco/recommendations?user_id=u1&limit=3")
+    assert response.status_code == 200
+    assert "items" in response.json()
