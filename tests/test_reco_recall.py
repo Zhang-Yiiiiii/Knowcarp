@@ -189,3 +189,18 @@ def test_item_cf_recall_is_placeholder_returns_empty() -> None:
     cf = ItemCFRecall(dataset)
 
     assert cf.recall("u-A", top_n=10) == []
+
+
+# ---------- 向量归一化（S1 修复） ----------
+
+
+def test_l2_normalize_unit_vectors_and_zero_safe() -> None:
+    """_l2_normalize：非零向量变单位长度，零向量保持为零。"""
+
+    from app.reco.recall import _l2_normalize
+
+    matrix = np.array([[3.0, 4.0], [0.0, 0.0]], dtype=np.float32)
+    out = _l2_normalize(matrix)
+    assert np.allclose(out[0], [0.6, 0.8])
+    assert np.allclose(np.linalg.norm(out[0]), 1.0)
+    assert np.allclose(out[1], [0.0, 0.0])

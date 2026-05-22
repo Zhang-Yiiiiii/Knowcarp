@@ -20,6 +20,18 @@ from app.reco.encoder import BaseTextEncoder
 from app.reco.schemas import Post, RecoDataset
 
 
+def _l2_normalize(array: np.ndarray) -> np.ndarray:
+    """对最后一维做 L2 归一化（零向量保持为零）；支持 1D / 2D。
+
+    bge 默认输出未归一化向量，归一化后点积即余弦相似度，避免帖子向量
+    模长差异污染召回排序。
+    """
+
+    norms = np.linalg.norm(array, axis=-1, keepdims=True)
+    norms = np.where(norms == 0.0, 1.0, norms)
+    return array / norms
+
+
 class BaseRecall(ABC):
     """召回器抽象基类。"""
 
@@ -34,7 +46,7 @@ class VectorRecall(BaseRecall):
     - 帖子向量：每篇帖子的 ``title + content`` 用冻结 encoder 编码。
     - 用户向量：该用户在 ``train_events`` 中的搜索 query + 已读帖子文本
       的等权平均；**只使用 train**，避免 val/test 数据泄漏。
-    - 召回：用户向量与所有帖子向量做点积，取 top-N。
+    - 召回：向量均 L2 归一化，用户向量与帖子向量做点积（即余弦相似度），取 top-N。
     - **冷启动**（用户在 train 中没有任何行为）返回空列表，由上层
       （PopularityRecall）兜底。
     """
@@ -67,7 +79,8 @@ class VectorRecall(BaseRecall):
         if not posts:
             return np.zeros((0, self._encoder.dimension), dtype=np.float32)
         texts = [self._post_text(post) for post in posts]
-        return self._encoder.encode(texts).astype(np.float32, copy=False)
+        encoded = self._encoder.encode(texts).astype(np.float32, copy=False)
+        return _l2_normalize(encoded)
 
     def _encode_users(self, dataset: RecoDataset) -> dict[str, np.ndarray]:
         """按 train_events 聚合每个用户的相关文本并取平均。"""
@@ -86,8 +99,10 @@ class VectorRecall(BaseRecall):
         for user_id, texts in per_user_texts.items():
             if not texts:
                 continue
-            encoded = self._encoder.encode(texts).astype(np.float32, copy=False)
-            vectors[user_id] = encoded.mean(axis=0)
+            encoded = _l2_normalize(
+                self._encoder.encode(texts).astype(np.float32, copy=False)
+            )
+            vectors[user_id] = _l2_normalize(encoded.mean(axis=0))
         return vectors
 
     @staticmethod
