@@ -118,7 +118,7 @@ describe('PostsPage', () => {
     expect(await screen.findByText('暂无推荐帖子')).toBeInTheDocument()
   })
 
-  it('推荐接口 503 时显示错误提示且热搜仍正常渲染', async () => {
+  it('推荐接口 503 时展示 demo 推荐并提示演示数据，热搜仍正常渲染', async () => {
     vi.stubGlobal(
       'fetch',
       fakeFetchByPath({
@@ -135,9 +135,10 @@ describe('PostsPage', () => {
 
     renderPostsPage()
 
-    expect(
-      await screen.findByText('推荐服务尚未接入真实数据，请稍后再试。'),
-    ).toBeInTheDocument()
+    expect(await screen.findByText('当前为演示推荐数据')).toBeInTheDocument()
+    expect(screen.getByText('推荐服务尚未接入真实数据，请稍后再试。')).toBeInTheDocument()
+    expect(screen.getByText('校园跑腿和打印材料怎么更省时间？')).toBeInTheDocument()
+    expect(screen.getByText('板块 service')).toBeInTheDocument()
     expect(await screen.findByText('食堂几点关门？')).toBeInTheDocument()
     expect(screen.getByText('3 次')).toBeInTheDocument()
   })

@@ -50,7 +50,7 @@ npm run build      # 类型检查 + 生产构建
 - 默认后端地址 `http://127.0.0.1:8011`，可在「设置」板块改地址并测连接。
 - 浏览器直连后端需后端开启 CORS（后端 `.env` 配 `CORS_ALLOW_ORIGINS=http://localhost:5173,http://127.0.0.1:5173`，已是默认值）。
 - 接口字段严格对应 [../docs/api-contract.md](../docs/api-contract.md)；后端字段改名只波及 `src/api/`（`useChat` 把后端 snake_case 映射为前端 camelCase 模型）。
-- 帖子页左侧真实加载 `GET /reco/recommendations?user_id=<userId>&limit=10&scene=feed` 推荐列表，使用设置页的 `userId`；推荐服务返回 503 时只在推荐区显示错误，右侧热搜仍独立加载。
+- 帖子页左侧优先加载 `GET /reco/recommendations?user_id=<userId>&limit=10&scene=feed` 推荐列表，使用设置页的 `userId`；推荐服务返回 503 或请求失败时展示前端 demo 推荐数据并标注“演示数据”，右侧热搜仍独立加载。
 - 帖子页 `最新` tab 暂未实现并保持禁用，不触发额外请求；右侧热搜继续调用 `GET /qa/hot-questions?limit=10`。
 - SSE 流式回答接口已预留，若部署到 Nginx 反代请保持 `proxy_buffering off`（后端响应已带 `X-Accel-Buffering: no`）。
 

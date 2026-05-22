@@ -998,7 +998,8 @@ button {
 }
 
 .post-detail-placeholder,
-.post-status {
+.post-status,
+.post-demo-notice {
   margin: 0 0 12px;
   padding: 14px 15px;
   color: var(--text-3);
@@ -1018,6 +1019,25 @@ button {
   color: var(--brand-ink);
   background: var(--brand-soft);
   border-color: color-mix(in srgb, var(--brand) 28%, var(--border));
+}
+
+.post-demo-notice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  color: var(--brand-ink);
+  background: var(--brand-soft);
+  border-color: color-mix(in srgb, var(--brand) 26%, var(--border));
+}
+
+.post-demo-notice strong {
+  color: var(--brand-ink);
+  font-weight: 780;
+}
+
+.post-demo-notice span {
+  color: var(--text-2);
 }
 
 .post-status--error {

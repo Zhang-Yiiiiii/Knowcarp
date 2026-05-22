@@ -11,6 +11,30 @@ const HOT_QUESTION_LIMIT = 10
 const RECOMMENDATION_LIMIT = 10
 const RECOMMENDATION_SCENE = 'feed'
 
+const DEMO_RECOMMENDATIONS: RecommendationItem[] = [
+  {
+    post_id: 'demo-service-print',
+    title: '校园跑腿和打印材料怎么更省时间？',
+    board: 'service',
+    reco_score: 0.91,
+    reason: '演示数据：根据办事、打印、跑腿等校园生活场景推荐',
+  },
+  {
+    post_id: 'demo-library-seat',
+    title: '期末周图书馆座位预约和离馆提醒汇总',
+    board: 'library',
+    reco_score: 0.88,
+    reason: '演示数据：近期学习场景热度较高',
+  },
+  {
+    post_id: 'demo-dorm-repair',
+    title: '宿舍水电报修入口和处理时段整理',
+    board: 'dorm',
+    reco_score: 0.84,
+    reason: '演示数据：与后勤服务问题相关',
+  },
+]
+
 type RecommendationState =
   | { status: 'loading'; baseUrl: string; userId: string; items: []; error: null }
   | {
@@ -19,6 +43,15 @@ type RecommendationState =
       userId: string
       items: RecommendationItem[]
       error: null
+      isDemo: false
+    }
+  | {
+      status: 'demo'
+      baseUrl: string
+      userId: string
+      items: RecommendationItem[]
+      error: string
+      isDemo: true
     }
   | { status: 'error'; baseUrl: string; userId: string; items: []; error: string }
 
@@ -61,18 +94,20 @@ export function PostsPage() {
             userId,
             items: response.items,
             error: null,
+            isDemo: false,
           })
         }
       })
       .catch((err: unknown) => {
         if (!ignore) {
           setRecommendations({
-            status: 'error',
+            status: 'demo',
             baseUrl,
             userId,
-            items: [],
+            items: DEMO_RECOMMENDATIONS,
             error:
               err instanceof ApiError ? err.message : '推荐列表加载失败，请稍后重试。',
+            isDemo: true,
           })
         }
       })
@@ -228,7 +263,14 @@ function RecommendationList({
   }
 
   return (
-    <div className="post-list">
+    <>
+      {state.status === 'demo' ? (
+        <div className="post-demo-notice" role="note">
+          <strong>当前为演示推荐数据</strong>
+          <span>{state.error}</span>
+        </div>
+      ) : null}
+      <div className="post-list">
       {state.items.map((item) => (
         <article className="post-card" key={item.post_id}>
           <button className="post-card-button" type="button" onClick={() => onItemClick(item)}>
@@ -246,7 +288,8 @@ function RecommendationList({
           </button>
         </article>
       ))}
-    </div>
+      </div>
+    </>
   )
 }
 
