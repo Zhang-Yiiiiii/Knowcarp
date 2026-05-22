@@ -1,19 +1,51 @@
+# ===== Python 虚拟环境 / 缓存 / 构建产物 =====
 .venv/
-
-# ----- Python caches and build artifacts ------
+venv/
 __pycache__/
-.pytest_cache
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+backend/knowcarp.egg-info/
 
-# ----- Environment / secrets ------
+# ===== 密钥 / 环境变量（绝不入库）=====
 .env
+.env.*
+!.env.example
 
-# ----- Project data and runtime stores ------
+# ===== 模型权重与缓存 =====
+# bge 等预训练模型缓存、双塔训练出的投影头权重
+# /models/ 用前导斜杠锚定仓库根，避免误伤 backend/app/models/
+.cache/
+/models/
+*.pt
+*.pth
+*.ckpt
+*.onnx
+
+# ===== 运行时数据存储（沿用后端约定）=====
 data/index/
 data/state/
 logs/
 
-# ----- Packaging and distribution ------
-backend/knowcarp.egg-info/
+# ===== 合成数据产物 =====
+# data_sim/ 下的生成器脚本要入库；生成出来的数据集不入库
+data/sim/
+data_sim/output/
+*.synthetic.json
+*.synthetic.jsonl
 
-# ----- Misc / project-specific ------
+# ===== 评估产物 =====
+# eval/reco/ 下的脚本入库；跑出来的大文件（向量、报告快照）不入库
+eval/reco/output/
+eval/reco/runs/
+*.npy
+*.npz
+
+# ===== 编辑器 / 系统杂项 =====
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
 CLAUDE.md
