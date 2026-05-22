@@ -11,6 +11,15 @@ const HOT_QUESTION_LIMIT = 10
 const RECOMMENDATION_LIMIT = 10
 const RECOMMENDATION_SCENE = 'feed'
 
+// 推荐接口暂不返回作者信息，前端基于推荐项稳定派生演示帖主。
+const BOARD_AUTHOR_NAMES: Record<string, string> = {
+  dorm: '宿舍互助员',
+  library: '图书馆向导',
+  service: '校园跑腿通',
+}
+
+const FALLBACK_AUTHOR_NAMES = ['校园观察员', '办事向导', '学习搭子', '生活委员']
+
 const DEMO_RECOMMENDATIONS: RecommendationItem[] = [
   {
     post_id: 'demo-service-print',
@@ -271,35 +280,49 @@ function RecommendationList({
         </div>
       ) : null}
       <div className="post-list">
-      {state.items.map((item) => (
-        <article className="post-card" key={item.post_id}>
-          <button className="post-card-button" type="button" onClick={() => onItemClick(item)}>
-            <span className="post-avatar" aria-hidden="true">
-              {boardInitial(item.board)}
-            </span>
-            <div className="post-main">
-              <div className="post-meta">
-                <span className="post-author">板块 {item.board}</span>
-                <span>推荐分 {formatScore(item.reco_score)}</span>
-              </div>
-              <h2 className="post-title">{item.title}</h2>
-              <p className="post-summary">{item.reason || '推荐理由暂未提供'}</p>
-            </div>
-          </button>
-        </article>
-      ))}
+        {state.items.map((item) => {
+          const author = getPostAuthor(item)
+
+          return (
+            <article className="post-card" key={item.post_id}>
+              <button
+                className="post-card-button"
+                type="button"
+                onClick={() => onItemClick(item)}
+              >
+                <span className="post-avatar" aria-hidden="true">
+                  {author.initial}
+                </span>
+                <div className="post-main">
+                  <div className="post-meta">
+                    <span className="post-author">{author.name}</span>
+                  </div>
+                  <h2 className="post-title">{item.title}</h2>
+                  <p className="post-summary">{item.reason || '推荐理由暂未提供'}</p>
+                </div>
+              </button>
+            </article>
+          )
+        })}
       </div>
     </>
   )
 }
 
-function boardInitial(board: string): string {
-  const trimmed = board.trim()
-  return trimmed ? trimmed.slice(0, 1).toUpperCase() : '荐'
+function getPostAuthor(item: RecommendationItem): { name: string; initial: string } {
+  const board = item.board.trim().toLowerCase()
+  const fallbackIndex = stableIndex(item.post_id || item.title, FALLBACK_AUTHOR_NAMES.length)
+  const name = BOARD_AUTHOR_NAMES[board] ?? FALLBACK_AUTHOR_NAMES[fallbackIndex]
+
+  return {
+    name,
+    initial: name.slice(0, 1),
+  }
 }
 
-function formatScore(score: number): string {
-  return Number.isFinite(score) ? score.toFixed(2) : '0.00'
+function stableIndex(value: string, size: number): number {
+  const total = Array.from(value).reduce((sum, char) => sum + char.charCodeAt(0), 0)
+  return size > 0 ? total % size : 0
 }
 
 function HotQuestionList({

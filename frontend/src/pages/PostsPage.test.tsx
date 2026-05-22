@@ -77,7 +77,7 @@ describe('PostsPage', () => {
     expect(screen.getByText('推荐加载中...')).toBeInTheDocument()
   })
 
-  it('成功时渲染推荐标题、板块、分数和理由', async () => {
+  it('成功时渲染推荐标题、帖主和理由，并隐藏板块与推荐分', async () => {
     vi.stubGlobal(
       'fetch',
       fakeFetchByPath({
@@ -99,8 +99,9 @@ describe('PostsPage', () => {
     renderPostsPage()
 
     expect(await screen.findByText('宿舍报修怎么申请？')).toBeInTheDocument()
-    expect(screen.getByText('板块 dorm')).toBeInTheDocument()
-    expect(screen.getByText('推荐分 0.87')).toBeInTheDocument()
+    expect(screen.getByText('宿舍互助员')).toBeInTheDocument()
+    expect(screen.queryByText('板块 dorm')).not.toBeInTheDocument()
+    expect(screen.queryByText('推荐分 0.87')).not.toBeInTheDocument()
     expect(screen.getByText('根据你的搜索与阅读兴趣推荐')).toBeInTheDocument()
   })
 
@@ -138,7 +139,9 @@ describe('PostsPage', () => {
     expect(await screen.findByText('当前为演示推荐数据')).toBeInTheDocument()
     expect(screen.getByText('推荐服务尚未接入真实数据，请稍后再试。')).toBeInTheDocument()
     expect(screen.getByText('校园跑腿和打印材料怎么更省时间？')).toBeInTheDocument()
-    expect(screen.getByText('板块 service')).toBeInTheDocument()
+    expect(screen.getByText('校园跑腿通')).toBeInTheDocument()
+    expect(screen.queryByText('板块 service')).not.toBeInTheDocument()
+    expect(screen.queryByText(/推荐分/)).not.toBeInTheDocument()
     expect(await screen.findByText('食堂几点关门？')).toBeInTheDocument()
     expect(screen.getByText('3 次')).toBeInTheDocument()
   })

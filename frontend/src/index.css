@@ -924,7 +924,7 @@ button {
   color: #fff;
   font-size: 16px;
   font-weight: 820;
-  border-radius: 18px;
+  border-radius: 50%;
   background: linear-gradient(135deg, #0fb8c4, #36c48f);
   box-shadow: 0 10px 26px -15px rgba(15, 184, 196, 0.82);
 }
@@ -1456,7 +1456,7 @@ button {
   .post-avatar {
     width: 44px;
     height: 44px;
-    border-radius: 15px;
+    border-radius: 50%;
   }
 
   .hot-button {
