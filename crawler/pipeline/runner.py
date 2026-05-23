@@ -10,10 +10,10 @@ import csv, logging, re, shutil
 from collections import defaultdict
 from pathlib import Path
 
-from src.pipeline.validator import Validator
-from src.pipeline.cleaner import Cleaner
-from src.pipeline.relevancy import Relevancy
-from src.pipeline.dedup import Deduplicator
+from crawler.pipeline.validator import Validator
+from crawler.pipeline.cleaner import Cleaner
+from crawler.pipeline.relevancy import Relevancy
+from crawler.pipeline.dedup import Deduplicator
 
 logger = logging.getLogger(__name__)
 

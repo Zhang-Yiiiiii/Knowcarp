@@ -1,8 +1,18 @@
-"""教务处 crawler — inherits ScutCrawler, overrides discovery (AJAX API)
-and content extraction (.content selector).
+"""教务处 (Undergraduate School) crawler.
 
-API: POST /zhinan/cms/article/v2/findInformNotice.do → JSON list
-Detail: /zhinan/cms/article/view.do?type=posts&id=XXX
+Extends ``ScutCrawler``, overriding ``discover()`` to call a JSON AJAX API
+instead of scraping HTML list pages, and ``_extract_content()`` to use the
+``.content`` selector. The site uses a Java CMS with ``.do`` endpoints.
+
+Args:
+    tag: ``"6"`` for 通知公告, ``"5"`` for 新闻动态.
+
+Usage::
+
+    from crawler.sites.jiaowu import JiaowuCrawler
+    c = JiaowuCrawler(output_dir="resource/scut/教务处-通知公告",
+                      source_name="教务处-通知公告", tag="6")
+    c.run()
 """
 
 from __future__ import annotations
@@ -13,7 +23,7 @@ import logging
 
 from bs4 import BeautifulSoup
 
-from src.crawler.scut import ScutCrawler
+from crawler.sites.scut import ScutCrawler
 
 logger = logging.getLogger(__name__)
 
@@ -39,9 +49,9 @@ class JiaowuCrawler(ScutCrawler):
     """
 
     def __init__(self, output_dir: str, source_name: str,
-                 tag: str = "6", max_pages: int = 0, delay: float = 2.0):
-        # ScutCrawler.__init__ expects a list_url, but we don't use it
-        super().__init__(output_dir, "", source_name, delay, max_pages)
+                 tag: str = "6", max_pages: int = 0, delay: float = 2.0, manifest=None):
+        super().__init__(output_dir, source_name=source_name, delay=delay,
+                         max_pages=max_pages, manifest=manifest)
         self.tag = tag
 
     # ── Override: AJAX API discovery ────────────────────────────

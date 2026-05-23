@@ -1,6 +1,18 @@
-"""SCUT official site crawler — list pages → article details.
+"""SCUT official site crawler.
 
-Pattern: /YYYY/MMDD/cXXXXaXXXXX/page.htm  with /listN.htm pagination.
+Targets list.htm pages, discovers article detail URLs matching the CMS pattern
+``/YYYY/MMDD/cXXXXaXXXXX/page.htm``, and paginates via ``/listN.htm``.
+
+``SCUT_LIST_PAGES`` is a pre-configured dict of 26 sources across
+library, graduate school, student affairs, admissions, and colleges.
+
+Usage::
+
+    from crawler.sites.scut import ScutCrawler, SCUT_LIST_PAGES
+    c = ScutCrawler(output_dir="resource/scut/图书馆-本馆资讯",
+                    list_url="https://www.lib.scut.edu.cn/7441/list.htm",
+                    source_name="图书馆-本馆资讯")
+    c.run()
 """
 
 from __future__ import annotations
@@ -12,7 +24,7 @@ from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 
-from src.crawler.base import BaseCrawler
+from crawler.core.base import BaseCrawler
 
 logger = logging.getLogger(__name__)
 
@@ -32,9 +44,9 @@ class ScutCrawler(BaseCrawler):
         crawler.run()
     """
 
-    def __init__(self, output_dir: str, list_url: str, source_name: str,
-                 delay: float = 2.0, max_pages: int = 0):
-        super().__init__(output_dir, delay, source_name)
+    def __init__(self, output_dir: str, list_url: str = "", source_name: str = "",
+                 delay: float = 2.0, max_pages: int = 0, manifest=None):
+        super().__init__(output_dir, delay, source_name, manifest=manifest)
         self.list_url = list_url
         self.max_pages = max_pages
 
@@ -132,4 +144,13 @@ SCUT_LIST_PAGES: dict[str, str] = {
     "学生工作部-学风建设": "https://www2.scut.edu.cn/student/xfjs/list.htm",
     "招生办-高校专项": "https://admission.scut.edu.cn/gxzx/list.htm",
     "招生办-外语保送生": "https://admission.scut.edu.cn/wybss/list.htm",
+    # ── 学院官网 ──
+    "软件学院-学院新闻": "https://www2.scut.edu.cn/sse/17493/list.htm",
+    "软件学院-通知公告": "https://www2.scut.edu.cn/sse/17496/list.htm",
+    "软件学院-竞赛通知": "https://www2.scut.edu.cn/sse/16845/list.htm",
+    "计算机学院-学工动态": "https://www2.scut.edu.cn/cs/22308/list.htm",
+    "计算机学院-事务公开": "https://www2.scut.edu.cn/cs/22328/list.htm",
+    "计算机学院-学术预告": "https://www2.scut.edu.cn/cs/22334/list.htm",
+    "法学院-通知公告": "https://www2.scut.edu.cn/law/12540/list.htm",
+    "法学院-工作动态": "https://www2.scut.edu.cn/law/12593/list.htm",
 }

@@ -1,10 +1,16 @@
-"""百度贴吧 crawler.
+"""Baidu Tieba crawler.
 
-Desktop Playwright (JS-rendered tabs) → thread list
-Mobile requests (server-rendered) → thread detail
+Uses Playwright for desktop tab pages (JS-rendered) to discover threads,
+then fetches thread content via mobile pages (server-rendered, no JS required).
+Requires valid Baidu cookies (``TIEBA_SID``, ``TIEBAUID``, etc.) to bypass
+security verification. Tabs are auto-discovered from the forum page.
 
-Tabs: 热门(tab=1) 精华(tab=301) 最新(tab=503)
-     吧友互助(tab=2117902) 爆料校园(tab=1046554) 报考咨询(tab=1045405)
+Usage::
+
+    from crawler.sites.tieba import TiebaCrawler
+    c = TiebaCrawler(output_dir="resource/tieba",
+                     tieba_name="华南理工大学", pages_per_tab=3)
+    c.run()
 """
 
 from __future__ import annotations
@@ -18,7 +24,7 @@ from urllib.parse import quote
 import requests
 from bs4 import BeautifulSoup
 
-from src.crawler.base import BaseCrawler
+from crawler.core.base import BaseCrawler
 
 logger = logging.getLogger(__name__)
 
@@ -49,8 +55,8 @@ class TiebaCrawler(BaseCrawler):
     def __init__(self, output_dir: str, tieba_name: str,
                  tabs: dict[str, int] | None = None,
                  pages_per_tab: int = 5, delay: float = 2.0,
-                 cookies: dict | None = None):
-        super().__init__(output_dir, delay, tieba_name)
+                 cookies: dict | None = None, manifest=None):
+        super().__init__(output_dir, delay, tieba_name, manifest=manifest)
         self.tieba_name = tieba_name
         self.tabs = tabs or KNOWN_TABS
         self.pages_per_tab = pages_per_tab

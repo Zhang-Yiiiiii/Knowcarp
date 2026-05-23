@@ -1,19 +1,30 @@
-"""WeChat article crawler — Sogou search discovery + article page extraction."""
+"""WeChat article crawler.
+
+Discover article URLs via Sogou WeChat Search, then fetch full content from
+``mp.weixin.qq.com``. Supports ``run_by_account(name)`` and
+``run_by_keyword(keyword)``. Sogou wraps article URLs in JS redirect pages
+(resolved by internal ``_SogouSearcher``). Sogou anti-spider is aggressive —
+use delays >= 6 seconds.
+
+Usage::
+
+    from crawler.sites.wechat import WechatCrawler
+    c = WechatCrawler(output_dir="resource/wechat", delay=8.0)
+    c.run_by_account("鲤工包打听", max_pages=3)
+"""
 
 from __future__ import annotations
 
-import json
 import re
 import time
 import random
 import logging
-from datetime import datetime
 from urllib.parse import urljoin, quote
 
 import requests
 from bs4 import BeautifulSoup
 
-from src.crawler.base import BaseCrawler
+from crawler.core.base import BaseCrawler
 
 logger = logging.getLogger(__name__)
 
@@ -35,8 +46,8 @@ class WechatCrawler(BaseCrawler):
     """
 
     def __init__(self, output_dir: str = "resource/wechat", source_name: str = "",
-                 delay: float = 6.0):
-        super().__init__(output_dir, delay, source_name)
+                 delay: float = 6.0, manifest=None):
+        super().__init__(output_dir, delay, source_name, manifest=manifest)
         self.searcher = _SogouSearcher(delay=delay)
 
     # ── Public API ──────────────────────────────────────────────
@@ -52,8 +63,8 @@ class WechatCrawler(BaseCrawler):
         self._fetch_refs(refs)
 
     def run(self):
-        """Not used — use run_by_account / run_by_keyword instead."""
-        raise NotImplementedError("Use run_by_account() or run_by_keyword()")
+        """Not supported — use run_by_account() or run_by_keyword()."""
+        logger.warning("WechatCrawler.run() is a no-op; use run_by_account/run_by_keyword")
 
     # ── Internal ────────────────────────────────────────────────
 
@@ -118,14 +129,6 @@ class WechatCrawler(BaseCrawler):
         soup = BeautifulSoup(html, "lxml")
         title = self._extract_title(soup)
         content = self._extract_content(soup)
-
-        # Publish time from JS variable `ct`
-        if not hasattr(self, "_last_date"):
-            pass
-        date = ""
-        ct_match = re.search(r'var\s+ct\s*=\s*"(\d+)"', html)
-        if ct_match:
-            date = datetime.fromtimestamp(int(ct_match.group(1))).isoformat()
 
         return title, content
 

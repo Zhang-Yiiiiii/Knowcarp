@@ -6,7 +6,7 @@ import re
 import logging
 from datetime import datetime
 
-from src.pipeline.validator import ValidatedItem
+from crawler.pipeline.validator import ValidatedItem
 
 logger = logging.getLogger(__name__)
 

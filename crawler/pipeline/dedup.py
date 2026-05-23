@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import logging
 
-from src.pipeline.validator import ValidatedItem
+from crawler.pipeline.validator import ValidatedItem
 
 logger = logging.getLogger(__name__)
 
