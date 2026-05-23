@@ -1,15 +1,11 @@
 name: scut
 seed_urls:
   # 学校主页
-  - https://www.scut.edu.cn
+  - https://www.scut.edu.cn/new/
   # 图书馆
   - https://www.lib.scut.edu.cn
-  # 教务处
-  - https://jwc.scut.edu.cn
   # 学生工作部
   - https://www2.scut.edu.cn/student
-  # 后勤处
-  - https://www2.scut.edu.cn/hq
   # 研究生院
   - https://www2.scut.edu.cn/graduate
   # 校团委
@@ -22,7 +18,7 @@ allowed_domains:
   - www.scut.edu.cn
   - www2.scut.edu.cn
   - www.lib.scut.edu.cn
-  - jwc.scut.edu.cn
+  - admission.scut.edu.cn
 
 max_depth: 3
 max_pages: 200

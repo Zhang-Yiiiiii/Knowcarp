@@ -1,6 +1,4 @@
-from src.crawler.engine import CrawlerEngine
-
-def run_crawl(source_name: str):
-    """Convenience entry: crawl a named source (e.g. 'scut')."""
-    engine = CrawlerEngine(source_name)
-    engine.run()
+from src.crawler.base import BaseCrawler
+from src.crawler.scut import ScutCrawler, SCUT_LIST_PAGES
+from src.crawler.jiaowu import JiaowuCrawler
+from src.crawler.wechat import WechatCrawler
