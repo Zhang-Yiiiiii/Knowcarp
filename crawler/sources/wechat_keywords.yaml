@@ -1,0 +1,126 @@
+# 关键词搜索列表 — 按知识域分类
+# 每个关键词独立搜索，用于补充账号搜索覆盖不到的零散文章
+# type=2 即搜狗微信文章搜索
+
+keywords:
+  # ── 食堂与餐饮 ──
+  - query: 华南理工大学 食堂
+    reason: 食堂开放时间/菜品/价格
+    max_pages: 3
+  - query: 华工 饭堂 营业时间
+    reason: 饭堂具体时段
+    max_pages: 2
+  - query: 华南理工大学 美食
+    reason: 校内及周边饮食
+    max_pages: 2
+
+  # ── 图书馆 ──
+  - query: 华南理工大学 图书馆 开放
+    reason: 开馆时间/假期安排
+    max_pages: 2
+  - query: 华南理工大学 图书馆 借书
+    reason: 借阅规则/续借/逾期
+    max_pages: 2
+  - query: 华南理工大学 图书馆 座位预约
+    reason: 自习座位系统
+    max_pages: 2
+
+  # ── 宿舍 ──
+  - query: 华南理工大学 宿舍
+    reason: 宿舍配置/管理规定
+    max_pages: 3
+  - query: 华南理工大学 报修
+    reason: 宿舍报修流程
+    max_pages: 2
+  - query: 华工 宿舍 空调 热水
+    reason: 宿舍设施相关
+    max_pages: 2
+
+  # ── 校车与交通 ──
+  - query: 华南理工大学 校车 时刻表
+    reason: 校车班次/路线
+    max_pages: 2
+  - query: 华南理工大学 校巴
+    reason: 校内穿梭巴士
+    max_pages: 2
+  - query: 华南理工大学 五山 大学城 交通
+    reason: 校区之间交通
+    max_pages: 2
+
+  # ── 教务与选课 ──
+  - query: 华南理工大学 选课 指南
+    reason: 选课流程/通选课评价
+    max_pages: 3
+  - query: 华南理工大学 教务系统
+    reason: 教务系统使用
+    max_pages: 2
+  - query: 华南理工大学 转专业
+    reason: 转专业政策
+    max_pages: 2
+  - query: 华南理工大学 考试 安排
+    reason: 期末考试/补考
+    max_pages: 2
+
+  # ── 校历与假期 ──
+  - query: 华南理工大学 校历
+    reason: 学期安排/假期
+    max_pages: 3
+  - query: 华南理工大学 寒假 暑假
+    reason: 假期安排
+    max_pages: 2
+
+  # ── 校园卡 ──
+  - query: 华南理工大学 校园卡 充值
+    reason: 充值方式/挂失
+    max_pages: 2
+  - query: 华南理工大学 一卡通
+    reason: 校园一卡通使用
+    max_pages: 2
+
+  # ── 社团与活动 ──
+  - query: 华南理工大学 社团 招新
+    reason: 社团信息/招新
+    max_pages: 3
+  - query: 华南理工大学 校园活动
+    reason: 校内大型活动
+    max_pages: 2
+
+  # ── 就业与实习 ──
+  - query: 华南理工大学 就业
+    reason: 就业指导/校园招聘
+    max_pages: 3
+  - query: 华南理工大学 实习
+    reason: 实习信息
+    max_pages: 2
+
+  # ── 医疗与健康 ──
+  - query: 华南理工大学 校医院
+    reason: 就医流程/医保
+    max_pages: 2
+  - query: 华南理工大学 医保
+    reason: 学生医保政策
+    max_pages: 2
+
+  # ── 新生入学 ──
+  - query: 华南理工大学 新生 入学
+    reason: 入学指南/报到流程
+    max_pages: 3
+  - query: 华南理工大学 新生攻略
+    reason: 新生常见问题
+    max_pages: 2
+
+  # ── 奖学金与资助 ──
+  - query: 华南理工大学 奖学金
+    reason: 奖学金申请/评选
+    max_pages: 2
+  - query: 华南理工大学 助学贷款
+    reason: 助学贷款/困难补助
+    max_pages: 2
+
+  # ── 毕业与离校 ──
+  - query: 华南理工大学 毕业 答辩
+    reason: 毕业论文/答辩
+    max_pages: 2
+  - query: 华南理工大学 离校 手续
+    reason: 毕业离校手续
+    max_pages: 2
