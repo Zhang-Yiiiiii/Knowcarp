@@ -10,7 +10,7 @@ Args:
 Usage::
 
     from crawler.sites.jiaowu import JiaowuCrawler
-    c = JiaowuCrawler(output_dir="resource/scut/教务处-通知公告",
+    c = JiaowuCrawler(output_dir="knowledgeBase/scut/教务处-通知公告",
                       source_name="教务处-通知公告", tag="6")
     c.run()
 """
@@ -40,7 +40,7 @@ class JiaowuCrawler(ScutCrawler):
 
     Usage:
         crawler = JiaowuCrawler(
-            output_dir="resource/scut/教务处-通知公告",
+            output_dir="knowledgeBase/scut/教务处-通知公告",
             source_name="教务处-通知公告",
             tag="6",  # 6=通知公告
             max_pages=50,

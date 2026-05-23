@@ -8,7 +8,7 @@ security verification. Tabs are auto-discovered from the forum page.
 Usage::
 
     from crawler.sites.tieba import TiebaCrawler
-    c = TiebaCrawler(output_dir="resource/tieba",
+    c = TiebaCrawler(output_dir="knowledgeBase/tieba",
                      tieba_name="华南理工大学", pages_per_tab=3)
     c.run()
 """

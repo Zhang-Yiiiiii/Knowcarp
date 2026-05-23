@@ -3,4 +3,4 @@ __pycache__/
 *.pyo
 data/knowledge_base.json
 
-resource
+knowledgeBase

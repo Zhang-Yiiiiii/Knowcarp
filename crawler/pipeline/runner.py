@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 class Pipeline:
     """Validate, clean, filter, deduplicate, and rewrite resource/ in-place."""
 
-    def __init__(self, resource_dir: str = "resource"):
+    def __init__(self, resource_dir: str = "knowledgeBase"):
         self.resource_dir = Path(resource_dir)
 
     def run(self):

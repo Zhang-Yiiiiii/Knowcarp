@@ -9,7 +9,7 @@ library, graduate school, student affairs, admissions, and colleges.
 Usage::
 
     from crawler.sites.scut import ScutCrawler, SCUT_LIST_PAGES
-    c = ScutCrawler(output_dir="resource/scut/图书馆-本馆资讯",
+    c = ScutCrawler(output_dir="knowledgeBase/scut/图书馆-本馆资讯",
                     list_url="https://www.lib.scut.edu.cn/7441/list.htm",
                     source_name="图书馆-本馆资讯")
     c.run()
@@ -37,7 +37,7 @@ class ScutCrawler(BaseCrawler):
 
     Usage:
         crawler = ScutCrawler(
-            output_dir="resource/scut/图书馆-本馆资讯",
+            output_dir="knowledgeBase/scut/图书馆-本馆资讯",
             list_url="https://www.lib.scut.edu.cn/7441/list.htm",
             source_name="图书馆-本馆资讯",
         )

@@ -57,7 +57,7 @@ class SourceState:
 class CrawlManifest:
     """Persisted crawl state per source. Saved to resource/crawl_manifest.json."""
 
-    def __init__(self, path: str = "resource/crawl_manifest.json"):
+    def __init__(self, path: str = "knowledgeBase/crawl_manifest.json"):
         self.path = Path(path)
         self.sources: dict[str, SourceState] = {}
         self._load()

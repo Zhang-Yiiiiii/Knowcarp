@@ -4,7 +4,7 @@ Usage:
     from crawler import ScutCrawler, CrawlManifest
 
     manifest = CrawlManifest()
-    crawler = ScutCrawler(output_dir="resource/scut/test",
+    crawler = ScutCrawler(output_dir="knowledgeBase/scut/test",
                           list_url="https://...",
                           source_name="test", manifest=manifest)
     crawler.run()

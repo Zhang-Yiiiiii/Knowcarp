@@ -9,7 +9,7 @@ use delays >= 6 seconds.
 Usage::
 
     from crawler.sites.wechat import WechatCrawler
-    c = WechatCrawler(output_dir="resource/wechat", delay=8.0)
+    c = WechatCrawler(output_dir="knowledgeBase/wechat", delay=8.0)
     c.run_by_account("鲤工包打听", max_pages=3)
 """
 
@@ -37,7 +37,7 @@ class WechatCrawler(BaseCrawler):
 
     Usage:
         crawler = WechatCrawler(
-            output_dir="resource/wechat",
+            output_dir="knowledgeBase/wechat",
             source_name="鲤工包打听",
         )
         crawler.run_by_account("鲤工包打听", max_pages=3)
@@ -45,7 +45,7 @@ class WechatCrawler(BaseCrawler):
         crawler.run_by_keyword("华南理工大学 食堂", max_pages=2)
     """
 
-    def __init__(self, output_dir: str = "resource/wechat", source_name: str = "",
+    def __init__(self, output_dir: str = "knowledgeBase/wechat", source_name: str = "",
                  delay: float = 6.0, manifest=None):
         super().__init__(output_dir, delay, source_name, manifest=manifest)
         self.searcher = _SogouSearcher(delay=delay)

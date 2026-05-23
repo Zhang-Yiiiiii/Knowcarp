@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 def run_all_scut(manifest: CrawlManifest, delay: float = 2.0):
     """Crawl all SCUT official sites incrementally."""
     for name, list_url in SCUT_LIST_PAGES.items():
-        out_dir = f"resource/scut/{name}"
+        out_dir = f"knowledgeBase/scut/{name}"
         crawler = ScutCrawler(
             output_dir=out_dir, list_url=list_url,
             source_name=name, delay=delay, manifest=manifest,
@@ -39,7 +39,7 @@ def run_jiaowu(manifest: CrawlManifest, delay: float = 2.0):
     """Crawl教务通知公告 + 新闻动态."""
     for tag, tag_name in [("6", "教务处-通知公告"), ("5", "教务处-新闻动态")]:
         crawler = JiaowuCrawler(
-            output_dir=f"resource/scut/{tag_name}",
+            output_dir=f"knowledgeBase/scut/{tag_name}",
             source_name=tag_name, tag=tag, delay=delay,
             manifest=manifest,
         )
@@ -56,7 +56,7 @@ def run_wechat(manifest: CrawlManifest, delay: float = 6.0):
     ]
     for acc in accounts:
         crawler = WechatCrawler(
-            output_dir="resource/wechat", source_name=acc,
+            output_dir="knowledgeBase/wechat", source_name=acc,
             delay=delay, manifest=manifest,
         )
         crawler.run_by_account(acc, max_pages=3)
@@ -66,7 +66,7 @@ def run_wechat(manifest: CrawlManifest, delay: float = 6.0):
 def merge_to_kb():
     """Collect all meta.json → dedup → data/knowledge_base.json."""
     items: list[dict] = []
-    for mp in Path("resource").rglob("meta.json"):
+    for mp in Path("knowledgeBase").rglob("meta.json"):
         try:
             m = json.loads(mp.read_text(encoding="utf-8"))
         except Exception:
@@ -85,7 +85,7 @@ def merge_to_kb():
             "collected_at": m.get("publish_date", m.get("collected_at", "")),
         })
 
-    kb_path = Path("resource/knowledge_base.json")
+    kb_path = Path("knowledgeBase/knowledge_base.json")
     kb = json.loads(kb_path.read_text(encoding="utf-8")) if kb_path.exists() else []
 
     existing = {(i["title"].strip(), i["content"].strip()[:200]) for i in kb}

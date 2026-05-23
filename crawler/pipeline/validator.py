@@ -40,7 +40,7 @@ class Validator:
         self.reject_log_path.parent.mkdir(parents=True, exist_ok=True)
         self.rejects: list[dict] = []
 
-    def validate_all(self, resource_dir: str = "resource") -> list[ValidatedItem]:
+    def validate_all(self, resource_dir: str = "knowledgeBase") -> list[ValidatedItem]:
         """Scan all meta.json files, return validated items. Rejects go to log."""
         resource_path = Path(resource_dir)
         items: list[ValidatedItem] = []

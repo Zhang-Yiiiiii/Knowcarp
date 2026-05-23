@@ -5,7 +5,7 @@ from pathlib import Path
 from datetime import datetime
 
 
-def setup_logging(level: int = logging.INFO, log_dir: str = "resource/logs",
+def setup_logging(level: int = logging.INFO, log_dir: str = "knowledgeBase/logs",
                   force: bool = False):
     """Configure root logger with console + file output."""
     Path(log_dir).mkdir(parents=True, exist_ok=True)
