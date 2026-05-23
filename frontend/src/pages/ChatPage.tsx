@@ -1,9 +1,11 @@
 // 聊天板块：对接 Knowcarp 后端的校园生活智能问答。
+// 布局：主聊天（左）+ 排行榜面板（右），窄屏堆叠为单列。
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ChatInput } from '../features/chat/ChatInput'
 import { MessageList } from '../features/chat/MessageList'
 import { useChat } from '../features/chat/useChat'
+import { LeaderboardPanel } from '../features/leaderboard/LeaderboardPanel'
 import { useSettings } from '../features/settings/useSettings'
 
 export function ChatPage() {
@@ -13,6 +15,10 @@ export function ChatPage() {
     userId: settings.userId,
   })
   const bodyRef = useRef<HTMLDivElement>(null)
+  // 排行榜点击时灌给 ChatInput 的预填文本；nonce 让同一文本多次触发也能重灌。
+  const [prefill, setPrefill] = useState<{ value: string; nonce: number } | null>(
+    null,
+  )
 
   // 新消息到达时把对话区滚动到底部。
   useEffect(() => {
@@ -22,38 +28,52 @@ export function ChatPage() {
     }
   }, [messages.length, isSending])
 
+  const handleLeaderboardClick = (sampleQuestion: string) => {
+    setPrefill((prev) => ({
+      value: sampleQuestion,
+      nonce: (prev?.nonce ?? 0) + 1,
+    }))
+  }
+
   return (
-    <section className="page chat-page" aria-label="聊天">
-      <header className="page-header">
-        <div>
-          <h1 className="page-title">聊天</h1>
-          <p className="page-subtitle">校园生活智能问答</p>
+    <div className="chat-shell">
+      <section className="page chat-main" aria-label="聊天">
+        <header className="page-header">
+          <div>
+            <h1 className="page-title">聊天</h1>
+            <p className="page-subtitle">校园生活智能问答</p>
+          </div>
+          <button
+            className="ghost-button"
+            type="button"
+            onClick={reset}
+            disabled={messages.length === 0 && !error}
+          >
+            新对话
+          </button>
+        </header>
+
+        <div className="chat-body" ref={bodyRef}>
+          <MessageList
+            messages={messages}
+            isSending={isSending}
+            onSuggestionClick={send}
+          />
         </div>
-        <button
-          className="ghost-button"
-          type="button"
-          onClick={reset}
-          disabled={messages.length === 0 && !error}
-        >
-          新对话
-        </button>
-      </header>
 
-      <div className="chat-body" ref={bodyRef}>
-        <MessageList
-          messages={messages}
-          isSending={isSending}
-          onSuggestionClick={send}
-        />
-      </div>
+        {error && (
+          <p className="chat-error" role="alert">
+            {error}
+          </p>
+        )}
 
-      {error && (
-        <p className="chat-error" role="alert">
-          {error}
-        </p>
-      )}
+        <ChatInput disabled={isSending} onSend={send} prefill={prefill} />
+      </section>
 
-      <ChatInput disabled={isSending} onSend={send} />
-    </section>
+      <LeaderboardPanel
+        apiBaseUrl={settings.apiBaseUrl}
+        onItemClick={handleLeaderboardClick}
+      />
+    </div>
   )
 }

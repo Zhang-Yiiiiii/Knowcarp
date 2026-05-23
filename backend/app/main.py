@@ -1,16 +1,60 @@
 """FastAPI application entry point for the KnowCarp service."""
 
+from __future__ import annotations
+
+import asyncio
+import logging
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import router as api_router
 from app.config import settings
 
+LOGGER = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):  # noqa: ARG001
+    """启动时拉起排行榜背景计算任务，关闭时优雅取消。"""
+
+    task = _start_leaderboard_background_task()
+    try:
+        yield
+    finally:
+        if task is not None:
+            task.cancel()
+            try:
+                await task
+            except (asyncio.CancelledError, BaseException):  # noqa: BLE001
+                pass
+
+
+def _start_leaderboard_background_task() -> asyncio.Task | None:
+    """构造背景 pipeline 并启动 asyncio task。
+
+    全 catch 一层，任何拼装错误（如 LLM 未配置）都仅 log，不影响主服务。
+    """
+
+    try:
+        from app.api.dependencies import get_leaderboard_pipeline
+        from app.reco.background import background_pipeline_loop, make_runner
+
+        pipeline = get_leaderboard_pipeline()
+        runner = make_runner(pipeline)
+        return asyncio.create_task(background_pipeline_loop(run_once=runner))
+    except Exception:  # noqa: BLE001
+        LOGGER.exception(
+            "leaderboard background task failed to start; endpoint will return empty"
+        )
+        return None
+
 
 def create_app() -> FastAPI:
     """Create and configure the FastAPI application instance."""
 
-    app = FastAPI(title=settings.app_name)
+    app = FastAPI(title=settings.app_name, lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
