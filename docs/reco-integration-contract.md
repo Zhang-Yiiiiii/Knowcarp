@@ -7,8 +7,12 @@
 
 推荐系统的**算法 + 离线评估已就绪**（`backend/app/reco/`）。当前仓库已补一个最小帖子库与互动接口：`GET /reco/recommendations` 默认从 SQLite 帖子表返回校园帖子流，不再默认 503；`/posts/{post_id}`、帖子点赞、评论、回复和评论点赞也已可用于前端联调。它还不是完整个性化推荐；真实阅读行为、真实帖子发布 / 管理仓储与推荐流水线接入仍是后续工作。
 
-推荐当前主线（双塔消融跑不赢已降级，详见 `eval/reco/two_tower_results.md`）：
+推荐算法模块当前主线（双塔消融跑不赢已降级，详见 `eval/reco/two_tower_results.md`）：
 **冻结 bge 向量召回 + 热度兜底 + 加权排序**。
+
+注意：这描述的是 `backend/app/reco/` 的离线算法主线。当前对外
+`GET /reco/recommendations` 仍直接读取 SQLite 最小帖子库并返回稳定展示分，
+尚未把真实个性化推荐流水线接到在线接口。
 
 ---
 

@@ -52,7 +52,7 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 - [backend/app/rag/answering.py](backend/app/rag/answering.py)：无 LLM 配置时的 retrieval-only 回退路径。
 - [backend/app/rag/source_nodes.py](backend/app/rag/source_nodes.py)：统一提取检索节点文本与元数据，隔离 LlamaIndex 细节。
 - [backend/app/services/query_log.py](backend/app/services/query_log.py)：查询日志与热点统计。
-- [backend/app/reco/](backend/app/reco/)：推荐系统模块（encoder / recall / two_tower / ranking / rerank / repository / pipeline / evaluation / learned_ranker），对外接口 `GET /reco/recommendations`。
+- [backend/app/reco/](backend/app/reco/)：推荐系统模块（encoder / recall / two_tower / ranking / rerank / repository / pipeline / evaluation / learned_ranker），用于离线推荐流水线和后续真实个性化推荐接入。
 - [backend/app/persistence/post_store.py](backend/app/persistence/post_store.py)：最小帖子库、帖子点赞、评论、回复和评论点赞的 SQLite 持久化层。
 - [frontend/](frontend/)：React + Vite + TypeScript 前端（聊天 / 帖子 / 设置 三板块 + 多主题）。
 - [scripts/build_index.py](scripts/build_index.py)：命令行索引构建脚本。
@@ -128,6 +128,19 @@ AGENT_MAX_ITERATIONS=4
 仍保留兼容，但不建议继续作为主配置写法。
 
 系统提示词内置在 [backend/app/config.py](backend/app/config.py) 中，默认使用中文角色设定“华南理工大学校园生活百事通”，并要求在回答校内事实型问题、模型不确定的问题或依赖外部知识的问题时优先调用知识库检索工具。该提示词不再通过 [/.env](.env) 配置。
+
+### 本地 SQLite 数据库
+
+项目默认会在 [data/state](data/state) 下使用两个 SQLite 文件：
+
+| 环境变量 | 默认路径 | 主要用途 |
+| --- | --- | --- |
+| `APP_SQLITE_PATH` | `data/state/knowcarp.sqlite3` | 业务状态库，保存会话摘要、消息历史、最小帖子库、帖子点赞、评论、回复和评论点赞等数据。 |
+| `CHECKPOINT_SQLITE_PATH` | `data/state/langgraph_checkpoint.sqlite3` | LangGraph checkpoint 库，用于保存 Agent 运行过程中的线程状态，支持按 `conversation_id` 延续上下文。 |
+
+`APP_SQLITE_PATH` 对应的是前端和 HTTP API 主要会看到的业务数据；例如首次访问帖子信息流时，如果库中还没有帖子，后端会自动写入少量校园示例帖子。`CHECKPOINT_SQLITE_PATH` 主要服务 Agent 运行。
+
+两个路径都可以在 [/.env](.env) 中覆盖。若删除这些 SQLite 文件，项目会在下次启动或访问相关功能时重新创建表；但已有会话、消息、帖子互动状态和 checkpoint 会丢失。调试前建议先备份需要保留的数据库文件。
 
 ## 快速开始
 

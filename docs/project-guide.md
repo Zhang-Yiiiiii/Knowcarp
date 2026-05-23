@@ -2,7 +2,7 @@
 
 ## 1. 项目目标
 
-KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 FAQ、指南类文档和通知类文本统一导入知识库，通过检索增强生成实现问答服务。
+KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 FAQ、指南类文档和通知类文本统一导入知识库，通过检索增强生成实现问答服务，并提供前端聊天、帖子信息流和设置页用于联调演示。
 
 一期重点不是复杂多 Agent 协作，而是先稳定跑通这条主链路：
 
@@ -33,6 +33,9 @@ KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 F
 - 来源片段返回
 - 问题日志记录
 - 热点问题统计
+- React 前端三板块：聊天、帖子、设置
+- 最小帖子信息流、帖子详情、帖子点赞、评论、回复和评论点赞
+- 推荐算法模块、合成数据与离线评估；当前对外推荐接口仍先读取最小帖子库
 
 当前版本暂未实现：
 
@@ -40,7 +43,9 @@ KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 F
 - 官网网页抓取器
 - 多租户知识库隔离
 - 权限认证
-- 前端页面
+- 真实帖子发布 / 管理后台
+- 帖子阅读 / 点击事件埋点
+- 基于真实阅读行为的个性化推荐在线流水线
 - 复杂工作流编排
 
 ## 3. 技术架构
@@ -90,6 +95,13 @@ KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 F
 - [backend/app/persistence/conversation_store.py](backend/app/persistence/conversation_store.py)
   负责将会话摘要和消息历史持久化到业务 SQLite，供前端会话列表和历史加载使用。
 
+- [backend/app/persistence/post_store.py](backend/app/persistence/post_store.py)
+  负责最小帖子库、帖子点赞、评论、回复和评论点赞的 SQLite 持久化。
+
+- [backend/app/reco](backend/app/reco)
+  负责推荐算法模块、合成数据仓储、召回、排序、重排过滤和离线评估；当前
+  `GET /reco/recommendations` 仍由最小帖子库提供信息流数据，尚未接入真实个性化推荐流水线。
+
 - [backend/app/api/endpoints](backend/app/api/endpoints)
   负责按 system、knowledge、chat、analytics 划分路由模块，
   [backend/app/api/routes.py](backend/app/api/routes.py) 只负责聚合。
@@ -105,6 +117,9 @@ KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 F
 
 - [backend/app/main.py](backend/app/main.py)
   负责对外暴露 FastAPI 接口。
+
+- [frontend](frontend)
+  负责 React + Vite 前端，包含聊天、帖子和设置三板块；帖子页对接推荐信息流、热点问题和帖子互动接口。
 
 ### 3.3 Agent 角色与提示词策略
 
@@ -248,6 +263,14 @@ python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8011
 - `GET /chat/conversations`
 - `GET /chat/conversations/{conversation_id}/messages`
 - `GET /qa/hot-questions`
+- `GET /reco/recommendations`
+- `GET /posts/{post_id}`
+- `POST /posts/{post_id}/like`
+- `DELETE /posts/{post_id}/like`
+- `GET /posts/{post_id}/comments`
+- `POST /posts/{post_id}/comments`
+- `POST /posts/{post_id}/comments/{comment_id}/like`
+- `DELETE /posts/{post_id}/comments/{comment_id}/like`
 
 ## 7. 返回结构说明
 
@@ -287,6 +310,17 @@ python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8011
 - `file_name`：文件名
 - `snippet`：截断后的高相关内容
 - `score`：相似度分数，可能为空
+
+### 7.4 帖子与推荐接口返回
+
+帖子页左侧调用 `GET /reco/recommendations?user_id=<user_id>&limit=10&scene=feed`。
+当前接口直接读取最小帖子库并返回 `items` 数组，每条包含 `post_id`、`title`、
+`board`、`reco_score`、`reason`、`content`、`author_name`、`like_count`、
+`comment_count` 和 `liked_by_me`。这里的 `reco_score` 是稳定展示分，不代表真实个性化推荐模型分数。
+
+帖子互动接口返回当前点赞、评论和用户态字段。评论列表支持 `sort=default|latest`，
+回复最多一层；`comment_count` 口径为主评论 + 一层回复总数。完整字段以
+[docs/api-contract.md](docs/api-contract.md) 为准。
 
 ## 8. 运行模式
 
@@ -359,11 +393,12 @@ python scripts/build_index.py
 6. 启动 FastAPI 服务。
 7. 用 Postman、PowerShell 或前端页面调用 `/chat/messages`。
 8. 如需模拟 ChatGPT 风格体验，再调用 `/chat/messages/stream`。
-9. 最后调用 `/qa/hot-questions` 展示查询统计。
+9. 调用 `/qa/hot-questions` 展示查询统计。
+10. 打开前端 `/posts` 页面，验证推荐信息流、热搜、点赞、评论、回复和评论点赞。
 
 ## 12. 当前结构整理说明
 
-本次整理后，项目结构按“启动层 / 接口层 / Agent 层 / RAG 层 / 数据接入层 / 服务层”划分，目的是降低直接耦合：
+本次整理后，项目结构按“启动层 / 接口层 / Agent 层 / RAG 层 / 推荐层 / 数据接入层 / 持久化层 / 前端层”划分，目的是降低直接耦合：
 
 - [backend/app/main.py](backend/app/main.py) 只负责创建应用并挂载路由。
 - [backend/app/api/routes.py](backend/app/api/routes.py) 只负责 HTTP 协议层和请求分发。
@@ -371,13 +406,16 @@ python scripts/build_index.py
 - [backend/app/agent/runtime](backend/app/agent/runtime) 负责 LangChain agent 的运行时装配与 checkpoint。
 - [backend/app/agent/tools](backend/app/agent/tools) 负责知识库工具适配。
 - [backend/app/rag](backend/app/rag) 负责检索能力与 `retrieval-only` 回退回答。
+- [backend/app/reco](backend/app/reco) 负责推荐算法、离线评估和可替换仓储抽象。
 - [backend/app/ingest](backend/app/ingest) 只负责数据导入和索引构建。
+- [backend/app/persistence](backend/app/persistence) 负责会话、消息和帖子互动状态落库。
+- [frontend](frontend) 负责浏览器侧聊天、帖子和设置体验。
 
 这样做的目标是：
 
 - 前端和外部系统只依赖接口契约，不依赖内部实现。
 - 路由层不直接实现问答逻辑。
-- 数据导入、问答、日志统计可以独立演进。
+- 数据导入、问答、日志统计、帖子互动和推荐流水线可以独立演进。
 
 ## 13. 后续迭代建议
 
