@@ -98,7 +98,8 @@ class LeaderboardPipeline:
         known_pairs: list[tuple[str, str]] = (
             self._vocab.load_all() if self._vocab else []
         )
-        unique_texts = list({c for c, _, _ in sanitized})
+        # 保序去重：用 dict.fromkeys 而非 set，让本批内候选注入顺序稳定可复现
+        unique_texts = list(dict.fromkeys(c for c, _, _ in sanitized))
         non_pii_count = 0
         tags: dict[str, tuple[str, str]] = {}
         for text in unique_texts:

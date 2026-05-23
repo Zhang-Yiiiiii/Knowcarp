@@ -8,8 +8,8 @@
   让最近被问的话题排名更高（类似微博热搜的"实时性"）。
 - **动态最小阈值**（Phase 2-3）：数据足够时只保留 ``count >= 2`` 的簇，
   滤掉只有一个人问过的噪声；数据太少时放宽到 1，避免空榜。
-- **平局排序**（Phase 3-1）：score 相同按最新活跃时间、再按标题长度，
-  保证顺序确定可复现。
+- **平局排序**（Phase 3-1）：score 相同按最新活跃时间、再按簇内最短成员文本
+  长度，保证顺序确定可复现（榜单标题通常取自该最短成员）。
 
 不调 LLM、不碰 DB——纯函数，便于穷举测试。
 """
@@ -91,7 +91,7 @@ def aggregate(
             （>= MIN_TOTAL_FOR_THRESHOLD 条则用 2，否则用 1）。
 
     Returns:
-        ScoredCluster 列表，按 (score desc, latest_at desc, 标题短) 排序。
+        ScoredCluster 列表，按 (score desc, latest_at desc, 最短成员文本短) 排序。
     """
 
     deduped = dedupe_by_user(messages)
@@ -132,7 +132,8 @@ def aggregate(
             )
         )
 
-    # 排序：score 降序 → 最新活跃时间降序 → 代表文本短优先（更简洁）
+    # 排序：score 降序 → 最新活跃时间降序 → 簇内最短成员文本短优先
+    # （榜单标题通常取自该最短成员，故以此作平局键，确定可复现）
     clusters.sort(
         key=lambda c: (
             -c.score,
