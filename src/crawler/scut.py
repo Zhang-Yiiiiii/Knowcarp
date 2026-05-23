@@ -25,7 +25,7 @@ class ScutCrawler(BaseCrawler):
 
     Usage:
         crawler = ScutCrawler(
-            output_dir="resource/scut/pages/图书馆-本馆资讯",
+            output_dir="resource/scut/图书馆-本馆资讯",
             list_url="https://www.lib.scut.edu.cn/7441/list.htm",
             source_name="图书馆-本馆资讯",
         )

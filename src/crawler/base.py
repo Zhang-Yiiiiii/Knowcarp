@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import json
 import time
 import random
@@ -133,3 +134,19 @@ class BaseCrawler(ABC):
         }
         (page_dir / "meta.json").write_text(
             json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        # Auto-append to index.csv
+        self._update_index(h, title, url, ref_date, len(content))
+
+    # ── Index ───────────────────────────────────────────────────
+
+    def _update_index(self, dirname: str, title: str, url: str,
+                      date: str, content_length: int):
+        """Append a row to this source folder's index.csv."""
+        idx = self.output_dir / "index.csv"
+        is_new = not idx.exists()
+        with open(idx, "a", encoding="utf-8-sig", newline="") as f:
+            w = csv.writer(f)
+            if is_new:
+                w.writerow(["dirname", "title", "url", "date", "content_length"])
+            w.writerow([dirname, title, url, date, content_length])
