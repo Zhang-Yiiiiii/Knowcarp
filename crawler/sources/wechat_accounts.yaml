@@ -1,0 +1,116 @@
+# 微信公众号采集列表 — 华南理工大学校园知识库
+# verified 字段说明：
+#   confirmed      — 搜狗首条结果匹配，独立公众号存在
+#   probable       — 名字相近，大概率同一账号
+#   uncertain      — 首条来自其他账号，独立公众号可能不存在，但相关文章存在
+#   未标注 verified 的表示尚未验证
+
+accounts:
+  # ── 核心校园号（高优先级） ──
+  - name: 华南理工大学
+    reason: 学校官方号，校历/通知/重大新闻
+    verified: confirmed
+    max_pages: 20
+
+  - name: 今日华园
+    reason: 华工校内资讯/活动通知/生活服务
+    verified: confirmed
+    max_pages: 10
+
+  - name: 鲤工包打听
+    reason: 校园生活百事通，已端到端验证可采集
+    verified: confirmed
+    max_pages: 10
+
+  - name: 华工后勤
+    reason: 食堂/宿舍/报修/校车等后勤服务信息
+    verified: confirmed
+    max_pages: 10
+
+  - name: 华南理工大学图书馆
+    reason: 开馆时间/借阅规则/数据库/自习座位
+    verified: confirmed
+    max_pages: 10
+
+  - name: 华工教务
+    reason: 选课/考试/学籍/转专业等教务通知
+    verified: uncertain
+    note: 首条实际来源为「华南哩咕」，独立教务公众号待确认
+    max_pages: 5
+
+  # ── 学生组织号（中优先级） ──
+  - name: 华南理工大学研究生会
+    reason: 研究生相关通知/活动
+    verified: confirmed
+    max_pages: 8
+
+  - name: 华南理工大学学生会
+    reason: 本科生学生活动/权益
+    verified: confirmed
+    max_pages: 8
+
+  - name: 华工社联
+    reason: 社团信息/招新/活动
+    verified: confirmed
+    note: 首条来源为「华工社联南校区」，应为同一组织
+    max_pages: 8
+
+  - name: 华南理工大学招生办
+    reason: 招生政策/新生入学指南
+    verified: confirmed
+    max_pages: 5
+
+  - name: 华南理工大学就业指导中心
+    reason: 实习/校招/就业信息
+    verified: probable
+    note: 首条来源为「华南理工大学学生就业指导中心」，可能是正式全称
+    max_pages: 5
+
+  # ── 补充渠道（低优先级，多数为 uncertain） ──
+  - name: 华南理工大学校医院
+    reason: 就医指南/医保/体检
+    verified: uncertain
+    note: 首条来自「广东中公医疗卫生考试」，独立校医院号待确认
+    max_pages: 5
+
+  - name: 华南理工大学保卫处
+    reason: 校园安全/户籍/停车
+    verified: uncertain
+    note: 首条来自「广州招聘荟」，独立保卫处号待确认
+    max_pages: 5
+
+  - name: 华工校园卡服务中心
+    reason: 校园卡办理/充值/挂失
+    verified: uncertain
+    note: 首条来自「青协棒棒哒」，独立校园卡号待确认
+    max_pages: 5
+
+  - name: 五山校区管委会
+    reason: 五山校区相关信息
+    verified: uncertain
+    note: 首条来自「华南理工大学学生会」，独立管委会号待确认
+    max_pages: 5
+
+  - name: 大学城校区管委会
+    reason: 大学城校区相关信息
+    verified: uncertain
+    note: 首条来自「福州地区大学城」，独立管委会号待确认
+    max_pages: 5
+
+  - name: 广州国际校区
+    reason: 国际校区相关信息
+    verified: confirmed
+    note: 首条来源为「华南理工广州国际校区」，应为同一实体
+    max_pages: 5
+
+  - name: 华工心理咨询中心
+    reason: 心理健康/咨询预约
+    verified: uncertain
+    note: 首条来自「华南理工大学学生在线」，独立心理咨询号待确认
+    max_pages: 5
+
+  - name: 华工学生资助管理中心
+    reason: 奖学金/助学金/助学贷款
+    verified: uncertain
+    note: 首条来自「华南理工大学」官方号，独立资助号待确认
+    max_pages: 5
