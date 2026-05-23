@@ -1,17 +1,15 @@
-// 帖子板块：左侧展示后端推荐信息流，右侧独立加载热点问题榜单。
+// 帖子板块：左侧展示后端推荐信息流，右侧预留推荐关注占位。
 
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { fetchHotQuestions, fetchRecommendations } from '../api/chatApi'
+import { fetchRecommendations } from '../api/chatApi'
 import { ApiError } from '../api/client'
-import type { HotQuestionItem, RecommendationItem } from '../api/types'
+import type { RecommendationItem } from '../api/types'
 import { PostActions } from '../features/posts/PostActions'
 import { PostComments } from '../features/posts/PostComments'
 import { PostModal } from '../features/posts/PostModal'
 import type { PostViewModel } from '../features/posts/types'
 import { useSettings } from '../features/settings/useSettings'
 
-const HOT_QUESTION_LIMIT = 10
 const RECOMMENDATION_LIMIT = 10
 const RECOMMENDATION_SCENE = 'feed'
 
@@ -37,13 +35,8 @@ type RecommendationState =
     }
   | { status: 'error'; baseUrl: string; userId: string; items: []; error: string }
 
-type HotQuestionState =
-  | { status: 'success'; baseUrl: string; items: HotQuestionItem[]; error: null }
-  | { status: 'error'; baseUrl: string; items: HotQuestionItem[]; error: string }
-
 export function PostsPage() {
   const { settings } = useSettings()
-  const navigate = useNavigate()
   const [recommendations, setRecommendations] = useState<RecommendationState>({
     status: 'loading',
     baseUrl: settings.apiBaseUrl,
@@ -51,7 +44,6 @@ export function PostsPage() {
     items: [],
     error: null,
   })
-  const [hotQuestions, setHotQuestions] = useState<HotQuestionState | null>(null)
   const [activeModal, setActiveModal] = useState<{ type: 'publish' } | null>(null)
   const [expandedCommentPostId, setExpandedCommentPostId] = useState<string | null>(null)
   const [expandedBodyPostId, setExpandedBodyPostId] = useState<string | null>(null)
@@ -94,41 +86,6 @@ export function PostsPage() {
       ignore = true
     }
   }, [settings.apiBaseUrl, settings.userId])
-
-  useEffect(() => {
-    let ignore = false
-
-    fetchHotQuestions(settings.apiBaseUrl, HOT_QUESTION_LIMIT)
-      .then((response) => {
-        if (!ignore) {
-          setHotQuestions({
-            status: 'success',
-            baseUrl: settings.apiBaseUrl,
-            items: response.items,
-            error: null,
-          })
-        }
-      })
-      .catch((err: unknown) => {
-        if (!ignore) {
-          setHotQuestions({
-            status: 'error',
-            baseUrl: settings.apiBaseUrl,
-            items: [],
-            error:
-              err instanceof ApiError ? err.message : '热搜榜加载失败，请稍后重试。',
-          })
-        }
-      })
-
-    return () => {
-      ignore = true
-    }
-  }, [settings.apiBaseUrl])
-
-  const openQuestionInChat = (question: string) => {
-    navigate(`/chat?draft=${encodeURIComponent(question)}`)
-  }
 
   return (
     <section className="page posts-page" aria-label="帖子">
@@ -197,19 +154,15 @@ export function PostsPage() {
           />
         </section>
 
-        <aside className="posts-side-stack" aria-label="热搜与接口说明">
-          <section className="hot-panel" aria-labelledby="hot-ranking-title">
+        <aside className="posts-side-stack" aria-label="推荐关注">
+          <section className="hot-panel" aria-labelledby="follow-recommendation-title">
             <div className="hot-panel-heading">
-              <h2 className="hot-panel-title" id="hot-ranking-title">
-                热搜排行榜
+              <h2 className="hot-panel-title" id="follow-recommendation-title">
+                推荐关注
               </h2>
-              <span className="hot-panel-badge">Top {HOT_QUESTION_LIMIT}</span>
+              <span className="hot-panel-badge">即将上线</span>
             </div>
-            <HotQuestionList
-              apiBaseUrl={settings.apiBaseUrl}
-              state={hotQuestions}
-              onItemClick={openQuestionInChat}
-            />
+            <FollowRecommendationPlaceholder />
           </section>
         </aside>
       </div>
@@ -437,50 +390,10 @@ function stableIndex(value: string, size: number): number {
   return size > 0 ? total % size : 0
 }
 
-function HotQuestionList({
-  apiBaseUrl,
-  state,
-  onItemClick,
-}: {
-  apiBaseUrl: string
-  state: HotQuestionState | null
-  onItemClick: (question: string) => void
-}) {
-  if (state === null || state.baseUrl !== apiBaseUrl) {
-    return (
-      <p className="hot-status" role="status">
-        热搜加载中...
-      </p>
-    )
-  }
-
-  if (state.status === 'error') {
-    return (
-      <p className="hot-status hot-status--error" role="alert">
-        {state.error}
-      </p>
-    )
-  }
-
-  if (state.items.length === 0) {
-    return <p className="hot-status">暂无热搜问题</p>
-  }
-
+function FollowRecommendationPlaceholder() {
   return (
-    <ol className="hot-list">
-      {state.items.map((item, index) => (
-        <li className="hot-item" key={`${item.question}-${index}`}>
-          <button
-            className="hot-button"
-            type="button"
-            onClick={() => onItemClick(item.question)}
-          >
-            <span className="hot-rank">{index + 1}</span>
-            <span className="hot-question">{item.question}</span>
-            <span className="hot-count">{item.count} 次</span>
-          </button>
-        </li>
-      ))}
-    </ol>
+    <p className="hot-status">
+      推荐关注功能暂未开放。
+    </p>
   )
 }

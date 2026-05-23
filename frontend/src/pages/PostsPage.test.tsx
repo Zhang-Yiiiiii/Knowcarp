@@ -100,7 +100,6 @@ describe('PostsPage', () => {
             },
           ],
         },
-        '/qa/hot-questions': { items: [] },
       }),
     )
 
@@ -123,7 +122,6 @@ describe('PostsPage', () => {
       'fetch',
       fakeFetchByPath({
         '/reco/recommendations': { items: [] },
-        '/qa/hot-questions': { items: [] },
       }),
     )
 
@@ -132,7 +130,7 @@ describe('PostsPage', () => {
     expect(await screen.findByText('暂无推荐帖子')).toBeInTheDocument()
   })
 
-  it('推荐接口失败时显示错误提示，热搜仍正常渲染', async () => {
+  it('推荐接口失败时仍显示推荐关注占位', async () => {
     vi.stubGlobal(
       'fetch',
       fakeFetchByPath({
@@ -140,9 +138,6 @@ describe('PostsPage', () => {
           body: { detail: '推荐服务尚未接入真实数据，请稍后再试。' },
           ok: false,
           status: 503,
-        },
-        '/qa/hot-questions': {
-          items: [{ question: '食堂几点关门？', count: 3 }],
         },
       }),
     )
@@ -154,82 +149,30 @@ describe('PostsPage', () => {
     )
     expect(screen.queryByText('当前为演示推荐数据')).not.toBeInTheDocument()
     expect(screen.queryByText('校园跑腿和打印材料怎么更省时间？')).not.toBeInTheDocument()
-    expect(await screen.findByText('食堂几点关门？')).toBeInTheDocument()
-    expect(screen.getByText('3 次')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '推荐关注' })).toBeInTheDocument()
+    expect(screen.getByText('即将上线')).toBeInTheDocument()
+    expect(screen.getByText('推荐关注功能暂未开放。')).toBeInTheDocument()
   })
 
-  it('展示热搜排行榜并加载真实热点问题', async () => {
-    vi.stubGlobal(
-      'fetch',
-      fakeFetchByPath({
-        '/reco/recommendations': { items: [] },
-        '/qa/hot-questions': {
-          items: [{ question: '食堂几点关门？', count: 3 }],
-        },
-      }),
-    )
-
-    renderPostsPage()
-
-    expect(screen.getByRole('heading', { name: '热搜排行榜' })).toBeInTheDocument()
-    expect(screen.getByText('热搜加载中...')).toBeInTheDocument()
-    expect(await screen.findByText('食堂几点关门？')).toBeInTheDocument()
-    expect(screen.getByText('3 次')).toBeInTheDocument()
-  })
-
-  it('热点问题为空时显示空状态', async () => {
-    vi.stubGlobal(
-      'fetch',
-      fakeFetchByPath({
-        '/reco/recommendations': { items: [] },
-        '/qa/hot-questions': { items: [] },
-      }),
-    )
-
-    renderPostsPage()
-
-    expect(await screen.findByText('暂无热搜问题')).toBeInTheDocument()
-  })
-
-  it('热点问题请求失败时显示错误提示', async () => {
-    vi.stubGlobal(
-      'fetch',
-      fakeFetchByPath({
-        '/reco/recommendations': { items: [] },
-        '/qa/hot-questions': {
-          body: { detail: '热点统计暂不可用' },
-          ok: false,
-          status: 503,
-        },
-      }),
-    )
-
-    renderPostsPage()
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('热点统计暂不可用')
-  })
-
-  it('点击热搜项跳转到带 draft 参数的聊天页', async () => {
-    vi.stubGlobal(
-      'fetch',
-      fakeFetchByPath({
-        '/reco/recommendations': { items: [] },
-        '/qa/hot-questions': {
-          items: [{ question: '宿舍报修怎么申请？', count: 2 }],
-        },
-      }),
-    )
-    const user = userEvent.setup()
-
-    renderPostsPage()
-
-    await user.click(await screen.findByRole('button', { name: /宿舍报修怎么申请？/ }))
-
-    await waitFor(() => {
-      expect(screen.getByLabelText('当前路径')).toHaveTextContent(
-        '/chat?draft=%E5%AE%BF%E8%88%8D%E6%8A%A5%E4%BF%AE%E6%80%8E%E4%B9%88%E7%94%B3%E8%AF%B7%EF%BC%9F',
-      )
+  it('展示推荐关注静态占位且不请求热搜接口', async () => {
+    const fetchMock = fakeFetchByPath({
+      '/reco/recommendations': { items: [] },
     })
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderPostsPage()
+
+    expect(screen.getByRole('heading', { name: '推荐关注' })).toBeInTheDocument()
+    expect(screen.getByText('即将上线')).toBeInTheDocument()
+    expect(screen.getByText('推荐关注功能暂未开放。')).toBeInTheDocument()
+    expect(await screen.findByText('暂无推荐帖子')).toBeInTheDocument()
+    expect(screen.queryByText('热搜加载中...')).not.toBeInTheDocument()
+    expect(screen.queryByText('热搜排行榜')).not.toBeInTheDocument()
+
+    const urls = fetchMock.mock.calls.map(([input]) => requestUrl(input as string | URL | Request))
+    expect(urls).toHaveLength(1)
+    expect(urls[0]).toContain('/reco/recommendations')
+    expect(urls.some((url) => url.includes('/qa/hot-questions'))).toBe(false)
   })
 
   it('标题只展示文本且不再提供详情页链接', async () => {
@@ -252,7 +195,6 @@ describe('PostsPage', () => {
             },
           ],
         },
-        '/qa/hot-questions': { items: [] },
       }),
     )
 
@@ -285,7 +227,6 @@ describe('PostsPage', () => {
             },
           ],
         },
-        '/qa/hot-questions': { items: [] },
       }),
     )
     const user = userEvent.setup()
@@ -341,7 +282,6 @@ describe('PostsPage', () => {
           sort: 'default',
           items: [],
         },
-        '/qa/hot-questions': { items: [] },
       }),
     )
     const user = userEvent.setup()
@@ -410,7 +350,6 @@ describe('PostsPage', () => {
             },
           ],
         },
-        '/qa/hot-questions': { items: [] },
       }),
     )
     const user = userEvent.setup()
@@ -470,7 +409,6 @@ describe('PostsPage', () => {
           reply_count: 0,
           replies: [],
         },
-        '/qa/hot-questions': { items: [] },
       }),
     )
     const user = userEvent.setup()
@@ -535,7 +473,6 @@ describe('PostsPage', () => {
           reply_count: 0,
           replies: [],
         },
-        '/qa/hot-questions': { items: [] },
       }),
     )
     const user = userEvent.setup()
@@ -580,7 +517,6 @@ describe('PostsPage', () => {
         sort: 'latest',
         items: [],
       },
-      '/qa/hot-questions': { items: [] },
     })
     vi.stubGlobal('fetch', fetchMock)
     const user = userEvent.setup()
@@ -644,7 +580,6 @@ describe('PostsPage', () => {
           like_count: 2,
           liked_by_me: true,
         },
-        '/qa/hot-questions': { items: [] },
       }),
     )
     const user = userEvent.setup()
@@ -664,7 +599,6 @@ describe('PostsPage', () => {
       'fetch',
       fakeFetchByPath({
         '/reco/recommendations': { items: [] },
-        '/qa/hot-questions': { items: [] },
       }),
     )
     const user = userEvent.setup()
@@ -707,7 +641,6 @@ describe('PostsPage', () => {
         comment_count: 0,
         liked_by_me: false,
       },
-      '/qa/hot-questions': { items: [] },
     })
     vi.stubGlobal('fetch', fetchMock)
     const user = userEvent.setup()
@@ -744,7 +677,6 @@ describe('PostsPage', () => {
             },
           ],
         },
-        '/qa/hot-questions': { items: [] },
       }),
     )
 
@@ -781,7 +713,6 @@ describe('PostsPage', () => {
     )
     const fetchMock = fakeFetchByPath({
       '/reco/recommendations': { items: [] },
-      '/qa/hot-questions': { items: [] },
     })
     vi.stubGlobal('fetch', fetchMock)
     const user = userEvent.setup()
@@ -793,7 +724,7 @@ describe('PostsPage', () => {
 
     const urls = fetchMock.mock.calls.map(([url]) => String(url))
     expect(screen.getByRole('tab', { name: '最新' })).toBeDisabled()
-    expect(urls).toHaveLength(2)
+    expect(urls).toHaveLength(1)
     expect(urls).not.toContain(expect.stringContaining('latest'))
   })
 })
