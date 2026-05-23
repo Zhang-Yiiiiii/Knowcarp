@@ -257,6 +257,160 @@ data: {"detail":"错误信息"}
 }
 ```
 
+### 3.8 帖子信息流接口
+
+`GET /reco/recommendations?user_id=frontend-demo-user&limit=10&scene=feed`
+
+查询参数：
+
+- `user_id`：可选，调用方用户标识；传入后返回当前用户是否已点赞
+- `limit`：可选，返回数量上限，默认 `10`，范围 `1` 到 `50`
+- `scene`：当前仅支持 `feed`
+
+当前 MVP 直接读取最小帖子库并按发布时间、点赞数返回帖子。首次本地数据库无帖子时，后端会自动插入少量校园示例帖子。
+`comment_count` 使用评论表实时派生，口径为主评论 + 一层回复总数，必须与展开评论区可见条目数量一致。
+
+响应体：
+
+```json
+{
+  "items": [
+    {
+      "post_id": "post-library-seat",
+      "title": "期末周图书馆座位预约和离馆提醒汇总",
+      "board": "library",
+      "reco_score": 1.0,
+      "reason": "来自帖子库的校园信息流",
+      "content": "期末周建议提前在图书馆预约系统查看座位余量。",
+      "author_name": "图书馆向导",
+      "like_count": 104,
+      "comment_count": 18,
+      "liked_by_me": false
+    }
+  ]
+}
+```
+
+### 3.9 帖子详情与互动接口
+
+`GET /posts/{post_id}?user_id=frontend-demo-user`
+
+返回单帖详情。`user_id` 可选，传入后返回当前用户是否已点赞。
+
+`POST /posts/{post_id}/like?user_id=frontend-demo-user`
+
+为当前用户点赞帖子。重复点赞保持幂等，不重复增加点赞数。
+
+`DELETE /posts/{post_id}/like?user_id=frontend-demo-user`
+
+取消当前用户点赞。未点赞时保持幂等。
+
+`GET /posts/{post_id}/comments?user_id=frontend-demo-user&sort=default`
+
+按需读取帖子评论区。`sort` 支持：
+
+- `default`：默认排序，按点赞数优先，再按发布时间倒序。
+- `latest`：按发布时间倒序。
+
+`POST /posts/{post_id}/comments?user_id=frontend-demo-user`
+
+发表主评论或回复主评论。请求体：
+
+```json
+{
+  "content": "这个提醒很实用。",
+  "parent_comment_id": null
+}
+```
+
+`parent_comment_id` 为空时发表主评论；传主评论 ID 时发表一层回复。当前不支持回复一条回复形成三级嵌套。
+
+`POST /posts/{post_id}/comments/{comment_id}/like?user_id=frontend-demo-user`
+
+为当前用户点赞评论或回复。重复点赞保持幂等，不重复增加点赞数。
+
+`DELETE /posts/{post_id}/comments/{comment_id}/like?user_id=frontend-demo-user`
+
+取消当前用户对评论或回复的点赞。未点赞时保持幂等。
+
+详情响应体：
+
+```json
+{
+  "post_id": "post-library-seat",
+  "title": "期末周图书馆座位预约和离馆提醒汇总",
+  "board": "library",
+  "content": "期末周建议提前在图书馆预约系统查看座位余量。",
+  "author_name": "图书馆向导",
+  "created_at": "2026-05-22T12:00:00+00:00",
+  "like_count": 104,
+  "comment_count": 18,
+  "liked_by_me": false
+}
+```
+
+互动响应体：
+
+```json
+{
+  "post_id": "post-library-seat",
+  "like_count": 105,
+  "comment_count": 18,
+  "liked_by_me": true
+}
+```
+
+评论列表响应体：
+
+```json
+{
+  "post_id": "post-library-seat",
+  "sort": "default",
+  "items": [
+    {
+      "comment_id": "comment-matchmaking-1",
+      "post_id": "post-library-seat",
+      "parent_comment_id": null,
+      "author_name": "研一吃瓜群众",
+      "content": "这条件写得好认真哈哈哈，感觉室友本人应该挺靠谱，蹲一个后续。",
+      "created_at": "2026-05-22T13:11:00+00:00",
+      "like_count": 18,
+      "liked_by_me": false,
+      "reply_count": 1,
+      "post_comment_count": null,
+      "replies": [
+        {
+          "comment_id": "comment-matchmaking-1-reply-1",
+          "post_id": "post-library-seat",
+          "parent_comment_id": "comment-matchmaking-1",
+          "author_name": "楼主",
+          "content": "是真的靠谱，我只是负责把关，不包分配成功哈哈。",
+          "created_at": "2026-05-22T13:12:00+00:00",
+          "like_count": 9,
+          "liked_by_me": false,
+          "reply_count": 0,
+          "post_comment_count": null,
+          "replies": []
+        }
+      ]
+    }
+  ]
+}
+```
+
+评论点赞响应体：
+
+```json
+{
+  "comment_id": "comment-library-seat-1",
+  "post_id": "post-library-seat",
+  "like_count": 6,
+  "liked_by_me": true
+}
+```
+
+说明：发表评论或回复时返回的评论对象会带 `post_comment_count`，表示该帖最新评论总数；评论列表中的已有评论该字段为 `null`。
+
 ## 4. 错误响应约定
 
 同步接口失败时，服务遵循 FastAPI 默认错误格式：
@@ -270,7 +424,8 @@ data: {"detail":"错误信息"}
 常见错误：
 
 - `400`：请求参数不合法、知识库 ID 不支持、或同步接口错误传入 `stream=true`
-- `404`：数据目录不存在，或会话 ID 不存在
+- `404`：数据目录不存在、会话 ID 不存在，或帖子 / 评论不存在
+- `422`：查询参数或请求体不符合约束，例如点赞缺少 `user_id`，或回复一条回复形成三级嵌套
 
 ## 5. 当前冻结的数据结构
 
@@ -375,6 +530,43 @@ data: {"detail":"错误信息"}
 {
   "data_dir": "string | null",
   "reset_index": true
+}
+```
+
+### 推荐帖子响应
+
+```json
+{
+  "items": [
+    {
+      "post_id": "string",
+      "title": "string",
+      "board": "string",
+      "reco_score": "number",
+      "reason": "string | null",
+      "content": "string | null",
+      "author_name": "string | null",
+      "like_count": "integer",
+      "comment_count": "integer",
+      "liked_by_me": "boolean"
+    }
+  ]
+}
+```
+
+### 帖子详情响应
+
+```json
+{
+  "post_id": "string",
+  "title": "string",
+  "board": "string",
+  "content": "string",
+  "author_name": "string",
+  "created_at": "datetime",
+  "like_count": "integer",
+  "comment_count": "integer",
+  "liked_by_me": "boolean"
 }
 ```
 

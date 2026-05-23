@@ -163,6 +163,11 @@ describe('fetchRecommendations', () => {
           board: 'dorm',
           reco_score: 0.87,
           reason: '根据你的搜索与阅读兴趣推荐',
+          content: '宿舍报修正文',
+          author_name: '宿舍互助员',
+          like_count: 73,
+          comment_count: 12,
+          liked_by_me: true,
         },
       ],
     })
@@ -181,6 +186,11 @@ describe('fetchRecommendations', () => {
       board: 'dorm',
       reco_score: 0.87,
       reason: '根据你的搜索与阅读兴趣推荐',
+      content: '宿舍报修正文',
+      author_name: '宿舍互助员',
+      like_count: 73,
+      comment_count: 12,
+      liked_by_me: true,
     })
     expect(fetchMock.mock.calls[0][0]).toBe(
       'http://api.test/reco/recommendations?user_id=web-1&limit=10&scene=feed',

@@ -6,6 +6,7 @@ import threading
 from fastapi import HTTPException
 
 from app.agent.campus_agent import CampusAgent, campus_agent
+from app.persistence.post_store import PostStore, post_store
 from app.reco.pipeline import RecommendationPipeline
 from app.services.index_service import IndexService, index_service
 
@@ -20,6 +21,12 @@ def get_index_service() -> IndexService:
     """Return the index service singleton used by knowledge routes."""
 
     return index_service
+
+
+def get_post_store() -> PostStore:
+    """Return the post store singleton used by post feed routes."""
+
+    return post_store
 
 
 _demo_pipeline: RecommendationPipeline | None = None

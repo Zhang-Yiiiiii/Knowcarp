@@ -45,4 +45,9 @@ describe('App 路由', () => {
     renderApp('/not-exist')
     expect(screen.getByRole('heading', { name: '聊天' })).toBeInTheDocument()
   })
+
+  it('帖子详情路径回退到聊天板块', () => {
+    renderApp('/posts/post-1')
+    expect(screen.getByRole('heading', { name: '聊天' })).toBeInTheDocument()
+  })
 })

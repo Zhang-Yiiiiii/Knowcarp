@@ -9,7 +9,7 @@
 | 板块 | 路由 | 状态 |
 | --- | --- | --- |
 | 聊天 | `/chat` | 已对接后端 `POST /chat/messages`；含**模式徽章**（智能回答 / 检索结果）与**可展开的「参考来源」**（基于后端 `sources` 字段） |
-| 帖子 | `/posts` | 左侧已对接后端 `GET /reco/recommendations?user_id=<userId>&limit=10&scene=feed` 推荐信息流，卡片展示前端派生的演示帖主头像与名字；`最新` 暂未实现并保持禁用；右侧热搜排行榜继续对接 `GET /qa/hot-questions?limit=10`，点击热搜可跳转聊天并预填草稿 |
+| 帖子 | `/posts` | 左侧已对接后端 `GET /reco/recommendations?user_id=<userId>&limit=10&scene=feed` 帖子信息流，卡片展示标题、作者、正文、爱心点赞、评论和转发；标题只展示文本，不进入详情页；点击评论在当前卡片内展开评论区，支持默认/最新排序、发表评论、回复、评论点赞和收起；右侧热搜继续对接 `GET /qa/hot-questions?limit=10` |
 | 设置 | `/settings` | 本地设置：后端地址（可测连接）、**主题色 × 5**、深色模式、用户标识 |
 
 ## 多主题
@@ -23,11 +23,12 @@
 
 ```
 src/
-  api/           后端接口封装（client / chatApi / types，严格对应 docs/api-contract.md）
+  api/           后端接口封装（client / chatApi / postsApi / types，严格对应 docs/api-contract.md）
   boards.tsx     板块注册表（导航 + 路由单一数据源）
   components/    通用组件（SVG 图标集 icons.tsx）
   features/
     chat/        useChat / MessageList（含模式徽章 + 来源） / ChatInput
+    posts/       PostActions / PostComments / PostModal（帖子互动、卡片内评论区与占位弹窗）
     settings/    settingsStore（响应式单一数据源，useSyncExternalStore） / useSettings
   layout/        MainLayout（玻璃态顶栏、品牌、主题切换按钮）
   pages/         ChatPage / PostsPage / SettingsPage
@@ -50,7 +51,13 @@ npm run build      # 类型检查 + 生产构建
 - 默认后端地址 `http://127.0.0.1:8011`，可在「设置」板块改地址并测连接。
 - 浏览器直连后端需后端开启 CORS（后端 `.env` 配 `CORS_ALLOW_ORIGINS=http://localhost:5173,http://127.0.0.1:5173`，已是默认值）。
 - 接口字段严格对应 [../docs/api-contract.md](../docs/api-contract.md)；后端字段改名只波及 `src/api/`（`useChat` 把后端 snake_case 映射为前端 camelCase 模型）。
-- 帖子页左侧优先加载 `GET /reco/recommendations?user_id=<userId>&limit=10&scene=feed` 推荐列表，使用设置页的 `userId`，并基于推荐项稳定派生演示帖主头像与名字；推荐服务返回 503 或请求失败时展示前端 demo 推荐数据并标注“演示数据”，右侧热搜仍独立加载。
+- 帖子页左侧加载 `GET /reco/recommendations?user_id=<userId>&limit=10&scene=feed`，使用设置页的 `userId` 计算 `liked_by_me`；请求失败时展示错误提示，不再回退到前端 demo 推荐数据，右侧热搜仍独立加载。
+- 帖子卡片不展示浏览数；评论数以后端评论表实时派生的 `comment_count` 为准，口径为主评论 + 一层回复；正文超过首页阈值时显示主题色 `... 阅读全文`，点击只展开正文；展开后操作区变为当前帖子范围内的底部吸附框，按“爱心点赞、评论、转发符号、收起”顺序展示，点击“收起”恢复正文预览；标题只作为文本展示，不跳转详情页。
+- 点赞调用 `POST /posts/{post_id}/like?user_id=<userId>`，取消点赞调用 `DELETE /posts/{post_id}/like?user_id=<userId>`。
+- 点击转发符号会复制帖子列表链接，并显示 `✓ 链接复制成功！`，提示 3 秒后自动消失。
+- 评论区点击后按需调用 `GET /posts/{post_id}/comments?user_id=<userId>&sort=default|latest`；默认排序按点赞优先，最新排序按发布时间优先。
+- 发表评论 / 回复调用 `POST /posts/{post_id}/comments?user_id=<userId>`，回复只支持挂在主评论下的一层结构；评论点赞调用 `POST /posts/{post_id}/comments/{comment_id}/like?user_id=<userId>`，取消点赞调用对应 `DELETE`。
+- 发布提问暂为可关闭的占位弹窗。
 - 帖子页 `最新` tab 暂未实现并保持禁用，不触发额外请求；右侧热搜继续调用 `GET /qa/hot-questions?limit=10`。
 - SSE 流式回答接口已预留，若部署到 Nginx 反代请保持 `proxy_buffering off`（后端响应已带 `X-Accel-Buffering: no`）。
 

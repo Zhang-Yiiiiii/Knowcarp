@@ -897,7 +897,7 @@ button {
   box-shadow: var(--sh-lg);
 }
 
-.post-card-button {
+.post-card-body {
   display: grid;
   grid-template-columns: 52px minmax(0, 1fr);
   gap: 14px;
@@ -908,10 +908,17 @@ button {
   background: transparent;
   border: 0;
   border-radius: inherit;
-  cursor: pointer;
 }
 
-.post-card-button:focus-visible {
+.post-card a:focus-visible,
+.post-action-button:focus-visible,
+.post-read-more:focus-visible,
+.post-modal-close:focus-visible,
+.post-comments-tab:focus-visible,
+.post-comments-collapse:focus-visible,
+.post-comment-action:focus-visible,
+.post-comment-submit:focus-visible,
+.post-comment-input:focus-visible {
   outline: 3px solid var(--ring);
   outline-offset: 3px;
 }
@@ -959,13 +966,26 @@ button {
   font-size: 17px;
   line-height: 1.4;
   letter-spacing: 0;
+  color: inherit;
 }
 
 .post-summary {
   margin: 0;
   color: var(--text-2);
-  font-size: 13.5px;
-  line-height: 1.75;
+  font-size: 15px;
+  line-height: 1.8;
+}
+
+.post-read-more {
+  display: inline;
+  margin-left: 2px;
+  padding: 0;
+  color: var(--brand);
+  font: inherit;
+  font-weight: 760;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
 }
 
 .post-tags {
@@ -988,18 +1008,277 @@ button {
   background: var(--brand-soft);
 }
 
-.post-stats {
+.post-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
-  margin-top: 13px;
+  gap: 18px;
+  align-items: center;
+  margin-top: 14px;
   color: var(--text-3);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
-.post-detail-placeholder,
-.post-status,
-.post-demo-notice {
+.post-actions--expanded {
+  position: sticky;
+  bottom: 12px;
+  z-index: 2;
+  gap: 10px;
+  justify-content: space-between;
+  margin-top: 18px;
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  border: 1px solid color-mix(in srgb, var(--brand) 22%, var(--border));
+  border-radius: var(--r-lg);
+  box-shadow: 0 18px 42px -28px rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(12px);
+}
+
+.post-action-button {
+  min-height: 28px;
+  padding: 0;
+  color: var(--text-3);
+  font: inherit;
+  font-weight: 760;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  transition: color 0.18s var(--ease), transform 0.18s var(--ease);
+}
+
+.post-action-button:hover:not(:disabled),
+.post-action-button--active {
+  color: var(--brand-ink);
+}
+
+.post-action-button:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.post-action-button:disabled {
+  cursor: wait;
+  opacity: 0.68;
+}
+
+.post-actions--expanded .post-action-button {
+  min-width: 44px;
+}
+
+.post-action-button--collapse {
+  color: var(--brand-ink);
+}
+
+.post-share-status {
+  color: var(--brand-ink);
+  font-weight: 720;
+}
+
+.post-comments {
+  display: grid;
+  gap: 13px;
+  margin-top: 15px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.post-comments-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.post-comments-tabs {
+  display: inline-flex;
+  padding: 3px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+.post-comments-tab,
+.post-comments-collapse,
+.post-comment-action,
+.post-comment-submit {
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 740;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.post-comments-tab {
+  min-height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+}
+
+.post-comments-tab--active {
+  color: var(--brand-ink);
+  background: var(--brand-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 24%, transparent);
+}
+
+.post-comments-collapse {
+  color: var(--brand-ink);
+}
+
+.post-comment-form {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: start;
+}
+
+.post-comment-form--reply {
+  margin: 9px 0 0 44px;
+}
+
+.post-comment-avatar {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 820;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #0fb8c4, #36c48f);
+}
+
+.post-comment-input {
+  width: 100%;
+  min-height: 38px;
+  resize: vertical;
+  padding: 9px 11px;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+}
+
+.post-comment-input::placeholder {
+  color: var(--text-3);
+}
+
+.post-comment-submit {
+  min-height: 34px;
+  padding: 0 12px;
+  color: var(--brand-ink);
+  background: var(--brand-soft);
+  border: 1px solid color-mix(in srgb, var(--brand) 28%, var(--border));
+  border-radius: 999px;
+}
+
+.post-comment-submit:disabled {
+  cursor: not-allowed;
+  opacity: 0.58;
+}
+
+.post-comments-status {
+  margin: 0;
+  padding: 10px 12px;
+  color: var(--text-3);
+  font-size: 13px;
+  text-align: center;
+  background: var(--surface-2);
+  border: 1px dashed var(--border);
+  border-radius: var(--r-md);
+}
+
+.post-comments-status--error {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: var(--danger);
+}
+
+.post-comment-list {
+  display: grid;
+  gap: 12px;
+}
+
+.post-comment-item {
+  display: grid;
+  gap: 8px;
+}
+
+.post-comment-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.post-comment-content {
+  min-width: 0;
+  flex: 1;
+}
+
+.post-comment-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  color: var(--text-2);
+  font-size: 12.5px;
+  font-weight: 760;
+}
+
+.post-comment-reply-to {
+  color: var(--text-3);
+  font-weight: 650;
+}
+
+.post-comment-text {
+  margin: 4px 0 0;
+  color: var(--text-2);
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+
+.post-comment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 5px;
+}
+
+.post-comment-action {
+  padding: 0;
+  color: var(--text-3);
+}
+
+.post-comment-action--active,
+.post-comment-action:hover {
+  color: var(--brand-ink);
+}
+
+.post-comment-replies {
+  display: grid;
+  gap: 10px;
+  margin-left: 44px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.post-comment-item--reply {
+  padding: 0;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  border: 0;
+  clip: rect(0, 0, 0, 0);
+}
+
+.post-status {
   margin: 0 0 12px;
   padding: 14px 15px;
   color: var(--text-3);
@@ -1015,35 +1294,76 @@ button {
   text-align: center;
 }
 
-.post-detail-placeholder {
-  color: var(--brand-ink);
-  background: var(--brand-soft);
-  border-color: color-mix(in srgb, var(--brand) 28%, var(--border));
-}
-
-.post-demo-notice {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 10px;
-  align-items: center;
-  color: var(--brand-ink);
-  background: var(--brand-soft);
-  border-color: color-mix(in srgb, var(--brand) 26%, var(--border));
-}
-
-.post-demo-notice strong {
-  color: var(--brand-ink);
-  font-weight: 780;
-}
-
-.post-demo-notice span {
-  color: var(--text-2);
-}
-
 .post-status--error {
   color: var(--danger);
   background: var(--danger-soft);
   border-color: var(--danger);
+}
+
+.post-modal-backdrop {
+  position: fixed;
+  z-index: 30;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 22px;
+  background: rgba(15, 23, 42, 0.34);
+  backdrop-filter: blur(7px);
+}
+
+.post-modal {
+  width: min(520px, 100%);
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-xl);
+  box-shadow: var(--sh-lg);
+}
+
+.post-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.post-modal-header h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 780;
+}
+
+.post-modal-close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  color: var(--text-2);
+  font-size: 22px;
+  line-height: 1;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.post-modal-body {
+  padding: 18px;
+  color: var(--text-2);
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+.post-modal-body p {
+  margin: 0;
+}
+
+.post-modal-post-title {
+  margin: 0 0 8px;
+  color: var(--text);
+  font-size: 15px;
 }
 
 .posts-side-stack {
@@ -1457,6 +1777,11 @@ button {
     width: 44px;
     height: 44px;
     border-radius: 50%;
+  }
+
+  .post-actions--expanded {
+    bottom: 10px;
+    justify-content: flex-start;
   }
 
   .hot-button {

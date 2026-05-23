@@ -5,13 +5,19 @@ import { useNavigate } from 'react-router-dom'
 import { fetchHotQuestions, fetchRecommendations } from '../api/chatApi'
 import { ApiError } from '../api/client'
 import type { HotQuestionItem, RecommendationItem } from '../api/types'
+import { PostActions } from '../features/posts/PostActions'
+import { PostComments } from '../features/posts/PostComments'
+import { PostModal } from '../features/posts/PostModal'
+import type { PostViewModel } from '../features/posts/types'
 import { useSettings } from '../features/settings/useSettings'
 
 const HOT_QUESTION_LIMIT = 10
 const RECOMMENDATION_LIMIT = 10
 const RECOMMENDATION_SCENE = 'feed'
 
-// 推荐接口暂不返回作者信息，前端基于推荐项稳定派生演示帖主。
+type RecommendationDisplayItem = RecommendationItem
+
+// 推荐接口优先返回作者信息；缺失时前端基于推荐项稳定派生演示帖主。
 const BOARD_AUTHOR_NAMES: Record<string, string> = {
   dorm: '宿舍互助员',
   library: '图书馆向导',
@@ -20,47 +26,14 @@ const BOARD_AUTHOR_NAMES: Record<string, string> = {
 
 const FALLBACK_AUTHOR_NAMES = ['校园观察员', '办事向导', '学习搭子', '生活委员']
 
-const DEMO_RECOMMENDATIONS: RecommendationItem[] = [
-  {
-    post_id: 'demo-service-print',
-    title: '校园跑腿和打印材料怎么更省时间？',
-    board: 'service',
-    reco_score: 0.91,
-    reason: '演示数据：根据办事、打印、跑腿等校园生活场景推荐',
-  },
-  {
-    post_id: 'demo-library-seat',
-    title: '期末周图书馆座位预约和离馆提醒汇总',
-    board: 'library',
-    reco_score: 0.88,
-    reason: '演示数据：近期学习场景热度较高',
-  },
-  {
-    post_id: 'demo-dorm-repair',
-    title: '宿舍水电报修入口和处理时段整理',
-    board: 'dorm',
-    reco_score: 0.84,
-    reason: '演示数据：与后勤服务问题相关',
-  },
-]
-
 type RecommendationState =
   | { status: 'loading'; baseUrl: string; userId: string; items: []; error: null }
   | {
       status: 'success'
       baseUrl: string
       userId: string
-      items: RecommendationItem[]
+      items: RecommendationDisplayItem[]
       error: null
-      isDemo: false
-    }
-  | {
-      status: 'demo'
-      baseUrl: string
-      userId: string
-      items: RecommendationItem[]
-      error: string
-      isDemo: true
     }
   | { status: 'error'; baseUrl: string; userId: string; items: []; error: string }
 
@@ -78,12 +51,10 @@ export function PostsPage() {
     items: [],
     error: null,
   })
-  const [selectedPost, setSelectedPost] = useState<{
-    baseUrl: string
-    userId: string
-    title: string
-  } | null>(null)
   const [hotQuestions, setHotQuestions] = useState<HotQuestionState | null>(null)
+  const [activeModal, setActiveModal] = useState<{ type: 'publish' } | null>(null)
+  const [expandedCommentPostId, setExpandedCommentPostId] = useState<string | null>(null)
+  const [expandedBodyPostId, setExpandedBodyPostId] = useState<string | null>(null)
 
   useEffect(() => {
     let ignore = false
@@ -103,20 +74,18 @@ export function PostsPage() {
             userId,
             items: response.items,
             error: null,
-            isDemo: false,
           })
         }
       })
       .catch((err: unknown) => {
         if (!ignore) {
           setRecommendations({
-            status: 'demo',
+            status: 'error',
             baseUrl,
             userId,
-            items: DEMO_RECOMMENDATIONS,
+            items: [],
             error:
               err instanceof ApiError ? err.message : '推荐列表加载失败，请稍后重试。',
-            isDemo: true,
           })
         }
       })
@@ -166,9 +135,13 @@ export function PostsPage() {
       <header className="page-header posts-page-header">
         <div>
           <h1 className="page-title">帖子</h1>
-          <p className="page-subtitle">把高频校园问答沉淀成可浏览的信息流。</p>
+          <p className="page-subtitle">把高频校园问答沉淀成信息流。</p>
         </div>
-        <button className="primary-button" type="button">
+        <button
+          className="primary-button"
+          type="button"
+          onClick={() => setActiveModal({ type: 'publish' })}
+        >
           发布提问
         </button>
       </header>
@@ -199,23 +172,27 @@ export function PostsPage() {
             <span className="posts-toolbar-note">推荐接口 · 最新暂未开放</span>
           </div>
 
-          {selectedPost?.baseUrl === settings.apiBaseUrl &&
-          selectedPost.userId === settings.userId ? (
-            <p className="post-detail-placeholder" role="status">
-              帖子详情暂未开放：{selectedPost.title}
-            </p>
-          ) : null}
-
           <RecommendationList
             apiBaseUrl={settings.apiBaseUrl}
             userId={settings.userId}
             state={recommendations}
-            onItemClick={(item) =>
-              setSelectedPost({
-                baseUrl: settings.apiBaseUrl,
-                userId: settings.userId,
-                title: item.title,
-              })
+            expandedCommentPostId={expandedCommentPostId}
+            expandedBodyPostId={expandedBodyPostId}
+            onExpandBody={(postId) => setExpandedBodyPostId(postId)}
+            onCollapseBody={() => setExpandedBodyPostId(null)}
+            onComment={(post) =>
+              setExpandedCommentPostId((current) =>
+                current === post.postId ? null : post.postId,
+              )
+            }
+            onCollapseComments={() => setExpandedCommentPostId(null)}
+            onCommentCountChange={(postId, commentCount) =>
+              setRecommendations((current) =>
+                updateRecommendationCommentCount(current, postId, commentCount),
+              )
+            }
+            onInteractionChange={(next) =>
+              setRecommendations((current) => updateRecommendationInteraction(current, next))
             }
           />
         </section>
@@ -236,6 +213,12 @@ export function PostsPage() {
           </section>
         </aside>
       </div>
+
+      {activeModal?.type === 'publish' ? (
+        <PostModal title="发布提问" onClose={() => setActiveModal(null)}>
+          <p>发布功能暂未开放。</p>
+        </PostModal>
+      ) : null}
     </section>
   )
 }
@@ -244,12 +227,31 @@ function RecommendationList({
   apiBaseUrl,
   userId,
   state,
-  onItemClick,
+  expandedCommentPostId,
+  expandedBodyPostId,
+  onExpandBody,
+  onCollapseBody,
+  onComment,
+  onCollapseComments,
+  onCommentCountChange,
+  onInteractionChange,
 }: {
   apiBaseUrl: string
   userId: string
   state: RecommendationState
-  onItemClick: (item: RecommendationItem) => void
+  expandedCommentPostId: string | null
+  expandedBodyPostId: string | null
+  onExpandBody: (postId: string) => void
+  onCollapseBody: () => void
+  onComment: (post: PostViewModel) => void
+  onCollapseComments: () => void
+  onCommentCountChange: (postId: string, commentCount: number) => void
+  onInteractionChange: (state: {
+    postId: string
+    likeCount: number
+    commentCount: number
+    likedByMe: boolean
+  }) => void
 }) {
   if (state.status === 'loading' || state.baseUrl !== apiBaseUrl || state.userId !== userId) {
     return (
@@ -273,23 +275,15 @@ function RecommendationList({
 
   return (
     <>
-      {state.status === 'demo' ? (
-        <div className="post-demo-notice" role="note">
-          <strong>当前为演示推荐数据</strong>
-          <span>{state.error}</span>
-        </div>
-      ) : null}
       <div className="post-list">
         {state.items.map((item) => {
           const author = getPostAuthor(item)
+          const post = toPostViewModel(item, author.name, item.post_id === expandedCommentPostId)
+          const bodyExpanded = item.post_id === expandedBodyPostId
 
           return (
             <article className="post-card" key={item.post_id}>
-              <button
-                className="post-card-button"
-                type="button"
-                onClick={() => onItemClick(item)}
-              >
+              <div className="post-card-body">
                 <span className="post-avatar" aria-hidden="true">
                   {author.initial}
                 </span>
@@ -297,10 +291,34 @@ function RecommendationList({
                   <div className="post-meta">
                     <span className="post-author">{author.name}</span>
                   </div>
-                  <h2 className="post-title">{item.title}</h2>
-                  <p className="post-summary">{item.reason || '推荐理由暂未提供'}</p>
+                  <h2 className="post-title">
+                    {item.title}
+                  </h2>
+                  <PostSummary
+                    content={post.content}
+                    expanded={bodyExpanded}
+                    onExpand={() => onExpandBody(post.postId)}
+                  />
+                  <PostActions
+                    apiBaseUrl={apiBaseUrl}
+                    userId={userId}
+                    post={post}
+                    variant={bodyExpanded ? 'expanded' : 'inline'}
+                    onComment={onComment}
+                    onCollapseFullText={bodyExpanded ? onCollapseBody : undefined}
+                    onInteractionChange={onInteractionChange}
+                  />
+                  {post.commentsExpanded ? (
+                    <PostComments
+                      apiBaseUrl={apiBaseUrl}
+                      userId={userId}
+                      post={post}
+                      onCollapse={onCollapseComments}
+                      onCommentCountChange={onCommentCountChange}
+                    />
+                  ) : null}
                 </div>
-              </button>
+              </div>
             </article>
           )
         })}
@@ -310,6 +328,11 @@ function RecommendationList({
 }
 
 function getPostAuthor(item: RecommendationItem): { name: string; initial: string } {
+  if (item.author_name?.trim()) {
+    const name = item.author_name.trim()
+    return { name, initial: name.slice(0, 1) }
+  }
+
   const board = item.board.trim().toLowerCase()
   const fallbackIndex = stableIndex(item.post_id || item.title, FALLBACK_AUTHOR_NAMES.length)
   const name = BOARD_AUTHOR_NAMES[board] ?? FALLBACK_AUTHOR_NAMES[fallbackIndex]
@@ -318,6 +341,95 @@ function getPostAuthor(item: RecommendationItem): { name: string; initial: strin
     name,
     initial: name.slice(0, 1),
   }
+}
+
+function toPostViewModel(
+  item: RecommendationDisplayItem,
+  authorName: string,
+  commentsExpanded = false,
+): PostViewModel {
+  return {
+    postId: item.post_id,
+    title: item.title,
+    board: item.board,
+    content: item.content?.trim() || item.reason || '内容暂未提供',
+    authorName,
+    likeCount: Math.max(0, Math.floor(item.like_count ?? 0)),
+    commentCount: Math.max(0, Math.floor(item.comment_count ?? 0)),
+    likedByMe: Boolean(item.liked_by_me),
+    commentsExpanded,
+  }
+}
+
+function updateRecommendationInteraction(
+  state: RecommendationState,
+  next: {
+    postId: string
+    likeCount: number
+    commentCount: number
+    likedByMe: boolean
+  },
+): RecommendationState {
+  if (state.status !== 'success') {
+    return state
+  }
+
+  return {
+    ...state,
+    items: state.items.map((item) =>
+      item.post_id === next.postId
+        ? {
+            ...item,
+            like_count: next.likeCount,
+            comment_count: next.commentCount,
+            liked_by_me: next.likedByMe,
+          }
+        : item,
+    ),
+  }
+}
+
+function updateRecommendationCommentCount(
+  state: RecommendationState,
+  postId: string,
+  commentCount: number,
+): RecommendationState {
+  if (state.status !== 'success') {
+    return state
+  }
+
+  return {
+    ...state,
+    items: state.items.map((item) =>
+      item.post_id === postId ? { ...item, comment_count: commentCount } : item,
+    ),
+  }
+}
+
+function PostSummary({
+  content,
+  expanded,
+  onExpand,
+}: {
+  content: string
+  expanded: boolean
+  onExpand: () => void
+}) {
+  const shouldClamp = content.length > 54
+  const preview = shouldClamp ? `${content.slice(0, 54).trimEnd()}` : content
+
+  if (!shouldClamp || expanded) {
+    return <p className="post-summary">{content}</p>
+  }
+
+  return (
+    <p className="post-summary">
+      {preview}
+      <button className="post-read-more" type="button" onClick={onExpand}>
+        ... 阅读全文
+      </button>
+    </p>
+  )
 }
 
 function stableIndex(value: string, size: number): number {

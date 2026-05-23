@@ -51,9 +51,54 @@ export interface RecommendationItem {
   board: string
   reco_score: number
   reason: string | null
+  content?: string | null
+  author_name?: string | null
+  like_count?: number
+  comment_count?: number
+  liked_by_me?: boolean
 }
 
 /** GET /reco/recommendations 的响应体。 */
 export interface RecommendationResponse {
   items: RecommendationItem[]
+}
+
+/** 点赞 / 取消点赞后的最新互动状态。 */
+export interface PostInteractionResponse {
+  post_id: string
+  like_count: number
+  comment_count: number
+  liked_by_me: boolean
+}
+
+export type PostCommentSort = 'default' | 'latest'
+
+/** 帖子评论或一层回复。 */
+export interface PostCommentResponse {
+  comment_id: string
+  post_id: string
+  parent_comment_id: string | null
+  author_name: string
+  content: string
+  created_at: string
+  like_count: number
+  liked_by_me: boolean
+  reply_count: number
+  replies: PostCommentResponse[]
+  post_comment_count?: number | null
+}
+
+/** GET /posts/{post_id}/comments 的响应体。 */
+export interface PostCommentListResponse {
+  post_id: string
+  sort: PostCommentSort
+  items: PostCommentResponse[]
+}
+
+/** 评论点赞 / 取消点赞后的最新状态。 */
+export interface PostCommentInteractionResponse {
+  comment_id: string
+  post_id: string
+  like_count: number
+  liked_by_me: boolean
 }

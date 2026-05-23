@@ -20,13 +20,13 @@
 |---|---|---|
 | ① 用户自己的搜索内容 | ✅ 真实存在（量极小、`user_id` 大量为空） | `logs/query_log.jsonl`：`question / user_id / mode / timestamp` |
 | ② 全体用户的搜索内容 | ✅ 真实存在（同上聚合） | 已有 `GET /qa/hot-questions` 做计数聚合 |
-| ③ 帖子板块阅读习惯 | ❌ **不存在** | 帖子板块仅前端占位页，后端**无帖子模型、无阅读/点击事件** |
+| ③ 帖子板块阅读习惯 | ❌ **不存在** | 已有最小帖子库、点赞和评论互动接口，但仍**没有阅读/点击事件** |
 
 **关于"复用现有资产"——经核实后端代码后修正**：
 - 项目用的是 **bge-small-zh-v1.5（512 维）中文 embedding**，模型名常量在 `app/config.py` 的 `embedding_model`。
 - **但后端没有可独立复用的 embedding 封装**：bge 唯一的使用在 `app/services/index_service.py`，直接塞进了 llama-index 的全局单例 `LlamaSettings.embed_model`（`HuggingFaceEmbedding` 类）。`app/rag/` 全程不碰 embedding。因此"复用 app/rag 的编码器"不成立——推荐侧的 `encoder.py` 是**新建一个独立的轻量文本编码器**（基于 `sentence-transformers`，见 §7.1），唯一真正复用的是 `settings.embedding_model` 这个**模型名常量**，以此保证用户塔/物品塔/RAG 三方编码器版本一致、向量空间可比。
 
-**结论**：推荐里分量最重的「阅读行为」线为零，帖子后端也未建，因此**离线用模拟/开源数据先验证算法**是唯一现实路径。这也是本设计的出发点。
+**结论**：推荐里分量最重的「阅读行为」线仍为零；当前只有最小帖子库和互动计数，尚不能提供真实个性化推荐训练信号。因此算法有效性仍需依赖模拟/开源数据先验证，真实上线前必须补阅读/点击埋点。
 
 ---
 
@@ -61,7 +61,7 @@ X 的 "For You" 推荐是一套**工业级多阶段流水线**。核心模块：
 
 **直接照搬 X = 不可行**：
 1. **数据量级差 N 个数量级**：X 靠海量实时行为流训练；我们连一条真实阅读记录都没有，排序模型也没有点击标签。
-2. **帖子后端未建**：召回连"候选池"都没有。
+2. **真实行为数据未建**：当前最小帖子库能提供展示候选，但没有阅读/点击事件，召回和排序仍缺少真实训练信号。
 3. **工期/算力/团队**：2 个月课程项目、CPU 跑模型，撑不起 X 那种神经双塔 + Transformer 重排的训练与上线规模。
 
 **能借且会借（缩小到本项目可落地的规模）**：
@@ -194,7 +194,7 @@ X 的 "For You" 推荐是一套**工业级多阶段流水线**。核心模块：
 
 ## 7. 工程落点与接口设计
 
-按确认的方向：**做成后端 API，但算法核心与帖子模型解耦，测试不依赖真实帖子**。
+按确认的方向：**做成后端 API，但算法核心与帖子模型解耦，测试不依赖真实帖子**。当前仓库已有最小帖子库和互动 API，`/reco/recommendations` 在 MVP 阶段直接从 SQLite 帖子表返回校园帖子流；完整个性化推荐仍需接入真实仓储和阅读/点击行为。
 
 ### 7.1 模块划分（放在 `backend/app/reco/`，与 RAG 平级）
 
@@ -226,26 +226,23 @@ eval/reco/       # 评估脚本与报告（放进后端现有顶层 eval/ 下）
   - `query_log.jsonl` 只有"搜索"、**没有帖子点击事件**，也没有 conversation 维度（多轮上下文在另一个库 `data/state/knowcarp.sqlite3`）。
   - 即解耦只保证"测试期注入合成数据"，**不能掩盖"生产环境行为线近乎为零"这一事实**——需尽早推动后端组补埋点（见 §10）。
 
-### 7.3 拟新增 API（草案，待 review 后写入 api-contract.md）
+### 7.3 当前推荐 API
 
-对齐现有 `api-contract.md` 风格后的草案：
+正式接口以 `docs/api-contract.md` 为准。当前 MVP 已实现：
 ```
 GET /reco/recommendations?user_id=...&limit=10&scene=feed
 
-响应： { "items": [ { "post_id", "title", "board", "reco_score", "reason" } ] }
+响应： { "items": [ { "post_id", "title", "board", "reco_score", "reason", "content", "author_name", "like_count", "comment_count", "liked_by_me" } ] }
 ```
+
 对齐说明：
 - **路径带业务前缀** `/reco/...`（现有约定：`/qa/...`、`/chat/...`、`/knowledge/...`）。
 - **列表外层统一 `{"items": [...]}`**（同 `HotQuestionResponse` / `ConversationListResponse`）。
-- `limit` 用 `Query(default=10, ge=1, le=50)`（同 `chat.py` / `analytics.py` 的校验风格）。
-- 打分字段命名为 **`reco_score`**，避免与 `SourceSnippet.score` 语义混淆。
-- `scene` 用 `Literal["feed", ...]` 约束；当前仅 `feed` 有逻辑，其余值返回相同结果（注释说明）。
-- `user_id` 缺失（匿名）时走冷启动兜底，**不返回 400**。
-- 补充错误约定：`limit` 越界、`scene` 非法 → FastAPI 默认 `{"detail": "..."}` 400。
-- `reason` 一开始就设为 `str`（可空），即使 v1 只填模板文案，避免日后加字段破坏契约。
-- 推荐超参（`top_k`、各路 `top_n`、`w1..w5`）建议集中进 `config.py` 的 `Settings`（参考已有的 `similarity_top_k`）。
-
-> 正式定接口前会先和后端组（张毅）对齐契约。
+- `limit` 用 `Query(default=10, ge=1, le=50)`；越界返回 FastAPI 默认 `422`。
+- `scene` 当前用 `Literal["feed"]` 约束；非法值返回 FastAPI 默认 `422`。
+- `user_id` 缺失（匿名）时仍返回帖子流，`liked_by_me=false`。
+- 当前返回值来自最小帖子库；`reco_score` 是稳定展示分，不代表真实推荐模型打分。
+- 推荐超参（`top_k`、各路 `top_n`、`w1..w5`）后续接入真实流水线时建议集中进 `config.py` 的 `Settings`（参考已有的 `similarity_top_k`）。
 
 ---
 
@@ -280,7 +277,7 @@ P0–P4 为必做闭环，P5/P6 为加分项可砍。每阶段结束**停下来�
 | `BehaviorRepository` 生产数据源 `user_id` 大量为空、无点击事件 | 接口预留 `user_id` 可空；推动后端组补埋点（§10） |
 | MIND 英文领域不符 | 仅验证代码对稀疏点击的鲁棒性，不验证语义召回（§5.2） |
 | ItemCF 当前无数据可喂 | 推迟到真实阅读行为积累后启用，P1 仅占位（§4.3） |
-| 帖子后端迟迟不就位 | Repository 抽象解耦，算法侧不阻塞（§7.2） |
+| 帖子后端仍停留在 MVP 库 | Repository 抽象解耦；当前可用最小帖子库联调，真实个性化推荐仍需补真实仓储和阅读/点击事件（§7.2） |
 | 工期紧 | P0–P4 为必做闭环，P5/P6 可砍 |
 | CPU 算力 | 编码器冻结、向量离线预算、只训小投影头、numpy 暴力点积免 FAISS（§4.2） |
 
@@ -289,8 +286,8 @@ P0–P4 为必做闭环，P5/P6 为加分项可砍。每阶段结束**停下来�
 ## 10. 待确认事项（review 时拍板）
 
 1. 合成数据的**主题/板块清单**是否就用 §5.1 那组，还是按需求规约（UC）里的校园场景对齐？
-2. `/reco/recommendations` 接口字段是否按 §7.3 对齐后的草案，正式定前先找后端组（张毅）对齐契约？
-3. 推荐结果带「推荐理由」`reason`——§7.3 已建议一开始即设为可空 `str`，确认是否同意。
+2. `/reco/recommendations` 已按 §7.3 和 `docs/api-contract.md` 落地，后续字段变化需先同步接口契约。
+3. 推荐结果带「推荐理由」`reason`，当前 MVP 固定返回「来自帖子库的校园信息流」，真实推荐流水线接入后再生成更具体理由。
 4. **【新增】行为埋点**：是否推动后端组在 `query_log` 补记 `conversation_id`、并为帖子板块设计「阅读/点击事件」schema？否则推荐上线时行为线仍为零。
 5. ~~是否单开分支 `feature/reco-mvp`~~ —— ✅ 已落实，本分支即基于 `main` 切出。
 
@@ -323,3 +320,8 @@ P0–P4 为必做闭环，P5/P6 为加分项可砍。每阶段结束**停下来�
 - **行为侧风险显式化**：`query_log` 的 `user_id` 可空、无点击事件（§7.2）；新增待确认项「行为埋点」（§10）。
 - **新增 §11 集成清单**：rebase 时的 `pyproject.toml`/`.gitignore`/测试目录等核对项。
 - 阶段计划新增 P1.5 真实数据基线对照；区分"测试驱动"与"评估驱动"阶段（§8）。
+
+**v2.1（帖子 MVP 同步）**——同步当前代码状态。主要改动：
+- 明确仓库已有最小帖子库、帖子详情、点赞、评论、回复和评论点赞接口；过期的“帖子后端未建”表述改为“缺真实阅读/点击事件”。
+- 将 `/reco/recommendations` 从“拟新增 API 草案”更新为当前已实现接口，并说明 `content`、`author_name`、互动字段和 `422` 校验行为以 `docs/api-contract.md` 为准。
+- 将风险和待确认事项调整为真实仓储、阅读/点击埋点和后续个性化推荐流水线接入。

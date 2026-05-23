@@ -157,9 +157,77 @@ class RecoItemModel(BaseModel):
     board: str
     reco_score: float
     reason: str | None = None
+    content: str | None = None
+    author_name: str | None = None
+    like_count: int = 0
+    comment_count: int = 0
+    liked_by_me: bool = False
 
 
 class RecommendationResponse(BaseModel):
     """Collection of recommendation items."""
 
     items: list[RecoItemModel] = Field(default_factory=list)
+
+
+class PostDetailResponse(BaseModel):
+    """Single post detail returned to the frontend placeholder page."""
+
+    post_id: str
+    title: str
+    board: str
+    content: str
+    author_name: str
+    created_at: str
+    like_count: int = 0
+    comment_count: int = 0
+    liked_by_me: bool = False
+
+
+class PostInteractionResponse(BaseModel):
+    """Latest interaction state after a post action."""
+
+    post_id: str
+    like_count: int
+    comment_count: int
+    liked_by_me: bool
+
+
+class PostCommentCreateRequest(BaseModel):
+    """Payload for creating a top-level comment or one-level reply."""
+
+    content: str = Field(min_length=1, max_length=1000)
+    parent_comment_id: str | None = Field(default=None, max_length=100)
+
+
+class PostCommentResponse(BaseModel):
+    """One post comment, optionally containing one-level replies."""
+
+    comment_id: str
+    post_id: str
+    parent_comment_id: str | None = None
+    author_name: str
+    content: str
+    created_at: str
+    like_count: int = 0
+    liked_by_me: bool = False
+    reply_count: int = 0
+    replies: list["PostCommentResponse"] = Field(default_factory=list)
+    post_comment_count: int | None = None
+
+
+class PostCommentListResponse(BaseModel):
+    """Collection of comments for one post."""
+
+    post_id: str
+    sort: Literal["default", "latest"]
+    items: list[PostCommentResponse] = Field(default_factory=list)
+
+
+class PostCommentInteractionResponse(BaseModel):
+    """Latest interaction state after a comment action."""
+
+    comment_id: str
+    post_id: str
+    like_count: int
+    liked_by_me: bool

@@ -5,6 +5,7 @@
 """
 
 from pathlib import Path
+import os
 import sys
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
@@ -12,7 +13,7 @@ sys.path.insert(0, str(ROOT_DIR / "backend"))
 
 from fastapi.testclient import TestClient
 
-from app.api.dependencies import get_reco_pipeline
+from app.api.dependencies import get_post_store, get_reco_pipeline
 from app.main import app
 from app.reco.pipeline import RecommendationPipeline
 from app.reco.recall import BaseRecall
@@ -47,6 +48,7 @@ def _synthetic_pipeline() -> RecommendationPipeline:
 
 def teardown_function() -> None:
     app.dependency_overrides.pop(get_reco_pipeline, None)
+    app.dependency_overrides.pop(get_post_store, None)
 
 
 def _client_with_synthetic() -> TestClient:
@@ -54,19 +56,29 @@ def _client_with_synthetic() -> TestClient:
     return TestClient(app)
 
 
-def test_recommendations_returns_items_contract() -> None:
+def test_recommendations_returns_pipeline_items_contract() -> None:
     """返回 200 + items 列表，字段符合契约。"""
 
-    response = _client_with_synthetic().get("/reco/recommendations?user_id=u1&limit=5")
+    response = TestClient(app).get("/reco/recommendations?user_id=u1&limit=5")
     assert response.status_code == 200
     body = response.json()
     assert "items" in body
     assert len(body["items"]) >= 1
     item = body["items"][0]
-    assert set(item) >= {"post_id", "title", "board", "reco_score", "reason"}
-    # 契约测试只验响应结构与字段，不依赖具体排序（排序在 pipeline 测试覆盖）
-    assert item["post_id"] in {"p1", "p2"}
-    assert item["title"] in {"图书馆攻略", "食堂菜价"}
+    assert set(item) >= {
+        "post_id",
+        "title",
+        "board",
+        "reco_score",
+        "reason",
+        "content",
+        "author_name",
+        "like_count",
+        "comment_count",
+        "liked_by_me",
+    }
+    assert item["post_id"].startswith("post-")
+    assert item["content"]
 
 
 def test_recommendations_anonymous_user_ok() -> None:
@@ -83,13 +95,31 @@ def test_recommendations_limit_validation() -> None:
     assert client.get("/reco/recommendations?limit=999").status_code == 422
 
 
-def test_recommendations_503_without_data_source(monkeypatch) -> None:
-    """未设 RECO_BGE_MODEL_PATH 且未注入流水线时，默认 provider 返回 503。"""
+def test_recommendations_empty_post_store_seeds_campus_posts(monkeypatch, tmp_path) -> None:
+    """首次本地库无帖子时，推荐信息流注入校园示例帖子。"""
 
     monkeypatch.delenv("RECO_BGE_MODEL_PATH", raising=False)
     app.dependency_overrides.pop(get_reco_pipeline, None)
+    from app.config import Settings
+    from app.persistence.post_store import PostStore
+
+    old_sqlite_path = os.environ.pop("APP_SQLITE_PATH", None)
+    try:
+        store = PostStore(
+            Settings(_env_file=None, APP_SQLITE_PATH=tmp_path / "knowcarp.sqlite3")
+        )
+    finally:
+        if old_sqlite_path is not None:
+            os.environ["APP_SQLITE_PATH"] = old_sqlite_path
+    app.dependency_overrides[get_post_store] = lambda: store
+
     response = TestClient(app).get("/reco/recommendations?user_id=u1")
-    assert response.status_code == 503
+
+    assert response.status_code == 200
+    body = response.json()
+    assert len(body["items"]) >= 1
+    assert body["items"][0]["post_id"].startswith("post-")
+    assert body["items"][0]["content"]
 
 
 def test_recommendations_demo_mode_when_bge_path_set(monkeypatch) -> None:
