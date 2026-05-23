@@ -32,7 +32,9 @@ KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 F
 - SSE 流式输出
 - 来源片段返回
 - 问题日志记录
-- 热点问题统计
+- 热点问题统计（字面计数）
+- 「问的最多」排行榜（语义聚类 + LLM 生成标题，后台预计算）
+- 帖子推荐接口（合成数据 / 演示模式）
 
 当前版本暂未实现：
 
@@ -40,8 +42,8 @@ KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 F
 - 官网网页抓取器
 - 多租户知识库隔离
 - 权限认证
-- 前端页面
 - 复杂工作流编排
+- 排行榜的 LLM 调用缓存 / 增量计算（已留扩展点，200 人规模时再做）
 
 ## 3. 技术架构
 
@@ -91,8 +93,17 @@ KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 F
   负责将会话摘要和消息历史持久化到业务 SQLite，供前端会话列表和历史加载使用。
 
 - [backend/app/api/endpoints](backend/app/api/endpoints)
-  负责按 system、knowledge、chat、analytics 划分路由模块，
+  负责按 system、knowledge、chat、analytics、recommendations、leaderboard 划分路由模块，
   [backend/app/api/routes.py](backend/app/api/routes.py) 只负责聚合。
+
+- [backend/app/reco/](backend/app/reco/)（排行榜部分）
+  「问的最多」排行榜流水线：sanitizer（清洗去噪）→ pii（LLM 判定剔除隐私）→
+  tag_cluster（LLM 打 entity/event 标签聚类）→ aggregation（同人去重 / 时间衰减 /
+  动态阈值 / 排序）→ title（LLM 生成口语化标题，带粘性）→ pipeline_llm（串联）→
+  background（每 2 小时后台预计算）。所有 LLM 调用经
+  [backend/app/llm/llm_client.py](backend/app/llm/llm_client.py)。结果写入
+  [backend/app/persistence/snapshot_store.py](backend/app/persistence/snapshot_store.py)，
+  `GET /reco/leaderboard` 只读快照。
 
 - [backend/app/agent/runtime/agent_runtime_factory.py](backend/app/agent/runtime/agent_runtime_factory.py)
   负责装配 LangChain agent、模型和 checkpoint。
@@ -248,6 +259,8 @@ python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8011
 - `GET /chat/conversations`
 - `GET /chat/conversations/{conversation_id}/messages`
 - `GET /qa/hot-questions`
+- `GET /reco/recommendations`
+- `GET /reco/leaderboard`
 
 ## 7. 返回结构说明
 

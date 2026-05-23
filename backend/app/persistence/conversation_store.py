@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime
 import json
 from sqlite3 import Connection, Row, connect
@@ -15,6 +16,15 @@ from app.models.schemas import (
     SourceSnippet,
 )
 from app.utils.text_utils import truncate_text
+
+
+@dataclass(frozen=True)
+class RecentUserMessage:
+    """一条用户提问及排行榜聚合所需的元数据。"""
+
+    content: str
+    user_id: str | None
+    created_at: datetime
 
 
 class ConversationStore:
@@ -231,6 +241,62 @@ class ConversationStore:
             updated_at=conversation_row["updated_at"],
             messages=[self._row_to_message(row) for row in message_rows],
         )
+
+    def list_recent_user_messages(self, since: datetime) -> list[str]:
+        """返回 ``created_at >= since`` 的所有用户提问内容，按时间升序。
+
+        给排行榜服务用：把同学最近问的所有问题拉出来，交给上层做聚类
+        并产出 top-N 榜单（见 :mod:`app.reco.leaderboard`）。
+        """
+
+        self._ensure_schema()
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT content
+                FROM messages
+                WHERE role = 'user' AND created_at >= ?
+                ORDER BY created_at ASC, rowid ASC
+                """,
+                (since.isoformat(),),
+            ).fetchall()
+        return [str(row["content"]) for row in rows]
+
+    def list_recent_user_messages_detailed(
+        self, since: datetime
+    ) -> list[RecentUserMessage]:
+        """返回 ``created_at >= since`` 的用户提问及其 user_id / 时间戳。
+
+        排行榜 Phase 2 需要：
+        - ``user_id``：同人去重（一个人反复问同一问题只计一次）
+        - ``created_at``：时间衰减（最近活跃的话题排名更高）
+
+        ``user_id`` 取自所属会话的 ``conversations.user_id``。
+        """
+
+        self._ensure_schema()
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT m.content AS content,
+                       c.user_id AS user_id,
+                       m.created_at AS created_at
+                FROM messages AS m
+                JOIN conversations AS c
+                    ON m.conversation_id = c.conversation_id
+                WHERE m.role = 'user' AND m.created_at >= ?
+                ORDER BY m.created_at ASC, m.rowid ASC
+                """,
+                (since.isoformat(),),
+            ).fetchall()
+        return [
+            RecentUserMessage(
+                content=str(row["content"]),
+                user_id=row["user_id"],
+                created_at=datetime.fromisoformat(row["created_at"]),
+            )
+            for row in rows
+        ]
 
     def _ensure_schema(self) -> None:
         """Create the required SQLite schema once per process."""
