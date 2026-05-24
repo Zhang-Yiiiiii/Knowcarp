@@ -5,7 +5,7 @@ from pathlib import Path
 from llama_index.core import Document
 
 from app.ingest.loader_strategy import build_default_loader_registry
-from app.ingest.loader_strategy.common import is_metadata_sidecar
+from app.ingest.loader_strategy.helpers import is_metadata_sidecar
 
 _DEFAULT_LOADER_REGISTRY = build_default_loader_registry()
 

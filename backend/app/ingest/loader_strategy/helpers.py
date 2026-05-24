@@ -1,4 +1,4 @@
-"""Shared helpers for document loader strategies."""
+"""Shared helper functions and constants for document loader strategies."""
 
 from pathlib import Path
 
