@@ -164,6 +164,101 @@ def test_recommendations_empty_post_store_seeds_campus_posts(monkeypatch, tmp_pa
     assert body["items"][0]["content"]
 
 
+def test_recommendations_refresh_after_post_create(monkeypatch, tmp_path) -> None:
+    """推荐流水线已缓存后，发布新帖仍应进入下一次推荐结果。"""
+
+    monkeypatch.delenv("RECO_BGE_MODEL_PATH", raising=False)
+    import app.api.dependencies as deps
+    from app.config import Settings
+    from app.persistence.post_store import PostStore
+
+    monkeypatch.setattr(deps, "_online_pipeline", None)
+    monkeypatch.setattr(deps, "_online_pipeline_store_id", None)
+    old_sqlite_path = os.environ.pop("APP_SQLITE_PATH", None)
+    try:
+        store = PostStore(
+            Settings(_env_file=None, APP_SQLITE_PATH=tmp_path / "knowcarp.sqlite3")
+        )
+    finally:
+        if old_sqlite_path is not None:
+            os.environ["APP_SQLITE_PATH"] = old_sqlite_path
+    app.dependency_overrides[get_post_store] = lambda: store
+    app.dependency_overrides.pop(get_reco_pipeline, None)
+    client = TestClient(app)
+
+    first = client.get(
+        "/reco/recommendations?user_id=u1&limit=10&disable_consumed_filter=true"
+    )
+    assert first.status_code == 200
+    assert all(item["title"] != "新发布推荐刷新帖" for item in first.json()["items"])
+
+    created = client.post(
+        "/posts?user_id=u1",
+        json={
+            "board": "general",
+            "title": "新发布推荐刷新帖",
+            "content": "用于验证推荐缓存刷新。",
+        },
+    )
+    assert created.status_code == 201
+
+    refreshed = client.get(
+        "/reco/recommendations?user_id=u1&limit=10&disable_consumed_filter=true"
+    )
+
+    assert refreshed.status_code == 200
+    assert any(item["title"] == "新发布推荐刷新帖" for item in refreshed.json()["items"])
+
+
+def test_recommendations_refresh_after_post_delete(monkeypatch, tmp_path) -> None:
+    """推荐流水线已缓存后，删除帖子应从下一次推荐结果中移除。"""
+
+    monkeypatch.delenv("RECO_BGE_MODEL_PATH", raising=False)
+    import app.api.dependencies as deps
+    from app.config import Settings
+    from app.persistence.post_store import PostStore
+
+    monkeypatch.setattr(deps, "_online_pipeline", None)
+    monkeypatch.setattr(deps, "_online_pipeline_store_id", None)
+    old_sqlite_path = os.environ.pop("APP_SQLITE_PATH", None)
+    try:
+        store = PostStore(
+            Settings(_env_file=None, APP_SQLITE_PATH=tmp_path / "knowcarp.sqlite3")
+        )
+    finally:
+        if old_sqlite_path is not None:
+            os.environ["APP_SQLITE_PATH"] = old_sqlite_path
+    app.dependency_overrides[get_post_store] = lambda: store
+    app.dependency_overrides.pop(get_reco_pipeline, None)
+    client = TestClient(app)
+
+    created = client.post(
+        "/posts?user_id=u1",
+        json={
+            "board": "general",
+            "title": "待删除推荐缓存帖",
+            "content": "用于验证删除后推荐缓存刷新。",
+        },
+    )
+    assert created.status_code == 201
+    post_id = created.json()["post_id"]
+
+    before_delete = client.get(
+        "/reco/recommendations?user_id=u1&limit=10&disable_consumed_filter=true"
+    )
+    assert before_delete.status_code == 200
+    assert any(item["post_id"] == post_id for item in before_delete.json()["items"])
+
+    deleted = client.delete(f"/posts/{post_id}?user_id=u1")
+    assert deleted.status_code == 204
+
+    refreshed = client.get(
+        "/reco/recommendations?user_id=u1&limit=10&disable_consumed_filter=true"
+    )
+    assert refreshed.status_code == 200
+    assert all(item["post_id"] != post_id for item in refreshed.json()["items"])
+
+
 def test_recommendations_use_online_pipeline_when_bge_path_set(monkeypatch) -> None:
     """设了 RECO_BGE_MODEL_PATH 时仍使用在线流水线，不进入合成演示数据。"""
 

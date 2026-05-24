@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 
-from app.api.dependencies import get_post_store
+from app.api.dependencies import get_post_store, invalidate_reco_pipeline
 from app.models.schemas import (
     PostEventBatchRequest,
     PostEventBatchResponse,
@@ -39,6 +39,7 @@ def create_post(
         title=payload.title,
         content=payload.content,
     )
+    invalidate_reco_pipeline()
     return _post_to_response(post)
 
 
@@ -69,6 +70,7 @@ def delete_post(
         raise HTTPException(status_code=404, detail="帖子不存在。")
     if result == "forbidden":
         raise HTTPException(status_code=403, detail="只能删除自己发布的帖子。")
+    invalidate_reco_pipeline()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

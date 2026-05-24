@@ -46,6 +46,15 @@ def get_reco_pipeline(store: PostStore = Depends(get_post_store)) -> Recommendat
     return _online_pipeline
 
 
+def invalidate_reco_pipeline() -> None:
+    """清空在线推荐流水线缓存，让下一次请求重新读取帖子库。"""
+
+    global _online_pipeline, _online_pipeline_store_id
+    with _online_lock:
+        _online_pipeline = None
+        _online_pipeline_store_id = None
+
+
 def _build_online_pipeline(store: PostStore) -> RecommendationPipeline:
     """Build the online recommendation pipeline."""
 

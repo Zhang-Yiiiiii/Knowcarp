@@ -273,6 +273,7 @@ data: {"detail":"错误信息"}
 当 `sort=latest` 时，接口直接读取帖子库并按 `created_at DESC, like_count DESC, post_id ASC` 返回，推荐理由统一为“最新发布”。
 `comment_count` 使用评论表实时派生，口径为主评论 + 一层回复总数，必须与展开评论区可见条目数量一致。
 推荐会消费帖子行为埋点：`read`、`comment_open`、`like` 默认会作为已消费帖子过滤，并在向量召回可用时把对应帖子文本并入用户兴趣；`impression` 只记录曝光，不过滤。`disable_consumed_filter=true` 只关闭已消费结果过滤，不关闭去重、板块配额或用户兴趣画像。
+用户发布或删除帖子成功后，后端会清空在线推荐流水线缓存；下一次 `recommended` 请求会重新读取帖子库，因此新帖和删除结果会同步进入推荐流。
 
 响应体：
 

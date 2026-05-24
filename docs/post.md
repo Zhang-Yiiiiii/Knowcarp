@@ -36,6 +36,7 @@
 - `sort` 默认 `recommended`；`recommended` 调用 `RecommendationPipeline.recommend()` 得到推荐 ID、标题、板块、分数和理由，再用 `PostStore.get_post()` 补齐正文、作者、点赞数、评论数、当前用户点赞状态和发布时间。
 - `sort=latest` 直接调用 `PostStore.list_posts()`，按 `created_at DESC, like_count DESC, post_id ASC` 返回真实帖子库中的最新帖子，推荐理由为“最新发布”。
 - `disable_consumed_filter` 默认 `false`；仅用于本地开发调试推荐效果，设为 `true` 时 `recommended` 流不再过滤 `read`、`comment_open`、`like` 标记过的已消费帖子。该参数不影响 `sort=latest`。
+- 用户发布或删除帖子成功后，后端会清空在线推荐流水线缓存；下一次 `recommended` 请求会重新读取帖子库，因此新帖和删除结果会同步进入推荐流。
 
 返回字段由 `RecommendationResponse` / `RecoItemModel` 定义：
 
@@ -209,7 +210,7 @@
 
 ## 推荐流水线适配
 
-推荐端点依赖 `get_reco_pipeline()`。该依赖按 `PostStore` 实例 ID 缓存在线推荐流水线，并用锁避免并发首请求重复构建缓存。
+推荐端点依赖 `get_reco_pipeline()`。该依赖按 `PostStore` 实例 ID 缓存在线推荐流水线，并用锁避免并发首请求重复构建缓存。`POST /posts` 和 `DELETE /posts/{post_id}` 成功后会调用缓存失效逻辑，让下一次推荐请求按最新帖子库重建流水线。
 
 `build_online_pipeline()` 的实际行为：
 
