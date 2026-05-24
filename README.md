@@ -160,7 +160,7 @@ Hugging Face 网络请求。
 | `APP_SQLITE_PATH` | `data/state/knowcarp.sqlite3` | 业务状态库，保存会话摘要、消息历史、最小帖子库、帖子点赞、评论、回复和评论点赞等数据。 |
 | `CHECKPOINT_SQLITE_PATH` | `data/state/langgraph_checkpoint.sqlite3` | LangGraph checkpoint 库，用于保存 Agent 运行过程中的线程状态，支持按 `conversation_id` 延续上下文。 |
 
-`APP_SQLITE_PATH` 对应的是前端和 HTTP API 主要会看到的业务数据；例如首次访问帖子信息流时，后端会读取 [data/seed/posts.json](data/seed/posts.json)，并按标题补齐缺失的校园示例帖子。若默认 `post_id` 已被其他帖子占用，后端会为示例帖自动选择新的 `post_id`，不覆盖既有数据。种子文件路径可通过 `POST_SEED_DATA_PATH` 覆盖；文件缺失、JSON 解析失败或字段结构不合法时会直接报错。`CHECKPOINT_SQLITE_PATH` 主要服务 Agent 运行。
+`APP_SQLITE_PATH` 对应的是前端和 HTTP API 主要会看到的业务数据；例如首次访问帖子信息流时，后端会读取 [data/seed/posts.json](data/seed/posts.json)，并按 `post_id` 补齐或刷新校园示例帖子。若同一 `post_id` 的标题、正文、作者、发布时间、板块或计数字段发生变化，后端会用种子文件替换帖子基础数据；已有评论和点赞等互动数据不会因帖子字段刷新而重灌。种子文件路径可通过 `POST_SEED_DATA_PATH` 覆盖；文件缺失、JSON 解析失败或字段结构不合法时会直接报错。`CHECKPOINT_SQLITE_PATH` 主要服务 Agent 运行。
 
 两个路径都可以在 [/.env](.env) 中覆盖。若删除这些 SQLite 文件，项目会在下次启动或访问相关功能时重新创建表；但已有会话、消息、帖子互动状态和 checkpoint 会丢失。调试前建议先备份需要保留的数据库文件。
 

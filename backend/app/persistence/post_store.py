@@ -509,24 +509,48 @@ class PostStore:
                 """
             )
             seed_data = self._load_seed_data()
-            inserted_post_ids = self._seed_missing_posts(connection, seed_data.posts)
+            inserted_post_ids = self._seed_posts(connection, seed_data.posts)
             self._seed_comments_for_posts(connection, inserted_post_ids, seed_data.comments)
 
         self._schema_ready = True
 
-    def _seed_missing_posts(
+    def _seed_posts(
         self,
         connection: Connection,
         seed_rows: list[tuple[str, str, str, str, str, str, int, int]],
     ) -> dict[str, str]:
-        """Insert missing demo posts by title and return original-to-actual IDs."""
+        """按 post_id 写入新种子帖，并刷新字段已变化的旧种子帖。"""
 
         inserted_post_ids: dict[str, str] = {}
         for row in seed_rows:
             post_id, board, title, content, author_name, created_at, like_count, comment_count = row
-            if self._post_title_exists(connection, title):
+            existing = self._post_seed_row(connection, post_id)
+            if existing is not None:
+                if self._seed_post_changed(existing, row):
+                    connection.execute(
+                        """
+                        UPDATE posts
+                        SET board = ?,
+                            title = ?,
+                            content = ?,
+                            author_name = ?,
+                            created_at = ?,
+                            like_count = ?,
+                            comment_count = ?
+                        WHERE post_id = ?
+                        """,
+                        (
+                            board,
+                            title,
+                            content,
+                            author_name,
+                            created_at,
+                            like_count,
+                            comment_count,
+                            post_id,
+                        ),
+                    )
                 continue
-            actual_post_id = self._available_seed_id(connection, post_id, table="posts", column="post_id")
             connection.execute(
                 """
                 INSERT INTO posts (
@@ -535,7 +559,7 @@ class PostStore:
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
-                    actual_post_id,
+                    post_id,
                     board,
                     title,
                     content,
@@ -545,7 +569,7 @@ class PostStore:
                     comment_count,
                 ),
             )
-            inserted_post_ids[post_id] = actual_post_id
+            inserted_post_ids[post_id] = post_id
         return inserted_post_ids
 
     def _seed_comments_for_posts(
@@ -590,14 +614,37 @@ class PostStore:
                 ),
             )
 
-    def _post_title_exists(self, connection: Connection, title: str) -> bool:
-        """Return whether a post with the demo title already exists."""
+    def _post_seed_row(self, connection: Connection, post_id: str) -> Row | None:
+        """读取已有帖子行，用于和种子文件里的字段逐项比较。"""
 
-        row = connection.execute(
-            "SELECT 1 FROM posts WHERE title = ?",
-            (title,),
+        return connection.execute(
+            """
+            SELECT post_id, board, title, content, author_name,
+                   created_at, like_count, comment_count
+            FROM posts
+            WHERE post_id = ?
+            """,
+            (post_id,),
         ).fetchone()
-        return row is not None
+
+    def _seed_post_changed(
+        self,
+        existing: Row,
+        seed_row: tuple[str, str, str, str, str, str, int, int],
+    ) -> bool:
+        """比较所有由种子文件托管的帖子基础字段。"""
+
+        post_id, board, title, content, author_name, created_at, like_count, comment_count = seed_row
+        return (
+            str(existing["post_id"]) != post_id
+            or str(existing["board"]) != board
+            or str(existing["title"]) != title
+            or str(existing["content"]) != content
+            or str(existing["author_name"]) != author_name
+            or str(existing["created_at"]) != created_at
+            or int(existing["like_count"]) != like_count
+            or int(existing["comment_count"]) != comment_count
+        )
 
     def _available_seed_id(
         self,

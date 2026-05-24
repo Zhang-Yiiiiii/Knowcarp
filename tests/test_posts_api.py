@@ -145,8 +145,8 @@ def test_empty_store_seeds_current_demo_posts(tmp_path) -> None:
     assert items[1]["comment_count"] == 12
 
 
-def test_seed_posts_are_backfilled_by_title_without_overwriting_existing_rows(tmp_path) -> None:
-    """按标题补齐示例帖；已有同标题帖子不重复插入也不覆盖。"""
+def test_seed_posts_are_identified_by_id_not_title(tmp_path) -> None:
+    """同标题但不同 post_id 的旧帖子不会阻止当前种子帖写入。"""
 
     _insert_existing_post(
         _sqlite_path(tmp_path),
@@ -159,19 +159,27 @@ def test_seed_posts_are_backfilled_by_title_without_overwriting_existing_rows(tm
 
     assert response.status_code == 200
     items = response.json()["items"]
-    love_story_rows = [item for item in items if item["title"] == "在华工，风也替我们慢下来"]
-    assert len(love_story_rows) == 1
-    assert love_story_rows[0]["post_id"] == "custom-love-story"
-    assert love_story_rows[0]["author_name"] == "手动作者"
-    assert love_story_rows[0]["comment_count"] == 1
+    love_story_rows = [
+        item for item in items if item["title"] == "在华工，风也替我们慢下来"
+    ]
+    assert {item["post_id"] for item in love_story_rows} == {
+        "custom-love-story",
+        "post-service-print",
+    }
+    manual_row = next(item for item in love_story_rows if item["post_id"] == "custom-love-story")
+    seed_row = next(item for item in love_story_rows if item["post_id"] == "post-service-print")
+    assert manual_row["author_name"] == "手动作者"
+    assert manual_row["comment_count"] == 1
+    assert seed_row["author_name"] == "我生活你主演"
+    assert seed_row["comment_count"] == 12
     assert {item["title"] for item in items} >= {
         "华工帮室友找对象（女生）",
         "在华工，风也替我们慢下来",
     }
 
 
-def test_seed_post_id_conflict_uses_new_id_and_retargets_comments(tmp_path) -> None:
-    """默认 post_id 被占用但标题缺失时，使用新 ID 并把评论挂到新帖子。"""
+def test_seed_post_id_conflict_replaces_post_fields_and_keeps_existing_comments(tmp_path) -> None:
+    """默认 post_id 已存在时按种子刷新基础字段，但不重灌评论。"""
 
     _insert_existing_post(
         _sqlite_path(tmp_path),
@@ -184,16 +192,17 @@ def test_seed_post_id_conflict_uses_new_id_and_retargets_comments(tmp_path) -> N
 
     assert response.status_code == 200
     items = response.json()["items"]
-    social_post = next(item for item in items if item["title"] == "华工帮室友找对象（女生）")
-    assert social_post["post_id"] == "post-library-seat-seed-2"
-    assert social_post["comment_count"] == 9
+    social_post = next(item for item in items if item["post_id"] == "post-library-seat")
+    assert social_post["title"] == "华工帮室友找对象（女生）"
+    assert social_post["board"] == "social"
+    assert social_post["author_name"] == "室友本人"
+    assert social_post["comment_count"] == 1
 
     comments = client.get(
         f"/posts/{social_post['post_id']}/comments?user_id=user-1&sort=latest"
     ).json()["items"]
-    first = next(item for item in comments if item["comment_id"] == "comment-matchmaking-1")
-    assert first["post_id"] == "post-library-seat-seed-2"
-    assert any(reply["author_name"] == "wwl" for reply in first["replies"])
+    assert [comment["comment_id"] for comment in comments] == ["comment-post-library-seat"]
+    assert comments[0]["content"] == "手动预置的评论"
 
 
 def test_seed_posts_are_loaded_from_configured_file(tmp_path) -> None:
@@ -249,6 +258,72 @@ def test_seed_posts_are_loaded_from_configured_file(tmp_path) -> None:
     ).json()["items"]
     assert comments[0]["comment_id"] == "comment-custom-seed"
     assert comments[0]["content"] == "这条评论也来自文件。"
+
+
+def test_seed_post_changes_replace_existing_post_by_id(tmp_path) -> None:
+    """重启后同一 post_id 的种子帖字段变化会替换旧帖子基础数据。"""
+
+    seed_path = tmp_path / "replaceable-post-seed.json"
+    first_seed = {
+        "posts": [
+            {
+                "post_id": "post-replaceable-seed",
+                "board": "notice",
+                "title": "旧标题",
+                "content": "旧正文",
+                "author_name": "旧作者",
+                "created_at": "2026-05-24T10:00:00+00:00",
+                "like_count": 1,
+                "comment_count": 1,
+            }
+        ],
+        "comments": [
+            {
+                "comment_id": "comment-replaceable-seed",
+                "post_id": "post-replaceable-seed",
+                "parent_comment_id": None,
+                "author_name": "种子评论员",
+                "content": "种子评论不随帖子基础字段重灌。",
+                "created_at": "2026-05-24T10:01:00+00:00",
+                "like_count": 2,
+            }
+        ],
+    }
+    seed_path.write_text(json.dumps(first_seed, ensure_ascii=False), encoding="utf-8")
+    config = _settings_for_tmp_db(tmp_path, POST_SEED_DATA_PATH=seed_path)
+    PostStore(config).list_posts(limit=10)
+
+    second_seed = {
+        "posts": [
+            {
+                "post_id": "post-replaceable-seed",
+                "board": "service",
+                "title": "新标题",
+                "content": "新正文",
+                "author_name": "新作者",
+                "created_at": "2026-05-25T10:00:00+00:00",
+                "like_count": 8,
+                "comment_count": 3,
+            }
+        ],
+        "comments": first_seed["comments"],
+    }
+    seed_path.write_text(json.dumps(second_seed, ensure_ascii=False), encoding="utf-8")
+
+    refreshed_store = PostStore(config)
+    post = refreshed_store.get_post("post-replaceable-seed")
+    comments = refreshed_store.list_comments("post-replaceable-seed", sort="latest")
+
+    assert post is not None
+    assert post.board == "service"
+    assert post.title == "新标题"
+    assert post.content == "新正文"
+    assert post.author_name == "新作者"
+    assert post.created_at == "2026-05-25T10:00:00+00:00"
+    assert post.like_count == 8
+    assert post.comment_count == 1
+    assert comments is not None
+    assert [comment.comment_id for comment in comments] == ["comment-replaceable-seed"]
 
 
 def test_seed_file_missing_raises_clear_error(tmp_path) -> None:
@@ -387,7 +462,7 @@ def test_feed_comment_count_matches_loaded_comment_items(tmp_path) -> None:
 
 
 def test_seed_comments_include_xiaohongshu_style_nested_discussion(tmp_path) -> None:
-    """示例评论包含小红书风格主评论和嵌套回复。"""
+    """示例评论包含主评论和嵌套回复。"""
 
     client = _client(tmp_path)
     client.get("/reco/recommendations?user_id=user-1")

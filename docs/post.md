@@ -157,7 +157,7 @@
 
 ## 种子数据
 
-`PostStore` 会在建表后读取帖子种子文件，并调用 `_seed_missing_posts()` 和 `_seed_comments_for_posts()` 写入本地演示数据。默认文件为 `data/seed/posts.json`，可通过环境变量 `POST_SEED_DATA_PATH` 覆盖。该文件不放在 `data/raw` 下，避免被知识库索引流程当作 RAG 原始资料导入。
+`PostStore` 会在建表后读取帖子种子文件，并调用 `_seed_posts()` 和 `_seed_comments_for_posts()` 写入本地演示数据。默认文件为 `data/seed/posts.json`，可通过环境变量 `POST_SEED_DATA_PATH` 覆盖。该文件不放在 `data/raw` 下，避免被知识库索引流程当作 RAG 原始资料导入。
 
 种子文件要求包含两个顶层数组：
 
@@ -177,10 +177,11 @@
 
 种子规则：
 
-- 以标题判断是否已存在同一演示帖；同标题已存在时不重复插入，也不覆盖原行。
-- 默认 `post_id` 被占用但标题不存在时，使用 `-seed-2`、`-seed-3` 等后缀生成可用 ID。
-- 演示评论只会为本次新插入的种子帖子写入；如果帖子因同标题已存在而跳过，不会补写该帖的演示评论。
-- 插入种子评论时会重新映射帖子 ID 和父评论 ID，避免默认 ID 冲突导致评论挂错帖子。
+- 以 `post_id` 判断是否为同一条示例帖；标题变化也会被视为同一 `post_id` 的字段更新。
+- 同一 `post_id` 已存在时，会比较 `board`、`title`、`content`、`author_name`、`created_at`、`like_count`、`comment_count`，任一字段变化都会用种子文件刷新帖子基础数据。
+- 刷新帖子基础数据不会重灌评论、点赞或行为埋点，避免覆盖运行期互动。
+- 演示评论只会为本次新插入的种子帖子写入；如果帖子只是被刷新，不会补写或替换该帖的演示评论。
+- 插入种子评论时会按 `post_id` 和 `parent_comment_id` 建立归属关系，确保默认评论挂到对应种子帖子下。
 
 ## 推荐流水线适配
 
