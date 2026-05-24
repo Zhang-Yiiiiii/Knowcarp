@@ -2,23 +2,23 @@
 
 ## 文档目的
 
-本文档说明 KnowCarp 当前帖子模块的真实实现状态，主要面向后端、前端和联调开发。事实来源以代码为准，重点覆盖帖子信息流、单帖详情、点赞、评论、回复、评论点赞、推荐适配和前端调用链。
+本文档说明 KnowCarp 当前帖子模块的真实实现状态，主要面向后端、前端和联调开发。事实来源以代码为准，重点覆盖帖子发布、信息流、单帖详情、删除、点赞、评论、回复、评论点赞、推荐适配和前端调用链。
 
-帖子模块当前仍是 MVP：已有 SQLite 最小帖子库、互动接口和推荐行为埋点，可以支撑前端 `/posts` 页面联调；尚未实现真实帖子发布、管理后台和完整个性化行为闭环。
+帖子模块当前仍是 MVP：已有 SQLite 最小帖子库、用户发帖、作者删除、互动接口和推荐行为埋点，可以支撑前端 `/posts` 页面联调；尚未实现管理后台、权限认证和完整个性化行为闭环。
 
 ## 代码入口
 
 | 位置 | 职责 |
 | --- | --- |
 | `backend/app/api/endpoints/recommendations.py` | 暴露 `GET /reco/recommendations`，返回帖子信息流。 |
-| `backend/app/api/endpoints/posts.py` | 暴露单帖详情、帖子点赞、评论、回复、评论点赞和行为埋点接口。 |
-| `backend/app/persistence/post_store.py` | SQLite 持久化层，管理帖子、点赞、评论、行为埋点，并从种子文件读取本地演示数据。 |
+| `backend/app/api/endpoints/posts.py` | 暴露帖子发布、单帖详情、作者删除、帖子点赞、评论、回复、评论点赞和行为埋点接口。 |
+| `backend/app/persistence/post_store.py` | SQLite 持久化层，管理帖子、作者用户标识、点赞、评论、行为埋点，并从种子文件读取本地演示数据。 |
 | `backend/app/models/schemas.py` | 帖子和推荐接口的 Pydantic 请求 / 响应模型。 |
 | `backend/app/reco/online.py` | 把真实帖子库适配到推荐流水线，提供向量召回和热度兜底。 |
 | `backend/app/reco/pipeline.py` | 推荐流水线：多路召回、加权排序、重排过滤、生成推荐理由。 |
 | `frontend/src/api/chatApi.ts` | `fetchRecommendations` 封装推荐信息流请求。 |
-| `frontend/src/api/postsApi.ts` | 封装帖子点赞、评论读取、评论发布和评论点赞请求。 |
-| `frontend/src/pages/PostsPage.tsx` | 帖子页主界面，加载推荐流并管理正文、评论展开状态。 |
+| `frontend/src/api/postsApi.ts` | 封装帖子发布、删除、点赞、评论读取、评论发布和评论点赞请求。 |
+| `frontend/src/pages/PostsPage.tsx` | 帖子页主界面，加载推荐流并管理发布子界面、作者删除、正文和评论展开状态。 |
 | `frontend/src/features/posts/` | 帖子操作栏、评论区和占位弹窗组件。 |
 | `tests/test_posts_api.py` | 后端帖子接口和持久化行为测试。 |
 | `tests/test_reco_api.py` | 推荐接口契约和在线流水线接入测试。 |
@@ -48,10 +48,22 @@
 | `reason` | 推荐理由，例如“根据你的搜索与阅读兴趣推荐”“近期热门”“最新发布”。 |
 | `content` | 帖子正文；推荐项失配时可能为空。 |
 | `author_name` | 作者展示名；推荐项失配时可能为空。 |
+| `author_user_id` | 作者用户标识；用户发布帖为发布时的 `user_id`，种子帖通常为 `null`。 |
 | `like_count` | 帖子点赞数。 |
 | `comment_count` | 评论总数，口径为主评论 + 一层回复。 |
 | `liked_by_me` | 当前用户是否已点赞。 |
 | `created_at` | 帖子发布时间，ISO 8601 字符串。 |
+
+### 发布帖子
+
+`POST /posts?user_id=<user_id>`
+
+- `user_id` 必填，长度为 `1` 到 `100`；当前项目尚无登录系统，因此以该值作为作者身份。
+- 请求体由 `PostCreateRequest` 定义，包含 `title`、`content`、`board`。
+- `title` 长度限制为 `1` 到 `40`；`content` 长度限制为 `1` 到 `1500`；`board` 长度限制为 `1` 到 `50`。
+- 持久化前会对标题、正文、板块和用户 ID 执行 `strip()`。
+- 发布成功返回 `201` 和 `PostDetailResponse`，其中 `author_user_id` 等于当前 `user_id`，`like_count=0`、`comment_count=0`、`liked_by_me=false`。
+- 前端发布表单为非全屏子界面，包含板块选择、标题和正文实时字数提示；标题或正文为空、超出限制或提交中时禁用发布按钮。
 
 ### 单帖详情
 
@@ -59,7 +71,19 @@
 
 - `user_id` 可选，传入后返回当前用户点赞状态。
 - 未找到帖子时返回 `404`，错误信息为“帖子不存在。”。
-- 详情响应由 `PostDetailResponse` 定义，包含 `post_id`、`title`、`board`、`content`、`author_name`、`created_at`、`like_count`、`comment_count`、`liked_by_me`。
+- 详情响应由 `PostDetailResponse` 定义，包含 `post_id`、`title`、`board`、`content`、`author_name`、`author_user_id`、`created_at`、`like_count`、`comment_count`、`liked_by_me`。
+
+### 删除帖子
+
+`DELETE /posts/{post_id}?user_id=<user_id>`
+
+- `user_id` 必填，长度为 `1` 到 `100`。
+- 只有帖子行里的 `author_user_id` 与当前 `user_id` 一致时允许删除。
+- 删除成功返回 `204 No Content`。
+- 未找到帖子时返回 `404`，错误信息为“帖子不存在。”。
+- 非作者删除时返回 `403`，错误信息为“只能删除自己发布的帖子。”。
+- 删除采用物理删除；`post_likes`、`post_comments`、`post_comment_likes` 和 `post_events` 通过外键级联清理。
+- 前端只对 `author_user_id === settings.userId` 的帖子展示“我发布的”和删除菜单，但后端仍是权限最终校验点。
 
 ### 帖子点赞
 
@@ -137,7 +161,7 @@
 
 | 表 | 主键 | 作用 |
 | --- | --- | --- |
-| `posts` | `post_id` | 保存帖子基础信息、作者、创建时间、点赞数和评论数字段。 |
+| `posts` | `post_id` | 保存帖子基础信息、作者展示名、作者用户标识、创建时间、点赞数和评论数字段。 |
 | `post_likes` | `(post_id, user_id)` | 保存用户对帖子的点赞状态。 |
 | `post_comments` | `comment_id` | 保存主评论和一层回复，通过 `parent_comment_id` 表示父评论。 |
 | `post_comment_likes` | `(comment_id, user_id)` | 保存用户对评论 / 回复的点赞状态。 |

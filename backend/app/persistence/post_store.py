@@ -21,6 +21,7 @@ class PostRecord:
     title: str
     content: str
     author_name: str
+    author_user_id: str | None
     created_at: str
     like_count: int
     comment_count: int
@@ -101,7 +102,8 @@ class PostStore:
             rows = connection.execute(
                 """
                 SELECT posts.post_id, posts.board, posts.title, posts.content,
-                       posts.author_name, posts.created_at, posts.like_count,
+                       posts.author_name, posts.author_user_id,
+                       posts.created_at, posts.like_count,
                        (
                            SELECT COUNT(*)
                            FROM post_comments AS comments
@@ -130,7 +132,8 @@ class PostStore:
             row = connection.execute(
                 """
                 SELECT posts.post_id, posts.board, posts.title, posts.content,
-                       posts.author_name, posts.created_at, posts.like_count,
+                       posts.author_name, posts.author_user_id,
+                       posts.created_at, posts.like_count,
                        (
                            SELECT COUNT(*)
                            FROM post_comments AS comments
@@ -149,6 +152,62 @@ class PostStore:
                 (user_id, user_id, post_id),
             ).fetchone()
         return self._row_to_post(row) if row is not None else None
+
+    def create_post(
+        self,
+        *,
+        user_id: str,
+        board: str,
+        title: str,
+        content: str,
+    ) -> PostRecord:
+        """创建用户发布的帖子，并返回可直接给接口层使用的记录。"""
+
+        self._ensure_schema()
+        safe_user_id = user_id.strip()
+        post_id = f"post-{uuid4().hex[:16]}"
+        now = datetime.now(UTC).isoformat()
+        with self._connect() as connection:
+            connection.execute(
+                """
+                INSERT INTO posts (
+                    post_id, board, title, content, author_name,
+                    author_user_id, created_at, like_count, comment_count
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0)
+                """,
+                (
+                    post_id,
+                    board.strip(),
+                    title.strip(),
+                    content.strip(),
+                    self._author_name_for_user(safe_user_id),
+                    safe_user_id,
+                    now,
+                ),
+            )
+
+        post = self.get_post(post_id, user_id=safe_user_id)
+        if post is None:
+            raise RuntimeError("Created post could not be loaded.")
+        return post
+
+    def delete_post(self, post_id: str, *, user_id: str) -> str:
+        """仅允许作者删除帖子；返回 deleted / forbidden / missing。"""
+
+        self._ensure_schema()
+        safe_user_id = user_id.strip()
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT author_user_id FROM posts WHERE post_id = ?",
+                (post_id,),
+            ).fetchone()
+            if row is None:
+                return "missing"
+            author_user_id = row["author_user_id"]
+            if author_user_id is None or str(author_user_id) != safe_user_id:
+                return "forbidden"
+            connection.execute("DELETE FROM posts WHERE post_id = ?", (post_id,))
+        return "deleted"
 
     def like_post(self, post_id: str, *, user_id: str) -> PostInteractionState | None:
         """Like one post for a user and return the latest counters."""
@@ -444,6 +503,7 @@ class PostStore:
                     title TEXT NOT NULL,
                     content TEXT NOT NULL,
                     author_name TEXT NOT NULL,
+                    author_user_id TEXT,
                     created_at TEXT NOT NULL,
                     like_count INTEGER NOT NULL DEFAULT 0,
                     comment_count INTEGER NOT NULL DEFAULT 0
@@ -508,6 +568,7 @@ class PostStore:
                 ON post_events(user_id, event_type, post_id);
                 """
             )
+            self._ensure_post_author_user_id_column(connection)
             seed_data = self._load_seed_data()
             inserted_post_ids = self._seed_posts(connection, seed_data.posts)
             self._seed_comments_for_posts(connection, inserted_post_ids, seed_data.comments)
@@ -534,6 +595,7 @@ class PostStore:
                             title = ?,
                             content = ?,
                             author_name = ?,
+                            author_user_id = NULL,
                             created_at = ?,
                             like_count = ?,
                             comment_count = ?
@@ -555,8 +617,8 @@ class PostStore:
                 """
                 INSERT INTO posts (
                     post_id, board, title, content, author_name,
-                    created_at, like_count, comment_count
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    author_user_id, created_at, like_count, comment_count
+                ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)
                 """,
                 (
                     post_id,
@@ -620,12 +682,22 @@ class PostStore:
         return connection.execute(
             """
             SELECT post_id, board, title, content, author_name,
-                   created_at, like_count, comment_count
+                   author_user_id, created_at, like_count, comment_count
             FROM posts
             WHERE post_id = ?
             """,
             (post_id,),
         ).fetchone()
+
+    def _ensure_post_author_user_id_column(self, connection: Connection) -> None:
+        """为旧 SQLite 库补齐帖子作者用户 ID 列。"""
+
+        columns = {
+            str(row["name"])
+            for row in connection.execute("PRAGMA table_info(posts)").fetchall()
+        }
+        if "author_user_id" not in columns:
+            connection.execute("ALTER TABLE posts ADD COLUMN author_user_id TEXT")
 
     def _seed_post_changed(
         self,
@@ -975,6 +1047,7 @@ class PostStore:
             title=str(row["title"]),
             content=str(row["content"]),
             author_name=str(row["author_name"]),
+            author_user_id=str(row["author_user_id"]) if row["author_user_id"] is not None else None,
             created_at=str(row["created_at"]),
             like_count=int(row["like_count"]),
             comment_count=int(row["comment_count"]),

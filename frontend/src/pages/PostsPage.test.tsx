@@ -67,6 +67,19 @@ function renderPostsPage() {
   )
 }
 
+function useFixedUserId(userId = 'frontend-demo-user') {
+  localStorage.setItem(
+    SETTINGS_STORAGE_KEY,
+    JSON.stringify({
+      apiBaseUrl: 'http://127.0.0.1:8011',
+      userId,
+      theme: 'light',
+      accent: 'koi',
+    }),
+  )
+  resetSettingsStore()
+}
+
 function readCss(): string {
   return readFileSync('src/index.css', 'utf8')
 }
@@ -170,6 +183,159 @@ describe('PostsPage', () => {
     expect(screen.getByRole('button', { name: '💬 12' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '转发' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '转发' })).toHaveTextContent('↗')
+  })
+
+  it('点击发布提问后显示非全屏填写子界面并校验字数', async () => {
+    vi.stubGlobal(
+      'fetch',
+      fakeFetchByPath({
+        '/reco/recommendations': { items: [] },
+      }),
+    )
+    const user = userEvent.setup()
+
+    renderPostsPage()
+
+    await user.click(screen.getByRole('button', { name: '发布提问' }))
+
+    const dialog = screen.getByRole('dialog', { name: '发布提问' })
+    expect(dialog).toBeInTheDocument()
+    expect(dialog).toHaveClass('post-publish-panel')
+    expect(within(dialog).getByLabelText('帖子标题')).toHaveAttribute('maxLength', '40')
+    expect(within(dialog).getByLabelText('帖子正文')).toHaveAttribute('maxLength', '1500')
+    expect(within(dialog).getByText('0 / 40')).toBeInTheDocument()
+    expect(within(dialog).getByText('0 / 1500')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: '发布' })).toBeDisabled()
+
+    await user.type(within(dialog).getByLabelText('帖子标题'), '西区今晚自习室')
+    await user.type(within(dialog).getByLabelText('帖子正文'), '想找一个今晚能讨论项目的空教室。')
+
+    expect(within(dialog).getByText('7 / 40')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: '发布' })).toBeEnabled()
+  })
+
+  it('发布帖子成功后把新帖插入列表顶部并关闭子界面', async () => {
+    useFixedUserId()
+    const fetchMock = fakeFetchByPath({
+      '/reco/recommendations': {
+        items: [
+          {
+            post_id: 'post-old',
+            title: '旧帖子',
+            board: 'dorm',
+            reco_score: 0.9,
+            reason: null,
+            content: '旧内容',
+            author_name: '宿舍互助员',
+            author_user_id: null,
+            like_count: 3,
+            comment_count: 1,
+            liked_by_me: false,
+          },
+        ],
+      },
+      'POST /posts': {
+        post_id: 'post-new',
+        board: 'library',
+        title: '西区今晚自习室',
+        content: '想找一个今晚能讨论项目的空教室。',
+        author_name: 'frontend-demo-user',
+        author_user_id: 'frontend-demo-user',
+        created_at: '2026-05-24T20:00:00+08:00',
+        like_count: 0,
+        comment_count: 0,
+        liked_by_me: false,
+      },
+      'POST /posts/events': { accepted_count: 1 },
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+
+    renderPostsPage()
+
+    expect(await screen.findByText('旧帖子')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '发布提问' }))
+    const dialog = screen.getByRole('dialog', { name: '发布提问' })
+    await user.click(within(dialog).getByRole('radio', { name: '图书馆' }))
+    await user.type(within(dialog).getByLabelText('帖子标题'), '西区今晚自习室')
+    await user.type(within(dialog).getByLabelText('帖子正文'), '想找一个今晚能讨论项目的空教室。')
+    await user.click(within(dialog).getByRole('button', { name: '发布' }))
+
+    expect(await screen.findByText('西区今晚自习室')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: '发布提问' })).not.toBeInTheDocument()
+    const titles = screen.getAllByRole('heading', { level: 2 }).map((node) => node.textContent)
+    expect(titles.indexOf('西区今晚自习室')).toBeLessThan(titles.indexOf('旧帖子'))
+    expect(
+      fetchMock.mock.calls.some(([url, init]) => {
+        const requestInit = init as RequestInit | undefined
+        return (
+          requestUrl(url as string | URL | Request).endsWith('/posts?user_id=frontend-demo-user') &&
+          requestInit?.method === 'POST' &&
+          typeof requestInit.body === 'string' &&
+          requestInit.body.includes('"board":"library"')
+        )
+      }),
+    ).toBe(true)
+  })
+
+  it('只有自己发布的帖子显示删除入口，确认后从列表移除', async () => {
+    useFixedUserId()
+    vi.stubGlobal(
+      'fetch',
+      fakeFetchByPath({
+        '/reco/recommendations': {
+          items: [
+            {
+              post_id: 'post-mine',
+              title: '我发布的帖子',
+              board: 'general',
+              reco_score: 0.9,
+              reason: null,
+              content: '我的内容',
+              author_name: 'frontend-demo-user',
+              author_user_id: 'frontend-demo-user',
+              like_count: 0,
+              comment_count: 0,
+              liked_by_me: false,
+            },
+            {
+              post_id: 'post-other',
+              title: '别人发布的帖子',
+              board: 'service',
+              reco_score: 0.8,
+              reason: null,
+              content: '别人的内容',
+              author_name: '校园同学',
+              author_user_id: 'other-user',
+              like_count: 2,
+              comment_count: 1,
+              liked_by_me: false,
+            },
+          ],
+        },
+        'DELETE /posts/post-mine': { body: null, status: 204 },
+        'POST /posts/events': { accepted_count: 2 },
+      }),
+    )
+    const user = userEvent.setup()
+
+    renderPostsPage()
+
+    const mine = await screen.findByLabelText('帖子：我发布的帖子')
+    const other = screen.getByLabelText('帖子：别人发布的帖子')
+    expect(within(mine).getByText('我发布的')).toBeInTheDocument()
+    expect(within(mine).getByRole('button', { name: '更多操作：我发布的帖子' })).toBeInTheDocument()
+    expect(within(other).queryByRole('button', { name: '更多操作：别人发布的帖子' })).not.toBeInTheDocument()
+
+    await user.click(within(mine).getByRole('button', { name: '更多操作：我发布的帖子' }))
+    await user.click(screen.getByRole('menuitem', { name: '删除这条帖子' }))
+    const confirmDialog = screen.getByRole('dialog', { name: '确认删除帖子' })
+    await user.click(within(confirmDialog).getByRole('button', { name: '确认删除' }))
+
+    await waitFor(() => {
+      expect(screen.queryByText('我发布的帖子')).not.toBeInTheDocument()
+    })
+    expect(screen.getByText('别人发布的帖子')).toBeInTheDocument()
   })
 
   it('推荐项缺少发布时间时不显示发布时间占位', async () => {
@@ -768,7 +934,7 @@ describe('PostsPage', () => {
     )
   })
 
-  it('发布提问仍打开占位弹窗', async () => {
+  it('发布提问打开可填写的非全屏子界面', async () => {
     vi.stubGlobal(
       'fetch',
       fakeFetchByPath({
@@ -780,9 +946,10 @@ describe('PostsPage', () => {
     renderPostsPage()
 
     await user.click(screen.getByRole('button', { name: '发布提问' }))
-    expect(screen.getByRole('dialog', { name: '发布提问' })).toHaveTextContent(
-      '发布功能暂未开放',
-    )
+    const dialog = screen.getByRole('dialog', { name: '发布提问' })
+    expect(dialog).toHaveClass('post-publish-panel')
+    expect(within(dialog).getByLabelText('帖子标题')).toBeInTheDocument()
+    expect(within(dialog).getByLabelText('帖子正文')).toBeInTheDocument()
   })
 
   it('点击点赞和再次点击会调用后端并更新数字', async () => {
@@ -948,17 +1115,19 @@ describe('PostsPage', () => {
     })
   })
 
-  it('打开已过滤帖子开关后推荐请求带上调试参数', async () => {
+  it('默认显示已读/互动过的帖子并在推荐请求带上调试参数', async () => {
     const fetchMock = fakeFetchByPath({
       '/reco/recommendations': { items: [] },
     })
     vi.stubGlobal('fetch', fetchMock)
-    const user = userEvent.setup()
 
     renderPostsPage()
 
     await screen.findByText('暂无推荐帖子')
-    await user.click(screen.getByRole('switch', { name: '显示已读/互动过的帖子' }))
+    expect(screen.getByRole('switch', { name: '显示已读/互动过的帖子' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
 
     await waitFor(() => {
       const urls = fetchMock.mock.calls.map(([url]) => String(url))

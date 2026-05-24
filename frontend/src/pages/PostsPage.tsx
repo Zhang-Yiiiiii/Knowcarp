@@ -1,10 +1,11 @@
 // 帖子板块：左侧展示后端推荐信息流，右侧预留推荐关注占位。
 
 import { useEffect, useState } from 'react'
+import type { FormEvent } from 'react'
 import { fetchRecommendations, type RecommendationSort } from '../api/chatApi'
 import { ApiError } from '../api/client'
-import { trackPostEvents } from '../api/postsApi'
-import type { RecommendationItem } from '../api/types'
+import { createPost, deletePost, trackPostEvents } from '../api/postsApi'
+import type { PostDetailResponse, RecommendationItem } from '../api/types'
 import { PostActions } from '../features/posts/PostActions'
 import { PostComments } from '../features/posts/PostComments'
 import { PostModal } from '../features/posts/PostModal'
@@ -17,6 +18,15 @@ const RECOMMENDATION_SORT_LABELS: Record<RecommendationSort, string> = {
   recommended: '推荐接口 · 个性化排序',
   latest: '最新发布 · 按发布时间排序',
 }
+const POST_TITLE_LIMIT = 40
+const POST_CONTENT_LIMIT = 1500
+const POST_BOARD_OPTIONS = [
+  { value: 'general', label: '综合' },
+  { value: 'social', label: '互助' },
+  { value: 'dorm', label: '宿舍' },
+  { value: 'service', label: '服务' },
+  { value: 'library', label: '图书馆' },
+] as const
 const POST_DATE_FORMATTER = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Asia/Shanghai',
   year: 'numeric',
@@ -69,7 +79,7 @@ export function PostsPage() {
   const { settings } = useSettings()
   const [recommendationSort, setRecommendationSort] =
     useState<RecommendationSort>('recommended')
-  const [showConsumedPosts, setShowConsumedPosts] = useState(false)
+  const [showConsumedPosts, setShowConsumedPosts] = useState(true)
   const [recommendations, setRecommendations] = useState<RecommendationState>({
     status: 'loading',
     baseUrl: settings.apiBaseUrl,
@@ -79,8 +89,35 @@ export function PostsPage() {
     error: null,
   })
   const [activeModal, setActiveModal] = useState<{ type: 'publish' } | null>(null)
+  const [openMenuPostId, setOpenMenuPostId] = useState<string | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<RecommendationDisplayItem | null>(null)
   const [expandedCommentPostId, setExpandedCommentPostId] = useState<string | null>(null)
   const [expandedBodyPostId, setExpandedBodyPostId] = useState<string | null>(null)
+
+  const addPublishedPost = (post: PostDetailResponse) => {
+    const item: RecommendationDisplayItem = {
+      post_id: post.post_id,
+      title: post.title,
+      board: post.board,
+      reco_score: 0,
+      reason: '刚刚发布',
+      content: post.content,
+      author_name: post.author_name,
+      author_user_id: post.author_user_id,
+      like_count: post.like_count,
+      comment_count: post.comment_count,
+      liked_by_me: post.liked_by_me,
+      created_at: post.created_at,
+    }
+    setRecommendations((current) => addRecommendationItem(current, item))
+  }
+
+  const removeDeletedPost = (postId: string) => {
+    setRecommendations((current) => removeRecommendationItem(current, postId))
+    setExpandedBodyPostId((current) => (current === postId ? null : current))
+    setExpandedCommentPostId((current) => (current === postId ? null : current))
+    setOpenMenuPostId((current) => (current === postId ? null : current))
+  }
 
   useEffect(() => {
     let ignore = false
@@ -233,6 +270,14 @@ export function PostsPage() {
             onInteractionChange={(next) =>
               setRecommendations((current) => updateRecommendationInteraction(current, next))
             }
+            openMenuPostId={openMenuPostId}
+            onTogglePostMenu={(postId) =>
+              setOpenMenuPostId((current) => (current === postId ? null : postId))
+            }
+            onRequestDelete={(item) => {
+              setDeleteTarget(item)
+              setOpenMenuPostId(null)
+            }}
           />
         </section>
 
@@ -250,9 +295,27 @@ export function PostsPage() {
       </div>
 
       {activeModal?.type === 'publish' ? (
-        <PostModal title="发布提问" onClose={() => setActiveModal(null)}>
-          <p>发布功能暂未开放。</p>
-        </PostModal>
+        <PublishPostPanel
+          apiBaseUrl={settings.apiBaseUrl}
+          userId={settings.userId}
+          onClose={() => setActiveModal(null)}
+          onPublished={(post) => {
+            addPublishedPost(post)
+            setActiveModal(null)
+          }}
+        />
+      ) : null}
+      {deleteTarget ? (
+        <DeletePostDialog
+          apiBaseUrl={settings.apiBaseUrl}
+          item={deleteTarget}
+          userId={settings.userId}
+          onClose={() => setDeleteTarget(null)}
+          onDeleted={(postId) => {
+            removeDeletedPost(postId)
+            setDeleteTarget(null)
+          }}
+        />
       ) : null}
     </section>
   )
@@ -272,6 +335,9 @@ function RecommendationList({
   onCollapseComments,
   onCommentCountChange,
   onInteractionChange,
+  openMenuPostId,
+  onTogglePostMenu,
+  onRequestDelete,
 }: {
   apiBaseUrl: string
   userId: string
@@ -294,6 +360,9 @@ function RecommendationList({
     commentCount: number
     likedByMe: boolean
   }) => void
+  openMenuPostId: string | null
+  onTogglePostMenu: (postId: string) => void
+  onRequestDelete: (item: RecommendationDisplayItem) => void
 }) {
   if (
     state.status === 'loading' ||
@@ -328,18 +397,51 @@ function RecommendationList({
           const post = toPostViewModel(item, author.name, item.post_id === expandedCommentPostId)
           const bodyExpanded = item.post_id === expandedBodyPostId
           const publishedDate = formatPostPublishedDate(item.created_at)
+          const ownedByMe = isPostOwnedByUser(item, userId)
 
           return (
-            <article className="post-card" key={item.post_id}>
+            <article
+              aria-label={`帖子：${item.title}`}
+              className="post-card"
+              key={item.post_id}
+            >
               <div className="post-card-body">
                 <span className="post-avatar" aria-hidden="true">
                   {author.initial}
                 </span>
                 <div className="post-main">
                   <div className="post-meta">
-                    <span className="post-author">{author.name}</span>
-                    {publishedDate ? (
-                      <span className="post-published-date">{publishedDate}</span>
+                    <span className="post-meta-left">
+                      <span className="post-author">{author.name}</span>
+                      {ownedByMe ? <span className="post-owner-badge">我发布的</span> : null}
+                      {publishedDate ? (
+                        <span className="post-published-date">{publishedDate}</span>
+                      ) : null}
+                    </span>
+                    {ownedByMe ? (
+                      <span className="post-menu-shell">
+                        <button
+                          aria-expanded={openMenuPostId === item.post_id}
+                          aria-label={`更多操作：${item.title}`}
+                          className="post-more-button"
+                          onClick={() => onTogglePostMenu(item.post_id)}
+                          type="button"
+                        >
+                          ⋯
+                        </button>
+                        {openMenuPostId === item.post_id ? (
+                          <span className="post-card-menu" role="menu">
+                            <button
+                              className="post-card-menu-item post-card-menu-item--danger"
+                              onClick={() => onRequestDelete(item)}
+                              role="menuitem"
+                              type="button"
+                            >
+                              删除这条帖子
+                            </button>
+                          </span>
+                        ) : null}
+                      </span>
                     ) : null}
                   </div>
                   <h2 className="post-title">
@@ -408,6 +510,188 @@ function sendPostEvents(
       scene: RECOMMENDATION_SCENE,
     })),
   ).catch(() => undefined)
+}
+
+function PublishPostPanel({
+  apiBaseUrl,
+  userId,
+  onClose,
+  onPublished,
+}: {
+  apiBaseUrl: string
+  userId: string
+  onClose: () => void
+  onPublished: (post: PostDetailResponse) => void
+}) {
+  const [board, setBoard] = useState<(typeof POST_BOARD_OPTIONS)[number]['value']>('general')
+  const [title, setTitle] = useState('')
+  const [content, setContent] = useState('')
+  const [status, setStatus] = useState<'idle' | 'submitting'>('idle')
+  const [error, setError] = useState<string | null>(null)
+  const safeTitle = title.trim()
+  const safeContent = content.trim()
+  const canSubmit =
+    safeTitle.length > 0 &&
+    safeTitle.length <= POST_TITLE_LIMIT &&
+    safeContent.length > 0 &&
+    safeContent.length <= POST_CONTENT_LIMIT &&
+    status !== 'submitting'
+
+  const submitPost = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!canSubmit) {
+      return
+    }
+    setStatus('submitting')
+    setError(null)
+    try {
+      const post = await createPost(apiBaseUrl, userId, {
+        board,
+        title: safeTitle,
+        content: safeContent,
+      })
+      onPublished(post)
+    } catch (err: unknown) {
+      setError(err instanceof ApiError ? err.message : '发布失败，请稍后重试。')
+    } finally {
+      setStatus('idle')
+    }
+  }
+
+  return (
+    <div className="post-publish-backdrop">
+      <section aria-label="发布提问" aria-modal="true" className="post-publish-panel" role="dialog">
+        <header className="post-publish-header">
+          <div>
+            <h2>发布提问</h2>
+            <p>把问题说清楚，帖子会进入最新信息流。</p>
+          </div>
+          <button
+            aria-label="关闭发布提问"
+            className="post-modal-close"
+            onClick={onClose}
+            type="button"
+          >
+            ×
+          </button>
+        </header>
+        <form className="post-publish-form" onSubmit={submitPost}>
+          <fieldset className="post-board-field">
+            <legend>选择板块</legend>
+            <div className="post-board-options">
+              {POST_BOARD_OPTIONS.map((option) => (
+                <label
+                  className={`post-board-option${board === option.value ? ' post-board-option--active' : ''}`}
+                  key={option.value}
+                >
+                  <input
+                    checked={board === option.value}
+                    name="post-board"
+                    onChange={() => setBoard(option.value)}
+                    type="radio"
+                  />
+                  <span>{option.label}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          <label className="post-publish-field">
+            <span>标题</span>
+            <input
+              aria-label="帖子标题"
+              maxLength={POST_TITLE_LIMIT}
+              onChange={(event) => setTitle(event.target.value)}
+              placeholder="一句话说清楚问题"
+              type="text"
+              value={title}
+            />
+            <span className="post-publish-count">{title.length} / {POST_TITLE_LIMIT}</span>
+          </label>
+
+          <label className="post-publish-field">
+            <span>正文</span>
+            <textarea
+              aria-label="帖子正文"
+              maxLength={POST_CONTENT_LIMIT}
+              onChange={(event) => setContent(event.target.value)}
+              placeholder="补充地点、时间、限制条件"
+              value={content}
+            />
+            <span className="post-publish-count">{content.length} / {POST_CONTENT_LIMIT}</span>
+          </label>
+
+          {error ? (
+            <p className="post-publish-error" role="alert">
+              {error}
+            </p>
+          ) : null}
+
+          <div className="post-publish-actions">
+            <button className="secondary-button" onClick={onClose} type="button">
+              取消
+            </button>
+            <button className="primary-button" disabled={!canSubmit} type="submit">
+              {status === 'submitting' ? '发布中...' : '发布'}
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  )
+}
+
+function DeletePostDialog({
+  apiBaseUrl,
+  userId,
+  item,
+  onClose,
+  onDeleted,
+}: {
+  apiBaseUrl: string
+  userId: string
+  item: RecommendationDisplayItem
+  onClose: () => void
+  onDeleted: (postId: string) => void
+}) {
+  const [status, setStatus] = useState<'idle' | 'submitting'>('idle')
+  const [error, setError] = useState<string | null>(null)
+
+  const confirmDelete = async () => {
+    setStatus('submitting')
+    setError(null)
+    try {
+      await deletePost(apiBaseUrl, item.post_id, userId)
+      onDeleted(item.post_id)
+    } catch (err: unknown) {
+      setError(err instanceof ApiError ? err.message : '删除失败，请稍后重试。')
+      setStatus('idle')
+    }
+  }
+
+  return (
+    <PostModal title="确认删除帖子" onClose={onClose}>
+      <p className="post-delete-copy">删除后，这条帖子及其评论、点赞会从信息流移除。</p>
+      {error ? (
+        <p className="post-comments-status post-comments-status--error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <div className="post-delete-actions">
+        <button className="secondary-button" onClick={onClose} type="button">
+          取消
+        </button>
+        <button
+          className="danger-button"
+          disabled={status === 'submitting'}
+          onClick={confirmDelete}
+          type="button"
+        >
+          {status === 'submitting' ? '删除中...' : '确认删除'}
+        </button>
+      </div>
+    </PostModal>
+  )
 }
 
 function getPostAuthor(item: RecommendationItem): { name: string; initial: string } {
@@ -500,6 +784,34 @@ function updateRecommendationCommentCount(
       item.post_id === postId ? { ...item, comment_count: commentCount } : item,
     ),
   }
+}
+
+function addRecommendationItem(
+  state: RecommendationState,
+  item: RecommendationDisplayItem,
+): RecommendationState {
+  if (state.status !== 'success') {
+    return state
+  }
+  return {
+    ...state,
+    items: [item, ...state.items.filter((current) => current.post_id !== item.post_id)],
+  }
+}
+
+function removeRecommendationItem(state: RecommendationState, postId: string): RecommendationState {
+  if (state.status !== 'success') {
+    return state
+  }
+  return {
+    ...state,
+    items: state.items.filter((item) => item.post_id !== postId),
+  }
+}
+
+function isPostOwnedByUser(item: RecommendationDisplayItem, userId: string): boolean {
+  const safeUserId = userId.trim()
+  return Boolean(safeUserId && item.author_user_id?.trim() === safeUserId)
 }
 
 function PostSummary({

@@ -53,6 +53,7 @@ export interface RecommendationItem {
   reason: string | null
   content?: string | null
   author_name?: string | null
+  author_user_id?: string | null
   like_count?: number
   comment_count?: number
   liked_by_me?: boolean
@@ -67,6 +68,27 @@ export interface RecommendationResponse {
 /** 点赞 / 取消点赞后的最新互动状态。 */
 export interface PostInteractionResponse {
   post_id: string
+  like_count: number
+  comment_count: number
+  liked_by_me: boolean
+}
+
+/** POST /posts 的请求体。 */
+export interface PostCreatePayload {
+  title: string
+  content: string
+  board: string
+}
+
+/** 单帖详情和发布成功后的响应体。 */
+export interface PostDetailResponse {
+  post_id: string
+  title: string
+  board: string
+  content: string
+  author_name: string
+  author_user_id?: string | null
+  created_at: string
   like_count: number
   comment_count: number
   liked_by_me: boolean

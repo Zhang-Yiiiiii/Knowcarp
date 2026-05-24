@@ -120,6 +120,103 @@ def test_post_detail_returns_seeded_post(tmp_path) -> None:
     assert body["liked_by_me"] is False
 
 
+def test_create_post_persists_author_and_appears_in_latest_feed(tmp_path) -> None:
+    """发布帖子后写入作者身份，并在最新信息流顶部可见。"""
+
+    client = _client(tmp_path)
+
+    response = client.post(
+        "/posts?user_id=student-1",
+        json={
+            "board": "library",
+            "title": "西区今晚有没有还能借用的自习室？",
+            "content": "想找 20:00 后能安静讨论项目的教室，最好离宿舍区近一点。",
+        },
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["post_id"].startswith("post-")
+    assert body["board"] == "library"
+    assert body["title"] == "西区今晚有没有还能借用的自习室？"
+    assert body["content"] == "想找 20:00 后能安静讨论项目的教室，最好离宿舍区近一点。"
+    assert body["author_name"] == "student-1"
+    assert body["author_user_id"] == "student-1"
+    assert body["like_count"] == 0
+    assert body["comment_count"] == 0
+    assert body["liked_by_me"] is False
+
+    latest = client.get(
+        "/reco/recommendations?user_id=student-1&sort=latest&limit=1"
+    ).json()["items"]
+    assert latest[0]["post_id"] == body["post_id"]
+    assert latest[0]["author_user_id"] == "student-1"
+
+
+def test_create_post_validates_title_and_content_lengths(tmp_path) -> None:
+    """发布帖子时后端限制标题 40 字、正文 1500 字。"""
+
+    client = _client(tmp_path)
+
+    long_title = "题" * 41
+    title_response = client.post(
+        "/posts?user_id=student-1",
+        json={"board": "general", "title": long_title, "content": "正文"},
+    )
+    assert title_response.status_code == 422
+
+    long_content = "正" * 1501
+    content_response = client.post(
+        "/posts?user_id=student-1",
+        json={"board": "general", "title": "标题", "content": long_content},
+    )
+    assert content_response.status_code == 422
+
+    blank_response = client.post(
+        "/posts?user_id=student-1",
+        json={"board": "general", "title": "   ", "content": "正文"},
+    )
+    assert blank_response.status_code == 422
+
+
+def test_delete_post_allows_author_and_removes_related_rows(tmp_path) -> None:
+    """作者本人可物理删除帖子，评论等关联数据随外键级联删除。"""
+
+    client = _client(tmp_path)
+    created = client.post(
+        "/posts?user_id=student-1",
+        json={"board": "general", "title": "待删除帖子", "content": "删除验证正文"},
+    ).json()
+    post_id = created["post_id"]
+    comment = client.post(
+        f"/posts/{post_id}/comments?user_id=student-2",
+        json={"content": "我先评论一下。", "parent_comment_id": None},
+    )
+    assert comment.status_code == 200
+
+    response = client.delete(f"/posts/{post_id}?user_id=student-1")
+
+    assert response.status_code == 204
+    assert client.get(f"/posts/{post_id}?user_id=student-1").status_code == 404
+    assert client.get(f"/posts/{post_id}/comments?user_id=student-1").status_code == 404
+
+
+def test_delete_post_rejects_non_author(tmp_path) -> None:
+    """非作者删除帖子时返回 403，帖子继续保留。"""
+
+    client = _client(tmp_path)
+    created = client.post(
+        "/posts?user_id=student-1",
+        json={"board": "general", "title": "不能被别人删", "content": "删除权限验证正文"},
+    ).json()
+
+    response = client.delete(f"/posts/{created['post_id']}?user_id=student-2")
+
+    assert response.status_code == 403
+    detail = client.get(f"/posts/{created['post_id']}?user_id=student-1")
+    assert detail.status_code == 200
+
+
 def test_empty_store_seeds_current_demo_posts(tmp_path) -> None:
     """空库初始化后写入当前策划好的两条示例帖子。"""
 

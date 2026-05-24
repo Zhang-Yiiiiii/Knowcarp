@@ -1,6 +1,6 @@
 """Post detail and interaction endpoints for the MVP post module."""
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 
 from app.api.dependencies import get_post_store
 from app.models.schemas import (
@@ -10,6 +10,7 @@ from app.models.schemas import (
     PostCommentInteractionResponse,
     PostCommentListResponse,
     PostCommentResponse,
+    PostCreateRequest,
     PostDetailResponse,
     PostInteractionResponse,
 )
@@ -24,6 +25,23 @@ from app.persistence.post_store import (
 router = APIRouter()
 
 
+@router.post("/posts", response_model=PostDetailResponse, status_code=status.HTTP_201_CREATED)
+def create_post(
+    payload: PostCreateRequest,
+    user_id: str = Query(..., min_length=1, max_length=100),
+    store: PostStore = Depends(get_post_store),
+) -> PostDetailResponse:
+    """发布当前用户的新帖子，标题和正文长度由请求模型校验。"""
+
+    post = store.create_post(
+        user_id=user_id,
+        board=payload.board,
+        title=payload.title,
+        content=payload.content,
+    )
+    return _post_to_response(post)
+
+
 @router.get("/posts/{post_id}", response_model=PostDetailResponse)
 def get_post_detail(
     post_id: str,
@@ -36,6 +54,22 @@ def get_post_detail(
     if post is None:
         raise HTTPException(status_code=404, detail="帖子不存在。")
     return _post_to_response(post)
+
+
+@router.delete("/posts/{post_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_post(
+    post_id: str,
+    user_id: str = Query(..., min_length=1, max_length=100),
+    store: PostStore = Depends(get_post_store),
+) -> Response:
+    """仅允许作者删除自己的帖子；删除后评论和点赞由 SQLite 级联清理。"""
+
+    result = store.delete_post(post_id, user_id=user_id)
+    if result == "missing":
+        raise HTTPException(status_code=404, detail="帖子不存在。")
+    if result == "forbidden":
+        raise HTTPException(status_code=403, detail="只能删除自己发布的帖子。")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/posts/events", response_model=PostEventBatchResponse)
@@ -170,6 +204,7 @@ def _post_to_response(post: PostRecord) -> PostDetailResponse:
         board=post.board,
         content=post.content,
         author_name=post.author_name,
+        author_user_id=post.author_user_id,
         created_at=post.created_at,
         like_count=post.like_count,
         comment_count=post.comment_count,

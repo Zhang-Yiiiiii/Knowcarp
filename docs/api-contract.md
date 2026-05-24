@@ -287,6 +287,7 @@ data: {"detail":"错误信息"}
       "reason": "近期热门",
       "content": "【关于我室友#处对象 #华南理工大学 #恋爱#大学生交友 #硕士研究生 #小红书分配对象  】...",
       "author_name": "帮室友把关",
+      "author_user_id": null,
       "like_count": 105,
       "comment_count": 9,
       "liked_by_me": false,
@@ -298,9 +299,35 @@ data: {"detail":"错误信息"}
 
 ### 3.9 帖子详情与互动接口
 
+`POST /posts?user_id=frontend-demo-user`
+
+发布一条当前用户的新帖子。`user_id` 必填，长度为 `1` 到 `100`；服务端会把它保存为作者用户标识 `author_user_id`，并派生展示名 `author_name`。
+
+请求体：
+
+```json
+{
+  "title": "西区今晚有没有还能借用的自习室？",
+  "content": "想找 20:00 后能安静讨论项目的教室，最好离宿舍区近一点。",
+  "board": "library"
+}
+```
+
+字段限制：
+
+- `title`：必填，长度 `1` 到 `40`。
+- `content`：必填，长度 `1` 到 `1500`。
+- `board`：必填，长度 `1` 到 `50`，当前前端使用 `general`、`social`、`dorm`、`service`、`library`。
+
+成功时返回 `201` 和帖子详情响应体。
+
 `GET /posts/{post_id}?user_id=frontend-demo-user`
 
 返回单帖详情。`user_id` 可选，传入后返回当前用户是否已点赞。
+
+`DELETE /posts/{post_id}?user_id=frontend-demo-user`
+
+删除当前用户自己发布的帖子。`user_id` 必填；只有 `author_user_id` 与当前 `user_id` 一致时允许删除。成功返回 `204 No Content`；帖子不存在返回 `404`；非作者删除返回 `403`。删除采用物理删除，相关点赞、评论和行为事件由 SQLite 外键级联清理。
 
 `POST /posts/{post_id}/like?user_id=frontend-demo-user`
 
@@ -381,6 +408,7 @@ data: {"detail":"错误信息"}
   "board": "social",
   "content": "【关于我室友#处对象 #华南理工大学 #恋爱#大学生交友 #硕士研究生 #小红书分配对象  】...",
   "author_name": "帮室友把关",
+  "author_user_id": null,
   "created_at": "2026-05-22T12:00:00+00:00",
   "like_count": 105,
   "comment_count": 9,

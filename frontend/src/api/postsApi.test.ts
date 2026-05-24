@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  createPost,
+  deletePost,
   createPostComment,
   fetchPostComments,
   setPostCommentLiked,
@@ -20,6 +22,54 @@ afterEach(() => {
 })
 
 describe('postsApi', () => {
+  it('发布帖子时发送标题、正文和板块', async () => {
+    const fetchMock = fakeFetch({
+      post_id: 'post-new',
+      board: 'library',
+      title: '西区今晚有没有还能借用的自习室？',
+      content: '想找 20:00 后能安静讨论项目的教室。',
+      author_name: 'web-1',
+      author_user_id: 'web-1',
+      created_at: '2026-05-24T00:00:00Z',
+      like_count: 0,
+      comment_count: 0,
+      liked_by_me: false,
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await createPost('http://api.test', 'web-1', {
+      board: 'library',
+      title: '西区今晚有没有还能借用的自习室？',
+      content: '想找 20:00 后能安静讨论项目的教室。',
+    })
+
+    expect(fetchMock.mock.calls[0][0]).toBe('http://api.test/posts?user_id=web-1')
+    expect((fetchMock.mock.calls[0][1] as RequestInit).method).toBe('POST')
+    expect((fetchMock.mock.calls[0][1] as RequestInit).body).toBe(
+      JSON.stringify({
+        board: 'library',
+        title: '西区今晚有没有还能借用的自习室？',
+        content: '想找 20:00 后能安静讨论项目的教室。',
+      }),
+    )
+  })
+
+  it('删除帖子时使用当前用户标识和 DELETE 方法', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 204,
+      json: async () => undefined,
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await deletePost('http://api.test/', 'post-1', 'web-1')
+
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'http://api.test/posts/post-1?user_id=web-1',
+    )
+    expect((fetchMock.mock.calls[0][1] as RequestInit).method).toBe('DELETE')
+  })
+
   it('点赞和取消点赞使用对应 HTTP 方法', async () => {
     const fetchMock = fakeFetch({
       post_id: 'post-1',

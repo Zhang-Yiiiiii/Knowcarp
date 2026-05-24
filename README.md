@@ -31,7 +31,7 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 - 支持会话式聊天请求，使用 `conversation_id` 承载服务端线程状态。
 - 支持会话列表与历史消息查询，便于前端还原聊天侧边栏和会话详情。
 - 支持同步聊天响应与 SSE 流式输出。
-- 支持在线推荐帖子流、帖子详情、帖子点赞、评论、回复和评论点赞，供前端 `/posts` 板块联调。
+- 支持在线推荐帖子流、帖子发布、作者删除、帖子详情、帖子点赞、评论、回复和评论点赞，供前端 `/posts` 板块联调。
 - 支持两种回答模式：
     - `rag+llm`：配置在线大模型后，由 LangChain agent 负责回答；遇到校内事实型问题、模型不确定的问题或依赖外部知识的问题时，优先调用校园知识库检索工具。
     - `retrieval-only`：未配置在线模型时，回退到检索结果模式，返回高相关知识片段和来源。
@@ -54,7 +54,7 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 - [backend/app/rag/source_nodes.py](backend/app/rag/source_nodes.py)：统一提取检索节点文本与元数据，隔离 LlamaIndex 细节。
 - [backend/app/services/query_log.py](backend/app/services/query_log.py)：查询日志与热点统计。
 - [backend/app/reco/](backend/app/reco/)：推荐系统模块（encoder / recall / two_tower / ranking / rerank / repository / pipeline / online / evaluation / learned_ranker），用于在线推荐、离线推荐流水线和后续真实个性化推荐接入。
-- [backend/app/persistence/post_store.py](backend/app/persistence/post_store.py)：最小帖子库、帖子点赞、评论、回复和评论点赞的 SQLite 持久化层。
+- [backend/app/persistence/post_store.py](backend/app/persistence/post_store.py)：最小帖子库、帖子发布、作者删除、帖子点赞、评论、回复和评论点赞的 SQLite 持久化层。
 - [frontend/](frontend/)：React + Vite + TypeScript 前端（聊天 / 帖子 / 设置 三板块 + 多主题）。
 - [scripts/build_index.py](scripts/build_index.py)：命令行索引构建脚本。
 - [scripts/ask.py](scripts/ask.py)：命令行聊天脚本。
@@ -157,7 +157,7 @@ Hugging Face 网络请求。
 
 | 环境变量 | 默认路径 | 主要用途 |
 | --- | --- | --- |
-| `APP_SQLITE_PATH` | `data/state/knowcarp.sqlite3` | 业务状态库，保存会话摘要、消息历史、最小帖子库、帖子点赞、评论、回复和评论点赞等数据。 |
+| `APP_SQLITE_PATH` | `data/state/knowcarp.sqlite3` | 业务状态库，保存会话摘要、消息历史、最小帖子库、帖子作者、点赞、评论、回复和评论点赞等数据。 |
 | `CHECKPOINT_SQLITE_PATH` | `data/state/langgraph_checkpoint.sqlite3` | LangGraph checkpoint 库，用于保存 Agent 运行过程中的线程状态，支持按 `conversation_id` 延续上下文。 |
 
 `APP_SQLITE_PATH` 对应的是前端和 HTTP API 主要会看到的业务数据；例如首次访问帖子信息流时，后端会读取 [data/seed/posts.json](data/seed/posts.json)，并按 `post_id` 补齐或刷新校园示例帖子。若同一 `post_id` 的标题、正文、作者、发布时间、板块或计数字段发生变化，后端会用种子文件替换帖子基础数据；已有评论和点赞等互动数据不会因帖子字段刷新而重灌。种子文件路径可通过 `POST_SEED_DATA_PATH` 覆盖；文件缺失、JSON 解析失败或字段结构不合法时会直接报错。`CHECKPOINT_SQLITE_PATH` 主要服务 Agent 运行。

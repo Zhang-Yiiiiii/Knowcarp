@@ -6,10 +6,39 @@ import type {
   PostCommentListResponse,
   PostCommentResponse,
   PostCommentSort,
+  PostCreatePayload,
+  PostDetailResponse,
   PostEventBatchResponse,
   PostEventType,
   PostInteractionResponse,
 } from './types'
+
+/** 发布一条帖子，后端会把 userId 作为作者身份。 */
+export async function createPost(
+  baseUrl: string,
+  userId: string,
+  payload: PostCreatePayload,
+): Promise<PostDetailResponse> {
+  const searchParams = new URLSearchParams({ user_id: userId.trim() })
+  return apiFetch<PostDetailResponse>(baseUrl, `/posts?${searchParams.toString()}`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+/** 删除当前用户自己发布的帖子；非作者会由后端拒绝。 */
+export async function deletePost(
+  baseUrl: string,
+  postId: string,
+  userId: string,
+): Promise<void> {
+  const searchParams = new URLSearchParams({ user_id: userId.trim() })
+  await apiFetch<void>(
+    baseUrl,
+    `/posts/${encodeURIComponent(postId)}?${searchParams.toString()}`,
+    { method: 'DELETE' },
+  )
+}
 
 /** 点赞或取消点赞帖子，后端按 userId 做幂等处理。 */
 export async function setPostLiked(

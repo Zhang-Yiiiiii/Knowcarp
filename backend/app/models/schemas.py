@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class BuildIndexRequest(BaseModel):
@@ -159,6 +159,7 @@ class RecoItemModel(BaseModel):
     reason: str | None = None
     content: str | None = None
     author_name: str | None = None
+    author_user_id: str | None = None
     like_count: int = 0
     comment_count: int = 0
     liked_by_me: bool = False
@@ -200,10 +201,29 @@ class PostDetailResponse(BaseModel):
     board: str
     content: str
     author_name: str
+    author_user_id: str | None = None
     created_at: str
     like_count: int = 0
     comment_count: int = 0
     liked_by_me: bool = False
+
+
+class PostCreateRequest(BaseModel):
+    """Payload for publishing a user-created post."""
+
+    title: str = Field(min_length=1, max_length=40)
+    content: str = Field(min_length=1, max_length=1500)
+    board: str = Field(min_length=1, max_length=50)
+
+    @field_validator("title", "content", "board")
+    @classmethod
+    def strip_required_text(cls, value: str) -> str:
+        """发布字段按去除首尾空白后的内容做非空校验。"""
+
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("字段不能为空。")
+        return stripped
 
 
 class PostInteractionResponse(BaseModel):

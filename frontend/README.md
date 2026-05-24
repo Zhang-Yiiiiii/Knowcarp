@@ -49,9 +49,12 @@ npm run build      # 类型检查 + 生产构建
 ## 后端联调
 
 - 默认后端地址 `http://127.0.0.1:8011`，可在「设置」板块改地址并测连接。
+- `http://localhost:5173` 和 `http://127.0.0.1:5173` 是 Vite 前端开发服务地址，不是后端地址；设置页会拒绝保存这类地址，避免发布帖子时请求落到前端服务并返回 `Not Found`。
 - 浏览器直连后端需后端开启 CORS（后端 `.env` 配 `CORS_ALLOW_ORIGINS=http://localhost:5173,http://127.0.0.1:5173`，已是默认值）。
 - 接口字段严格对应 [../docs/api-contract.md](../docs/api-contract.md)；后端字段改名只波及 `src/api/`（`useChat` 把后端 snake_case 映射为前端 camelCase 模型）。
-- 后端帖子推荐接口为 `GET /reco/recommendations?user_id=<userId>&limit=10&scene=feed&sort=recommended|latest`；后端根据传入的 `user_id` 返回 `liked_by_me`，`sort=latest` 按帖子发布时间倒序，请求失败时不使用本地 demo 数据兜底。推荐 tab 的“显示已读/互动过的帖子”开关会追加 `disable_consumed_filter=true`，用于本地调试已消费帖子过滤。
+- 后端帖子推荐接口为 `GET /reco/recommendations?user_id=<userId>&limit=10&scene=feed&sort=recommended|latest`；后端根据传入的 `user_id` 返回 `liked_by_me` 和 `author_user_id`，`sort=latest` 按帖子发布时间倒序，请求失败时不使用本地 demo 数据兜底。推荐 tab 的“显示已读/互动过的帖子”开关会追加 `disable_consumed_filter=true`，用于本地调试已消费帖子过滤。
+- 发布帖子调用 `POST /posts?user_id=<userId>`，请求体包含 `title`、`content`、`board`；标题限制 40 字，正文限制 1500 字。发布入口在帖子页内打开非全屏子界面，发布成功后把新帖插入当前信息流顶部。
+- 删除帖子调用 `DELETE /posts/{post_id}?user_id=<userId>`；只有 `author_user_id` 与当前 `userId` 一致的帖子会在前端显示删除入口，后端仍会做权限校验。
 - 后端不提供浏览数字段；评论数以后端评论表实时派生的 `comment_count` 为准，口径为主评论 + 一层回复。
 - 点赞调用 `POST /posts/{post_id}/like?user_id=<userId>`，取消点赞调用 `DELETE /posts/{post_id}/like?user_id=<userId>`。
 - 评论列表调用 `GET /posts/{post_id}/comments?user_id=<userId>&sort=default|latest`；默认排序按点赞优先，最新排序按发布时间优先。
