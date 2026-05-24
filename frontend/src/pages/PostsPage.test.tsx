@@ -1,7 +1,10 @@
+/// <reference types="node" />
+
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { readFileSync } from 'node:fs'
 import { SETTINGS_STORAGE_KEY, resetSettingsStore } from '../features/settings/settingsStore'
 import { PostsPage } from './PostsPage'
 import * as clipboard from '../utils/clipboard'
@@ -62,6 +65,30 @@ function renderPostsPage() {
       </Routes>
     </MemoryRouter>,
   )
+}
+
+function readCss(): string {
+  return readFileSync('src/index.css', 'utf8')
+}
+
+function findCssRuleBlocks(selector: string): string[] {
+  const css = readCss()
+  const blocks: string[] = []
+  let searchFrom = 0
+
+  while (searchFrom < css.length) {
+    const selectorIndex = css.indexOf(selector, searchFrom)
+    if (selectorIndex === -1) {
+      break
+    }
+
+    const openBraceIndex = css.indexOf('{', selectorIndex)
+    const closeBraceIndex = css.indexOf('}', openBraceIndex)
+    blocks.push(css.slice(openBraceIndex + 1, closeBraceIndex))
+    searchFrom = closeBraceIndex + 1
+  }
+
+  return blocks
 }
 
 afterEach(() => {
@@ -206,7 +233,7 @@ describe('PostsPage', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('点击阅读全文后显示底部操作框，点击收起恢复预览', async () => {
+  it('点击阅读全文后保持统一操作栏，点击收起恢复预览', async () => {
     vi.stubGlobal(
       'fetch',
       fakeFetchByPath({
@@ -239,7 +266,7 @@ describe('PostsPage', () => {
     await user.click(screen.getByRole('button', { name: /阅读全文/ }))
 
     expect(screen.getByText(/避免信息流卡片过高/)).toBeInTheDocument()
-    expect(screen.getByLabelText('全文阅读操作：长内容帖子')).toBeInTheDocument()
+    expect(screen.getByLabelText('帖子操作：长内容帖子')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '收起' })).toBeInTheDocument()
     expect(screen.queryByLabelText('当前路径')).not.toBeInTheDocument()
 
@@ -247,10 +274,11 @@ describe('PostsPage', () => {
 
     expect(screen.queryByText(/避免信息流卡片过高/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /阅读全文/ })).toBeInTheDocument()
-    expect(screen.queryByLabelText('全文阅读操作：长内容帖子')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '收起' })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('帖子操作：长内容帖子')).toBeInTheDocument()
   })
 
-  it('全文阅读底部操作框复用点赞和评论交互', async () => {
+  it('统一操作栏复用点赞和评论交互', async () => {
     vi.stubGlobal(
       'fetch',
       fakeFetchByPath({
@@ -289,7 +317,7 @@ describe('PostsPage', () => {
     renderPostsPage()
 
     await user.click(await screen.findByRole('button', { name: /阅读全文/ }))
-    const expandedActions = screen.getByLabelText('全文阅读操作：展开操作帖子')
+    const expandedActions = screen.getByLabelText('帖子操作：展开操作帖子')
 
     await user.click(within(expandedActions).getByRole('button', { name: '♡ 4' }))
     expect(await within(expandedActions).findByRole('button', { name: '♥ 5' })).toBeInTheDocument()
@@ -297,6 +325,38 @@ describe('PostsPage', () => {
     await user.click(within(expandedActions).getByRole('button', { name: '💬 1' }))
 
     expect(await screen.findByLabelText('评论区：展开操作帖子')).toBeInTheDocument()
+  })
+
+  it('阅读全文前后使用同一套评论居中的非吸附底部操作栏样式', () => {
+    const css = readCss()
+    const actionBlocks = findCssRuleBlocks('.post-actions')
+    const baseActionBlock = actionBlocks.find((block) => block.includes('display: grid'))
+
+    expect(css).not.toContain('.post-actions--expanded')
+    expect(baseActionBlock).toBeDefined()
+    if (!baseActionBlock) {
+      throw new Error('帖子操作栏缺少基础样式。')
+    }
+    expect(baseActionBlock).toContain('--post-action-standard-gap: clamp(34px, 10vw, 82px)')
+    expect(baseActionBlock).toContain('border-radius: var(--r-md)')
+    expect(baseActionBlock).toContain('border-bottom')
+    expect(baseActionBlock).toContain('grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr)')
+    expect(baseActionBlock).not.toContain('position: sticky')
+    expect(css).toContain('.post-action-button--comment')
+    expect(css).toContain('grid-column: 2')
+    expect(css).toContain('.post-action-button--like')
+    expect(css).toContain('margin-right: var(--post-action-standard-gap)')
+    expect(css).toContain('.post-action-button--share')
+    expect(css).toContain('margin-left: var(--post-action-standard-gap)')
+    expect(css).toContain('.post-actions-right')
+    expect(css).toContain('display: grid')
+    expect(css).toContain('grid-column: 3')
+    expect(css).toContain('grid-template-columns: auto minmax(0, 1fr) auto')
+    expect(css).toContain('justify-self: stretch')
+    expect(css).toContain('grid-column: 3')
+    expect(css).toContain('.post-action-button--collapse')
+    expect(css).toContain('justify-self: end')
+    expect(css).not.toContain('.post-action-button--collapse {\n  grid-column: 3')
   })
 
   it('点击评论在当前卡片内展开评论区并可收起', async () => {

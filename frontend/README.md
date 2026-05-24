@@ -51,14 +51,11 @@ npm run build      # 类型检查 + 生产构建
 - 默认后端地址 `http://127.0.0.1:8011`，可在「设置」板块改地址并测连接。
 - 浏览器直连后端需后端开启 CORS（后端 `.env` 配 `CORS_ALLOW_ORIGINS=http://localhost:5173,http://127.0.0.1:5173`，已是默认值）。
 - 接口字段严格对应 [../docs/api-contract.md](../docs/api-contract.md)；后端字段改名只波及 `src/api/`（`useChat` 把后端 snake_case 映射为前端 camelCase 模型）。
-- 帖子页左侧加载 `GET /reco/recommendations?user_id=<userId>&limit=10&scene=feed`，使用设置页的 `userId` 计算 `liked_by_me`；请求失败时展示错误提示，不再回退到前端 demo 推荐数据，右侧推荐关注暂为静态占位，不请求接口。
-- 帖子卡片不展示浏览数；评论数以后端评论表实时派生的 `comment_count` 为准，口径为主评论 + 一层回复；正文超过首页阈值时显示主题色 `... 阅读全文`，点击只展开正文；展开后操作区变为当前帖子范围内的底部吸附框，按“爱心点赞、评论、转发符号、收起”顺序展示，点击“收起”恢复正文预览；标题只作为文本展示，不跳转详情页。
+- 后端帖子推荐接口为 `GET /reco/recommendations?user_id=<userId>&limit=10&scene=feed`；后端根据传入的 `user_id` 返回 `liked_by_me`，请求失败时不使用本地 demo 数据兜底。
+- 后端不提供浏览数字段；评论数以后端评论表实时派生的 `comment_count` 为准，口径为主评论 + 一层回复。
 - 点赞调用 `POST /posts/{post_id}/like?user_id=<userId>`，取消点赞调用 `DELETE /posts/{post_id}/like?user_id=<userId>`。
-- 点击转发符号会复制帖子列表链接，并显示 `✓ 链接复制成功！`，提示 3 秒后自动消失。
-- 评论区点击后按需调用 `GET /posts/{post_id}/comments?user_id=<userId>&sort=default|latest`；默认排序按点赞优先，最新排序按发布时间优先。
+- 评论列表调用 `GET /posts/{post_id}/comments?user_id=<userId>&sort=default|latest`；默认排序按点赞优先，最新排序按发布时间优先。
 - 发表评论 / 回复调用 `POST /posts/{post_id}/comments?user_id=<userId>`，回复只支持挂在主评论下的一层结构；评论点赞调用 `POST /posts/{post_id}/comments/{comment_id}/like?user_id=<userId>`，取消点赞调用对应 `DELETE`。
-- 发布提问暂为可关闭的占位弹窗。
-- 帖子页 `最新` tab 暂未实现并保持禁用，不触发额外请求；右侧推荐关注暂未开放。
 - SSE 流式回答接口已预留，若部署到 Nginx 反代请保持 `proxy_buffering off`（后端响应已带 `X-Accel-Buffering: no`）。
 
 ## 测试

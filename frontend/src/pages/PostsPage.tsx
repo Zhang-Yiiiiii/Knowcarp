@@ -256,7 +256,7 @@ function RecommendationList({
                     apiBaseUrl={apiBaseUrl}
                     userId={userId}
                     post={post}
-                    variant={bodyExpanded ? 'expanded' : 'inline'}
+                    showCollapse={bodyExpanded}
                     onComment={onComment}
                     onCollapseFullText={bodyExpanded ? onCollapseBody : undefined}
                     onInteractionChange={onInteractionChange}

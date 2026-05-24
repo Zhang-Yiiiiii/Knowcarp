@@ -9,7 +9,7 @@ interface PostActionsProps {
   apiBaseUrl: string
   userId: string
   post: PostViewModel
-  variant?: 'inline' | 'expanded'
+  showCollapse?: boolean
   onComment: (post: PostViewModel) => void
   onCollapseFullText?: () => void
   onInteractionChange?: (state: {
@@ -24,7 +24,7 @@ export function PostActions({
   apiBaseUrl,
   userId,
   post,
-  variant = 'inline',
+  showCollapse = false,
   onComment,
   onCollapseFullText,
   onInteractionChange,
@@ -82,12 +82,14 @@ export function PostActions({
 
   return (
     <div
-      className={`post-actions${variant === 'expanded' ? ' post-actions--expanded' : ''}`}
-      aria-label={variant === 'expanded' ? `全文阅读操作：${post.title}` : '帖子操作'}
+      className="post-actions"
+      aria-label={`帖子操作：${post.title}`}
     >
       <button
         aria-pressed={post.likedByMe}
-        className={`post-action-button${post.likedByMe ? ' post-action-button--active' : ''}`}
+        className={`post-action-button post-action-button--like${
+          post.likedByMe ? ' post-action-button--active' : ''
+        }`}
         disabled={isUpdating}
         type="button"
         onClick={handleLike}
@@ -96,29 +98,33 @@ export function PostActions({
       </button>
       <button
         aria-expanded={post.commentsExpanded}
-        className={`post-action-button${post.commentsExpanded ? ' post-action-button--active' : ''}`}
+        className={`post-action-button post-action-button--comment${
+          post.commentsExpanded ? ' post-action-button--active' : ''
+        }`}
         type="button"
         onClick={() => onComment(post)}
       >
         💬 {post.commentCount}
       </button>
-      <button
-        aria-label="转发"
-        className="post-action-button"
-        type="button"
-        onClick={handleShare}
-      >
-        ↗
-      </button>
-      {variant === 'expanded' ? (
+      <span className="post-actions-right">
         <button
-          className="post-action-button post-action-button--collapse"
+          aria-label="转发"
+          className="post-action-button post-action-button--share"
           type="button"
-          onClick={onCollapseFullText}
+          onClick={handleShare}
         >
-          收起
+          ↗
         </button>
-      ) : null}
+        {showCollapse ? (
+          <button
+            className="post-action-button post-action-button--collapse"
+            type="button"
+            onClick={onCollapseFullText}
+          >
+            收起
+          </button>
+        ) : null}
+      </span>
       {shareMessage ? (
         <span className="post-share-status" role="status">
           {shareMessage}
