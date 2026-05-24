@@ -16,6 +16,7 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 
 - [docs/project-guide.md](docs/project-guide.md) — 后端整体设计与开发指引
 - [docs/api-contract.md](docs/api-contract.md) — 冻结的对外接口契约（前后端联调以此为准）
+- [docs/post.md](docs/post.md) — 帖子 Post 模块实现说明（后端接口、SQLite、推荐适配、前端调用）
 - [docs/recommendation-design.md](docs/recommendation-design.md) — 推荐系统方案设计稿
 - [docs/reco-integration-contract.md](docs/reco-integration-contract.md) — 推荐与帖子后端 / 前端的集成契约
 - [frontend/README.md](frontend/README.md) — 前端独立说明
@@ -62,6 +63,7 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 - [eval/questions.json](eval/questions.json)：样例评测问题。
 - [eval/reco/](eval/reco/)：推荐系统离线评估 driver 与结果报告。
 - [docs/api-contract.md](docs/api-contract.md)：冻结的一期接口契约文档。
+- [docs/post.md](docs/post.md)：帖子 Post 模块实现说明，按代码梳理接口、SQLite 表、推荐适配、前端调用和测试覆盖。
 - [docs/recommendation-design.md](docs/recommendation-design.md)：推荐系统方案设计稿。
 - [docs/reco-integration-contract.md](docs/reco-integration-contract.md)：推荐与帖子后端 / 前端集成契约。
 

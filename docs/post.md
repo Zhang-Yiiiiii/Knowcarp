@@ -1,0 +1,258 @@
+# 帖子 Post 模块说明
+
+## 文档目的
+
+本文档说明 KnowCarp 当前帖子模块的真实实现状态，主要面向后端、前端和联调开发。事实来源以代码为准，重点覆盖帖子信息流、单帖详情、点赞、评论、回复、评论点赞、推荐适配和前端调用链。
+
+帖子模块当前仍是 MVP：已有 SQLite 最小帖子库和互动接口，可以支撑前端 `/posts` 页面联调；尚未实现真实帖子发布、管理后台、阅读 / 点击埋点和完整个性化行为闭环。
+
+## 代码入口
+
+| 位置 | 职责 |
+| --- | --- |
+| `backend/app/api/endpoints/recommendations.py` | 暴露 `GET /reco/recommendations`，返回帖子信息流。 |
+| `backend/app/api/endpoints/posts.py` | 暴露单帖详情、帖子点赞、评论、回复和评论点赞接口。 |
+| `backend/app/persistence/post_store.py` | SQLite 持久化层，管理帖子、点赞、评论和种子数据。 |
+| `backend/app/models/schemas.py` | 帖子和推荐接口的 Pydantic 请求 / 响应模型。 |
+| `backend/app/reco/online.py` | 把真实帖子库适配到推荐流水线，提供向量召回和热度兜底。 |
+| `backend/app/reco/pipeline.py` | 推荐流水线：多路召回、加权排序、重排过滤、生成推荐理由。 |
+| `frontend/src/api/chatApi.ts` | `fetchRecommendations` 封装推荐信息流请求。 |
+| `frontend/src/api/postsApi.ts` | 封装帖子点赞、评论读取、评论发布和评论点赞请求。 |
+| `frontend/src/pages/PostsPage.tsx` | 帖子页主界面，加载推荐流并管理正文、评论展开状态。 |
+| `frontend/src/features/posts/` | 帖子操作栏、评论区和占位弹窗组件。 |
+| `tests/test_posts_api.py` | 后端帖子接口和持久化行为测试。 |
+| `tests/test_reco_api.py` | 推荐接口契约和在线流水线接入测试。 |
+| `frontend/src/api/postsApi.test.ts` | 前端帖子 API 封装测试。 |
+
+## 后端接口
+
+### 推荐信息流
+
+`GET /reco/recommendations?user_id=<user_id>&limit=10&scene=feed`
+
+- `user_id` 可选；缺省时推荐流水线使用 `"anonymous"`，帖子用户态读取时不带用户 ID，因此 `liked_by_me=false`。
+- `limit` 默认 `10`，FastAPI 校验范围为 `1` 到 `50`。
+- `scene` 当前只接受 `feed`，端点内部暂时丢弃该参数，保留给后续场景扩展。
+- 端点先调用 `RecommendationPipeline.recommend()` 得到推荐 ID、标题、板块、分数和理由，再用 `PostStore.get_post()` 补齐正文、作者、点赞数、评论数和当前用户点赞状态。
+
+返回字段由 `RecommendationResponse` / `RecoItemModel` 定义：
+
+| 字段 | 说明 |
+| --- | --- |
+| `post_id` | 帖子 ID。 |
+| `title` | 帖子标题。 |
+| `board` | 板块标识，例如 `social`、`service`、`dorm`。 |
+| `reco_score` | 推荐排序分，保留 6 位小数。 |
+| `reason` | 推荐理由，例如“根据你的搜索与阅读兴趣推荐”“近期热门”“最新发布”。 |
+| `content` | 帖子正文；推荐项失配时可能为空。 |
+| `author_name` | 作者展示名；推荐项失配时可能为空。 |
+| `like_count` | 帖子点赞数。 |
+| `comment_count` | 评论总数，口径为主评论 + 一层回复。 |
+| `liked_by_me` | 当前用户是否已点赞。 |
+
+### 单帖详情
+
+`GET /posts/{post_id}?user_id=<user_id>`
+
+- `user_id` 可选，传入后返回当前用户点赞状态。
+- 未找到帖子时返回 `404`，错误信息为“帖子不存在。”。
+- 详情响应由 `PostDetailResponse` 定义，包含 `post_id`、`title`、`board`、`content`、`author_name`、`created_at`、`like_count`、`comment_count`、`liked_by_me`。
+
+### 帖子点赞
+
+`POST /posts/{post_id}/like?user_id=<user_id>`
+
+`DELETE /posts/{post_id}/like?user_id=<user_id>`
+
+- `user_id` 必填，长度为 `1` 到 `100`；缺失时 FastAPI 返回 `422`。
+- 点赞和取消点赞都按 `(post_id, user_id)` 幂等处理。
+- 重复点赞不会重复增加 `like_count`；重复取消点赞不会继续减少计数。
+- 未找到帖子时返回 `404`。
+
+响应由 `PostInteractionResponse` 定义，返回最新 `post_id`、`like_count`、`comment_count`、`liked_by_me`。
+
+### 评论列表
+
+`GET /posts/{post_id}/comments?user_id=<user_id>&sort=default`
+
+- `user_id` 可选，传入后返回每条评论 / 回复的 `liked_by_me`。
+- `sort` 支持 `default` 和 `latest`。
+- `default` 排序：`like_count DESC, created_at DESC, comment_id ASC`。
+- `latest` 排序：`created_at DESC, comment_id ASC`。
+- 只返回主评论及其一层回复；当前不支持三级嵌套展示。
+- 未找到帖子时返回 `404`。
+
+评论列表响应由 `PostCommentListResponse` 定义：
+
+| 字段 | 说明 |
+| --- | --- |
+| `post_id` | 当前帖子 ID。 |
+| `sort` | 实际排序方式。 |
+| `items` | 主评论列表，每条主评论的 `replies` 包含一层回复。 |
+
+单条评论 / 回复由 `PostCommentResponse` 定义，包含 `comment_id`、`post_id`、`parent_comment_id`、`author_name`、`content`、`created_at`、`like_count`、`liked_by_me`、`reply_count`、`replies`、`post_comment_count`。
+
+### 发布评论或回复
+
+`POST /posts/{post_id}/comments?user_id=<user_id>`
+
+请求体：
+
+```json
+{
+  "content": "这个提醒很实用。",
+  "parent_comment_id": null
+}
+```
+
+- `user_id` 必填，长度为 `1` 到 `100`。
+- `content` 必填，长度为 `1` 到 `1000`，持久化前会执行 `strip()`。
+- `parent_comment_id=null` 时创建主评论。
+- `parent_comment_id` 指向主评论时创建一层回复。
+- 如果 `parent_comment_id` 指向一条回复，后端抛出 `ValueError` 并由端点转为 `422`，错误信息为“回复只能挂在主评论下。”。
+- 未找到帖子或父评论时返回 `404`。
+- 新评论作者名由 `PostStore._author_name_for_user()` 从 `user_id.strip()` 派生；空字符串兜底为“校园同学”。
+
+发布成功后返回新评论对象，并带 `post_comment_count`，表示该帖当前真实评论总数。评论列表接口返回的已有评论中，该字段通常为 `null`。
+
+### 评论点赞
+
+`POST /posts/{post_id}/comments/{comment_id}/like?user_id=<user_id>`
+
+`DELETE /posts/{post_id}/comments/{comment_id}/like?user_id=<user_id>`
+
+- `user_id` 必填，长度为 `1` 到 `100`。
+- 点赞和取消点赞按 `(comment_id, user_id)` 幂等处理。
+- 未找到帖子或评论时返回 `404`。
+- 响应由 `PostCommentInteractionResponse` 定义，包含 `comment_id`、`post_id`、`like_count`、`liked_by_me`。
+
+## SQLite 持久化
+
+帖子模块使用 `Settings.app_sqlite_path` 指向的业务库，默认路径为 `data/state/knowcarp.sqlite3`。`PostStore._connect()` 会创建父目录、开启 `row_factory`，并执行 `PRAGMA foreign_keys = ON`。
+
+`PostStore._ensure_schema()` 首次访问时创建以下表：
+
+| 表 | 主键 | 作用 |
+| --- | --- | --- |
+| `posts` | `post_id` | 保存帖子基础信息、作者、创建时间、点赞数和评论数字段。 |
+| `post_likes` | `(post_id, user_id)` | 保存用户对帖子的点赞状态。 |
+| `post_comments` | `comment_id` | 保存主评论和一层回复，通过 `parent_comment_id` 表示父评论。 |
+| `post_comment_likes` | `(comment_id, user_id)` | 保存用户对评论 / 回复的点赞状态。 |
+
+索引：
+
+- `idx_posts_feed_order`：按 `created_at DESC, like_count DESC` 支持信息流排序。
+- `idx_post_comments_post_parent`：按 `post_id, parent_comment_id, like_count DESC, created_at DESC` 支持评论区查询。
+
+计数规则：
+
+- `like_count` 存在 `posts` 和 `post_comments` 表中，点赞 / 取消点赞时增减。
+- `posts.comment_count` 在创建评论时会自增，但公开读取时以 `SELECT COUNT(*) FROM post_comments WHERE post_id = ?` 的实时结果为准。
+- 因此接口侧 `comment_count` 的真实口径是评论表中的主评论 + 一层回复总数，测试要求它与评论区加载出的条目数量一致。
+
+## 种子数据
+
+`PostStore` 会在建表后调用 `_seed_missing_posts()` 和 `_seed_comments_for_posts()` 写入本地演示数据。
+
+当前内置三条帖子：
+
+| 默认 `post_id` | `board` | 标题 | 作者 |
+| --- | --- | --- | --- |
+| `post-library-seat` | `social` | `华工帮室友对象（女生）` | `帮室友把关` |
+| `post-service-print` | `service` | `在华工，风也替我们慢下来` | `我生活你主演` |
+| `post-dorm-repair` | `dorm` | `宿舍水电报修入口和处理时段整理` | `宿舍互助员` |
+
+种子规则：
+
+- 以标题判断是否已存在同一演示帖；同标题已存在时不重复插入，也不覆盖原行。
+- 默认 `post_id` 被占用但标题不存在时，使用 `-seed-2`、`-seed-3` 等后缀生成可用 ID。
+- 演示评论只会为本次新插入的种子帖子写入；如果帖子因同标题已存在而跳过，不会补写该帖的演示评论。
+- 插入种子评论时会重新映射帖子 ID 和父评论 ID，避免默认 ID 冲突导致评论挂错帖子。
+
+## 推荐流水线适配
+
+推荐端点依赖 `get_reco_pipeline()`。该依赖按 `PostStore` 实例 ID 缓存在线推荐流水线，并用锁避免并发首请求重复构建缓存。
+
+`build_online_pipeline()` 的实际行为：
+
+1. 用 `PostStoreRepository` 把 `PostStore` 适配成推荐核心需要的 `PostRepository`。
+2. 尝试构造 `OnlineVectorRecall`：
+   - 模型路径取 `RECO_BGE_MODEL_PATH`，否则取 `settings.embedding_model`。
+   - 只有本地路径存在时才启用，避免请求时联网下载模型。
+   - 用户向量来自 `logs/query_log.jsonl` 中同一 `user_id` 的历史 `question`。
+   - 帖子向量来自 `title + content`。
+3. 无法构造向量召回时，自动降级到 `OnlinePopularityRecall`。
+4. 总是加入热度 / 新鲜度兜底召回。
+5. 当前 `NoReadBehaviorRepository` 返回空集合，因为系统尚无帖子阅读埋点，不过滤已读帖子。
+
+`RecommendationPipeline` 使用默认权重：
+
+| 信号 | 权重 | 推荐理由 |
+| --- | --- | --- |
+| `vector` | `1.0` | `根据你的搜索与阅读兴趣推荐` |
+| `popularity` | `0.3` | `近期热门` |
+| `freshness` | `0.1` | `最新发布` |
+
+在线流水线设置 `max_per_board=3`，避免单个板块占满推荐列表。
+
+## 前端调用链
+
+帖子页入口是 `frontend/src/pages/PostsPage.tsx`：
+
+- 页面加载时调用 `fetchRecommendations(baseUrl, { userId, limit: 10, scene: "feed" })`。
+- 请求失败时展示错误提示，不回退到前端假数据。
+- 推荐流状态中保存 `baseUrl` 和 `userId`；当设置页修改后端地址或用户标识时，旧请求结果不会错误覆盖新状态。
+- 帖子标题只作为文本展示，不跳转详情页。
+- 正文过长时先展示预览，点击“阅读全文”只展开当前卡片正文。
+- 点击评论后按需加载该帖评论区；评论区支持默认 / 最新排序、发表评论、回复、评论点赞和收起。
+- 点赞、评论数、`liked_by_me` 等用户态会在前端本地状态中按接口返回值同步更新。
+- “发布提问”当前是可关闭的占位弹窗，未接入发帖接口。
+- “最新”帖子 tab 当前禁用，右侧推荐关注也是静态占位。
+
+前端 API 封装：
+
+| 函数 | 接口 |
+| --- | --- |
+| `fetchRecommendations()` | `GET /reco/recommendations` |
+| `setPostLiked()` | `POST / DELETE /posts/{post_id}/like` |
+| `fetchPostComments()` | `GET /posts/{post_id}/comments` |
+| `createPostComment()` | `POST /posts/{post_id}/comments` |
+| `setPostCommentLiked()` | `POST / DELETE /posts/{post_id}/comments/{comment_id}/like` |
+
+## 测试覆盖
+
+后端测试重点：
+
+- `tests/test_posts_api.py` 验证详情、种子数据、ID 冲突、帖子点赞幂等、评论列表、评论数口径、排序、发评论、回复层级限制、评论点赞幂等和错误码。
+- `tests/test_reco_api.py` 验证推荐接口字段契约、匿名用户、`limit` 校验、空库种子注入和在线流水线接入。
+- `tests/test_reco_pipeline.py`、`tests/test_reco_ranking.py` 等验证推荐核心与帖子后端解耦后的召回、排序和重排行为。
+
+前端测试重点：
+
+- `frontend/src/api/postsApi.test.ts` 验证帖子互动接口使用正确 URL、查询参数、HTTP 方法和请求体。
+- `frontend/src/pages/PostsPage.test.tsx` 验证帖子页渲染、错误状态和互动流程。
+
+推荐验证命令：
+
+```bash
+pytest tests/test_posts_api.py tests/test_reco_api.py tests/test_reco_pipeline.py
+cd frontend && npm run test -- postsApi PostsPage
+```
+
+如果改动接口字段或前端联调行为，还需要同步运行：
+
+```bash
+pytest
+cd frontend && npm run test
+cd frontend && npm run lint
+cd frontend && npm run build
+```
+
+## 已知边界
+
+- 没有真实发帖接口，前端发布入口仍是占位弹窗。
+- 没有帖子阅读 / 点击埋点，在线推荐无法过滤已读帖子，也缺少真实推荐训练信号。
+- 没有真实用户资料表，评论作者名临时使用 `user_id` 派生。
+- 没有后台审核、删除、编辑、分页加载评论等管理能力。
+- `posts.comment_count` 字段会随写入自增，但公开读取以评论表实时计数为准；维护时应避免只看表字段判断真实评论数。
+- 向量召回只在本地模型路径存在时启用；否则走热度 / 新鲜度兜底，避免运行期联网下载模型。
