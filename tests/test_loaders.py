@@ -6,6 +6,10 @@ import sys
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR / "backend"))
 
+from app.ingest.loader_strategy import CsvFaqLoaderStrategy
+from app.ingest.loader_strategy import FaqJsonLoaderStrategy
+from app.ingest.loader_strategy import NormalizedJsonLoaderStrategy
+from app.ingest.loader_strategy import RawFileLoaderStrategy
 from app.ingest.loader_strategies import build_default_loader_registry
 from app.ingest.loaders import load_documents
 
@@ -134,6 +138,11 @@ def test_loader_registry_routes_json_payload_strategies(
     )
 
     registry = build_default_loader_registry()
+    assert isinstance(registry.resolve_strategy(faq_path), FaqJsonLoaderStrategy)
+    assert isinstance(
+        registry.resolve_strategy(schedule_path),
+        NormalizedJsonLoaderStrategy,
+    )
     faq_documents = registry.load_documents_for_path(faq_path)
     schedule_documents = registry.load_documents_for_path(schedule_path)
 
@@ -154,8 +163,20 @@ def test_loader_registry_supports_csv_faq_documents(tmp_path: Path) -> None:
     )
 
     registry = build_default_loader_registry()
+    assert isinstance(registry.resolve_strategy(csv_path), CsvFaqLoaderStrategy)
     documents = registry.load_documents_for_path(csv_path)
 
     assert len(documents) == 1
     assert documents[0].metadata["faq_index"] == 1
     assert "答案：23:30" in documents[0].text
+
+
+def test_loader_registry_routes_raw_files_by_strategy(tmp_path: Path) -> None:
+    """Route raw files to the raw file loader strategy."""
+
+    text_path = tmp_path / "notice.txt"
+    text_path.write_text("今晚宿舍停水通知。", encoding="utf-8")
+
+    registry = build_default_loader_registry()
+
+    assert isinstance(registry.resolve_strategy(text_path), RawFileLoaderStrategy)
