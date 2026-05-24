@@ -328,8 +328,9 @@ python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8011
 帖子页左侧调用 `GET /reco/recommendations?user_id=<user_id>&limit=10&scene=feed&sort=recommended`。
 当前接口走在线推荐流水线，并返回 `items` 数组，每条包含 `post_id`、`title`、
 `board`、`reco_score`、`reason`、`content`、`author_name`、`like_count`、
-`comment_count`、`liked_by_me` 和 `created_at`。`sort=latest` 时按帖子发布时间倒序
-返回真实帖子库数据。本地 bge 模型可用时会使用同一 `user_id` 最近 20 条搜索日志做语义召回；
+`comment_count`、`liked_by_me` 和 `created_at`。`sort=hot` 时按
+`like_count * 3 + read_count * 2 + comment_count * 4` 返回全局热门帖子；
+`sort=latest` 时按帖子发布时间倒序返回真实帖子库数据。本地 bge 模型可用时会使用同一 `user_id` 最近 20 条搜索日志做语义召回；
 不可用时自动降级到热度 / 新鲜度兜底。`POST /posts/events` 会记录曝光、阅读全文、
 评论展开和点赞成功事件；其中 `read`、`comment_open`、`like` 会用于过滤已消费帖子，
 并在向量召回可用时增强用户兴趣文本。聊天页新问题写入 `logs/query_log.jsonl` 后，
@@ -411,7 +412,7 @@ python scripts/build_index.py
 7. 用 Postman、PowerShell 或前端页面调用 `/chat/messages`。
 8. 如需模拟 ChatGPT 风格体验，再调用 `/chat/messages/stream`。
 9. 调用 `/qa/hot-questions` 展示查询统计。
-10. 打开前端 `/posts` 页面，验证推荐信息流、曝光 / 阅读 / 评论展开 / 点赞埋点、点赞、评论、回复和评论点赞。
+10. 打开前端 `/posts` 页面，验证推荐 / 热门 / 最新信息流、曝光 / 阅读 / 评论展开 / 点赞埋点、点赞、评论、回复和评论点赞。
 
 ## 12. 当前结构整理说明
 

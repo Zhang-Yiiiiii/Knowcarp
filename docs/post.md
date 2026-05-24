@@ -47,7 +47,7 @@
 | `title` | 帖子标题。 |
 | `board` | 板块标识，例如 `social`、`service`、`dorm`。 |
 | `reco_score` | 推荐排序分，保留 6 位小数。 |
-| `reason` | 推荐理由，例如“根据你的搜索与阅读兴趣推荐”“近期热门”“最新发布”。 |
+| `reason` | 推荐理由，例如“根据你的搜索与阅读兴趣推荐”“近期热门”“热门互动”“最新发布”。 |
 | `content` | 帖子正文；推荐项失配时可能为空。 |
 | `author_name` | 作者展示名；推荐项失配时可能为空。 |
 | `author_user_id` | 作者用户标识；用户发布帖为发布时的 `user_id`，种子帖通常为 `null`。 |
@@ -159,6 +159,29 @@
 
 帖子模块使用 `Settings.app_sqlite_path` 指向的业务库，默认路径为 `data/state/knowcarp.sqlite3`。`PostStore._connect()` 会创建父目录、开启 `row_factory`，并执行 `PRAGMA foreign_keys = ON`。
 
+### 帖子基础对象字段
+
+后端持久化层的帖子基础对象对应 `PostRecord`，由 `posts` 表字段和少量实时派生字段组成。推荐信息流、热门信息流、最新信息流和单帖详情都会基于这组字段返回帖子内容。
+
+| 字段 | 来源 | 说明 |
+| --- | --- | --- |
+| `post_id` | `posts.post_id` | 帖子唯一 ID，种子帖使用固定 ID，用户发布帖使用 `post-<uuid>` 格式。 |
+| `board` | `posts.board` | 板块标识，例如 `general`、`social`、`dorm`、`service`、`library`。 |
+| `title` | `posts.title` | 帖子标题；用户发布时限制 1 到 40 字。 |
+| `content` | `posts.content` | 帖子正文；用户发布时限制 1 到 1500 字。 |
+| `author_name` | `posts.author_name` | 作者展示名；用户发布帖由 `user_id` 派生，种子帖来自种子文件。 |
+| `author_user_id` | `posts.author_user_id` | 作者用户标识；用户发布帖等于发布时的 `user_id`，种子帖通常为 `null`。 |
+| `created_at` | `posts.created_at` | 帖子发布时间，ISO 8601 字符串。 |
+| `like_count` | `posts.like_count` | 帖子点赞数，帖子点赞 / 取消点赞时同步增减。 |
+| `comment_count` | 实时派生 | 公开接口以评论表实时统计为准，口径为主评论 + 一层回复总数。 |
+| `liked_by_me` | 实时派生 | 当前请求用户是否已点赞；只有请求传入 `user_id` 时才可能为 `true`。 |
+
+说明：
+
+- `reco_score` 和 `reason` 不是帖子基础字段，而是推荐接口为了展示排序结果补充的字段。
+- `sort=hot` 的热度分数不落库，接口请求时按 `like_count * 3 + read_count * 2 + comment_count * 4` 实时计算。
+- `read_count` 不在 `posts` 表中保存，来自 `post_events` 中 `event_type='read'` 的行为记录。
+
 `PostStore._ensure_schema()` 首次访问时创建以下表：
 
 | 表 | 主键 | 作用 |
@@ -174,6 +197,7 @@
 - `idx_posts_feed_order`：按 `created_at DESC, like_count DESC` 支持信息流排序。
 - `idx_post_comments_post_parent`：按 `post_id, parent_comment_id, like_count DESC, created_at DESC` 支持评论区查询。
 - `idx_post_events_user_type_post`：按 `user_id, event_type, post_id` 支持推荐过滤已消费帖子。
+- `idx_post_events_type_post`：按 `event_type, post_id` 支持热门排序统计阅读全文次数。
 
 计数规则：
 
@@ -243,17 +267,19 @@
 帖子页入口是 `frontend/src/pages/PostsPage.tsx`：
 
 - 页面加载时调用 `fetchRecommendations(baseUrl, { userId, limit: 10, scene: "feed", sort: "recommended" })`。
+- 点击“热门”帖子 tab 后调用同一接口并传 `sort: "hot"`，由后端按点赞、阅读全文和评论的加权热度倒序返回。
 - 点击“最新”帖子 tab 后调用同一接口并传 `sort: "latest"`，由后端按帖子发布时间倒序返回。
 - 打开“显示已读/互动过的帖子”开关后，推荐 tab 会传 `disableConsumedFilter: true`，接口请求带 `disable_consumed_filter=true`，用于本地调试已消费过滤前后的推荐结果。
+- “显示已读/互动过的帖子”开关只在推荐 tab 生效；热门和最新 tab 会禁用该开关，且请求不带 `disable_consumed_filter=true`。
 - 推荐列表加载成功后批量上报 `impression`；点击“阅读全文”上报 `read`；展开评论区上报 `comment_open`；点赞成功后上报 `like`。
 - 请求失败时展示错误提示，不回退到前端假数据。
 - 推荐流状态中保存 `baseUrl` 和 `userId`；当设置页修改后端地址或用户标识时，旧请求结果不会错误覆盖新状态。
 - 卡片头部展示作者和 `created_at` 发布时间，前端按 `Asia/Shanghai` 格式化为年月日时分秒。
 - 帖子标题只作为文本展示，不跳转详情页。
-- 正文过长时先展示预览，点击“阅读全文”只展开当前卡片正文。
+- 帖子正文按用户输入保留换行展示；正文过长时先展示预览，点击“阅读全文”只展开当前卡片正文。
 - 点击评论后按需加载该帖评论区；评论区支持默认 / 最新排序、发表评论、回复、评论点赞和收起。
 - 点赞、评论数、`liked_by_me` 等用户态会在前端本地状态中按接口返回值同步更新。
-- “发布提问”当前是可关闭的占位弹窗，未接入发帖接口。
+- “发布提问”打开非全屏发布子界面，发布成功后把新帖插入当前信息流顶部。
 - 右侧推荐关注当前是静态占位。
 
 前端 API 封装：
@@ -278,7 +304,7 @@
 前端测试重点：
 
 - `frontend/src/api/postsApi.test.ts` 验证帖子互动和埋点接口使用正确 URL、查询参数、HTTP 方法和请求体。
-- `frontend/src/pages/PostsPage.test.tsx` 验证帖子页渲染、错误状态、互动流程和关键行为埋点。
+- `frontend/src/pages/PostsPage.test.tsx` 验证帖子页渲染、错误状态、互动流程、帖子正文换行展示样式和关键行为埋点。
 
 推荐验证命令：
 
@@ -298,7 +324,7 @@ cd frontend && npm run build
 
 ## 已知边界
 
-- 没有真实发帖接口，前端发布入口仍是占位弹窗。
+- 当前发布入口已接入真实发帖接口，但尚未支持帖子编辑、草稿、图片附件和审核流程。
 - 行为埋点已覆盖曝光、阅读全文、评论展开和点赞成功；尚未记录停留时长、分享、评论发布等更细粒度信号。
 - 没有真实用户资料表，评论作者名临时使用 `user_id` 派生。
 - 没有后台审核、删除、编辑、分页加载评论等管理能力。
