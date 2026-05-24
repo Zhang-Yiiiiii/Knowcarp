@@ -51,7 +51,7 @@ KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 F
 
 ```text
 原始文档(data/raw)
-    -> loaders.py 装载文档
+    -> loaders.py 扫描文件并委派 loader_strategy/
   -> index_service.py 配置切分器并建索引
     -> data/index 持久化索引
     -> 用户发送 chat message
@@ -71,7 +71,15 @@ KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 F
   负责读取 `.env`，统一管理模型参数、索引路径、分块参数等。
 
 - [backend/app/ingest/loaders.py](backend/app/ingest/loaders.py)
-  负责加载 FAQ JSON/CSV 和普通文档。
+  负责作为稳定入口扫描 `data/raw`，并把不同文件上下文委派给
+  `loader_strategy/` 下的具体策略实现。
+
+- [backend/app/ingest/loader_strategy/](backend/app/ingest/loader_strategy/)
+  负责文档导入阶段的策略路由与多态实现：`base.py` 定义
+  `LoaderContext` 与策略抽象基类，`registry.py` 按文件上下文选择策略，
+  `faq_json.py`、`normalized_json.py`、`faq_csv.py`、`raw_file.py`
+  负责各自类型的加载逻辑，`helpers.py` 承载共享 metadata / sidecar
+  处理辅助函数。
 
 - [backend/app/services/index_service.py](backend/app/services/index_service.py)
   负责初始化 LlamaIndex、构建索引以及加载持久化索引。
@@ -186,6 +194,60 @@ KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 F
 - `.docx`
 
 所有文档默认从 [data/raw](data/raw) 递归扫描。
+
+### 4.4 结构化 JSON 文档
+
+除 FAQ JSON 外，当前 ingest 还支持“normalized JSON document” 形态，
+用于把课表、公告、考试资料索引说明等结构化产物直接映射为
+`Document(text + metadata)`。
+
+支持的最小形态包括：
+
+```json
+{
+  "documents": [
+    {
+      "title": "计算机学院 2025-2026-2 课表",
+      "content": "周一 1-2 节 数据结构与算法，A3-301。",
+      "metadata": {
+        "document_kind": "schedule",
+        "term": "2025-2026-2"
+      },
+      "excluded_embed_metadata_keys": ["term"],
+      "excluded_llm_metadata_keys": ["source_path"]
+    }
+  ]
+}
+```
+
+约定如下：
+
+- `text` 存在时优先直接作为正文。
+- 若没有 `text`，则由 `title` 与 `content` 组合生成正文。
+- `metadata` 中的字段会并入最终 Document metadata。
+- `excluded_embed_metadata_keys` 与 `excluded_llm_metadata_keys`
+  用于声明哪些 metadata 字段不参与 embedding 或不传给 LLM。
+
+### 4.5 Raw 文件 sidecar metadata
+
+对 `.txt`、`.md`、`.pdf`、`.docx` 这类 raw 文件，当前支持同名
+`.metadata.json` sidecar 文件补充结构化 metadata。
+
+例如：
+
+```text
+notice.txt
+notice.txt.metadata.json
+```
+
+sidecar 可用于补充：
+
+- `data_source`
+- `document_kind`
+- `published_at`
+- 以及 exclusion 配置
+
+这样可以在不改原始文件正文的前提下，把结构化字段保留到索引与后续检索阶段。
 
 ## 5. 环境配置
 
