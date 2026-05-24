@@ -12,7 +12,7 @@
 | --- | --- |
 | `backend/app/api/endpoints/recommendations.py` | 暴露 `GET /reco/recommendations`，返回帖子信息流。 |
 | `backend/app/api/endpoints/posts.py` | 暴露单帖详情、帖子点赞、评论、回复、评论点赞和行为埋点接口。 |
-| `backend/app/persistence/post_store.py` | SQLite 持久化层，管理帖子、点赞、评论、行为埋点和种子数据。 |
+| `backend/app/persistence/post_store.py` | SQLite 持久化层，管理帖子、点赞、评论、行为埋点，并从种子文件读取本地演示数据。 |
 | `backend/app/models/schemas.py` | 帖子和推荐接口的 Pydantic 请求 / 响应模型。 |
 | `backend/app/reco/online.py` | 把真实帖子库适配到推荐流水线，提供向量召回和热度兜底。 |
 | `backend/app/reco/pipeline.py` | 推荐流水线：多路召回、加权排序、重排过滤、生成推荐理由。 |
@@ -156,9 +156,16 @@
 
 ## 种子数据
 
-`PostStore` 会在建表后调用 `_seed_missing_posts()` 和 `_seed_comments_for_posts()` 写入本地演示数据。
+`PostStore` 会在建表后读取帖子种子文件，并调用 `_seed_missing_posts()` 和 `_seed_comments_for_posts()` 写入本地演示数据。默认文件为 `data/seed/posts.json`，可通过环境变量 `POST_SEED_DATA_PATH` 覆盖。该文件不放在 `data/raw` 下，避免被知识库索引流程当作 RAG 原始资料导入。
 
-当前内置三条帖子：
+种子文件要求包含两个顶层数组：
+
+- `posts`：每条帖子包含 `post_id`、`board`、`title`、`content`、`author_name`、`created_at`、`like_count`、`comment_count`。
+- `comments`：每条评论包含 `comment_id`、`post_id`、`parent_comment_id`、`author_name`、`content`、`created_at`、`like_count`。
+
+如果种子文件缺失、JSON 解析失败或字段结构不合法，首次访问帖子相关功能时会直接抛出明确错误，不再静默使用代码内置兜底数据。
+
+当前默认种子文件包含三条帖子：
 
 | 默认 `post_id` | `board` | 标题 | 作者 |
 | --- | --- | --- | --- |

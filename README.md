@@ -59,6 +59,7 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 - [scripts/build_index.py](scripts/build_index.py)：命令行索引构建脚本。
 - [scripts/ask.py](scripts/ask.py)：命令行聊天脚本。
 - [data/raw](data/raw)：原始测试文档目录。
+- [data/seed](data/seed)：帖子页本地演示种子数据目录，不参与 RAG 知识库索引。
 - [data/index](data/index)：本地持久化索引目录。
 - [eval/questions.json](eval/questions.json)：样例评测问题。
 - [eval/reco/](eval/reco/)：推荐系统离线评估 driver 与结果报告。
@@ -159,7 +160,7 @@ Hugging Face 网络请求。
 | `APP_SQLITE_PATH` | `data/state/knowcarp.sqlite3` | 业务状态库，保存会话摘要、消息历史、最小帖子库、帖子点赞、评论、回复和评论点赞等数据。 |
 | `CHECKPOINT_SQLITE_PATH` | `data/state/langgraph_checkpoint.sqlite3` | LangGraph checkpoint 库，用于保存 Agent 运行过程中的线程状态，支持按 `conversation_id` 延续上下文。 |
 
-`APP_SQLITE_PATH` 对应的是前端和 HTTP API 主要会看到的业务数据；例如首次访问帖子信息流时，后端会按标题补齐缺失的内置校园示例帖子。若默认 `post_id` 已被其他帖子占用，后端会为示例帖自动选择新的 `post_id`，不覆盖既有数据。`CHECKPOINT_SQLITE_PATH` 主要服务 Agent 运行。
+`APP_SQLITE_PATH` 对应的是前端和 HTTP API 主要会看到的业务数据；例如首次访问帖子信息流时，后端会读取 [data/seed/posts.json](data/seed/posts.json)，并按标题补齐缺失的校园示例帖子。若默认 `post_id` 已被其他帖子占用，后端会为示例帖自动选择新的 `post_id`，不覆盖既有数据。种子文件路径可通过 `POST_SEED_DATA_PATH` 覆盖；文件缺失、JSON 解析失败或字段结构不合法时会直接报错。`CHECKPOINT_SQLITE_PATH` 主要服务 Agent 运行。
 
 两个路径都可以在 [/.env](.env) 中覆盖。若删除这些 SQLite 文件，项目会在下次启动或访问相关功能时重新创建表；但已有会话、消息、帖子互动状态和 checkpoint 会丢失。调试前建议先备份需要保留的数据库文件。
 

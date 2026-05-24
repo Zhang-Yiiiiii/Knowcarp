@@ -66,6 +66,11 @@ KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 F
     -> 返回同步消息或流式 SSE 事件
     -> (无 LLM 配置) answering.py retrieval-only 回退
     -> CLI 或 HTTP API 返回结果
+
+帖子页本地演示数据(data/seed/posts.json)
+    -> post_store.py 读取种子文件
+    -> SQLite 最小帖子库
+    -> 推荐信息流、帖子详情和互动接口
 ```
 
 ### 3.2 关键模块
@@ -96,7 +101,7 @@ KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 F
   负责将会话摘要和消息历史持久化到业务 SQLite，供前端会话列表和历史加载使用。
 
 - [backend/app/persistence/post_store.py](backend/app/persistence/post_store.py)
-  负责最小帖子库、帖子点赞、评论、回复、评论点赞和帖子行为事件的 SQLite 持久化。
+  负责最小帖子库、帖子点赞、评论、回复、评论点赞和帖子行为事件的 SQLite 持久化，并从 `data/seed/posts.json` 读取本地演示帖子数据。
 
 - [backend/app/reco](backend/app/reco)
   负责推荐算法模块、合成数据仓储、召回、排序、重排过滤和离线评估；当前

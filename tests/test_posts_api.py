@@ -1,6 +1,7 @@
 """Tests for the minimal post HTTP API."""
 
 from pathlib import Path
+import json
 import os
 from sqlite3 import connect
 import sys
@@ -16,14 +17,23 @@ from app.main import app
 from app.persistence.post_store import PostStore
 
 
-def _client(tmp_path: Path) -> TestClient:
+def _settings_for_tmp_db(tmp_path: Path, **overrides) -> Settings:
+    """构造隔离测试配置，避免读取真实环境里的业务库路径。"""
+
     old_sqlite_path = os.environ.pop("APP_SQLITE_PATH", None)
     try:
-        config = Settings(_env_file=None, APP_SQLITE_PATH=tmp_path / "knowcarp.sqlite3")
+        return Settings(
+            _env_file=None,
+            APP_SQLITE_PATH=tmp_path / "knowcarp.sqlite3",
+            **overrides,
+        )
     finally:
         if old_sqlite_path is not None:
             os.environ["APP_SQLITE_PATH"] = old_sqlite_path
-    store = PostStore(config)
+
+
+def _client(tmp_path: Path) -> TestClient:
+    store = PostStore(_settings_for_tmp_db(tmp_path))
     app.dependency_overrides[get_post_store] = lambda: store
     return TestClient(app)
 
@@ -187,6 +197,111 @@ def test_seed_post_id_conflict_uses_new_id_and_retargets_comments(tmp_path) -> N
     first = next(item for item in comments if item["comment_id"] == "comment-matchmaking-1")
     assert first["post_id"] == "post-library-seat-seed-2"
     assert any(reply["author_name"] == "wwl" for reply in first["replies"])
+
+
+def test_seed_posts_are_loaded_from_configured_file(tmp_path) -> None:
+    """帖子和评论示例数据从配置文件读取，而不是依赖代码内置列表。"""
+
+    seed_path = tmp_path / "custom-post-seed.json"
+    seed_path.write_text(
+        json.dumps(
+            {
+                "posts": [
+                    {
+                        "post_id": "post-custom-seed",
+                        "board": "notice",
+                        "title": "自定义文件示例帖",
+                        "content": "这条帖子来自临时 JSON 文件。",
+                        "author_name": "文件作者",
+                        "created_at": "2026-05-24T10:00:00+00:00",
+                        "like_count": 7,
+                        "comment_count": 1,
+                    }
+                ],
+                "comments": [
+                    {
+                        "comment_id": "comment-custom-seed",
+                        "post_id": "post-custom-seed",
+                        "parent_comment_id": None,
+                        "author_name": "文件评论员",
+                        "content": "这条评论也来自文件。",
+                        "created_at": "2026-05-24T10:01:00+00:00",
+                        "like_count": 2,
+                    }
+                ],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    store = PostStore(_settings_for_tmp_db(tmp_path, POST_SEED_DATA_PATH=seed_path))
+    app.dependency_overrides[get_post_store] = lambda: store
+    client = TestClient(app)
+
+    response = client.get("/reco/recommendations?user_id=user-1&limit=10&sort=latest")
+
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert [item["post_id"] for item in items] == ["post-custom-seed"]
+    assert items[0]["title"] == "自定义文件示例帖"
+    assert items[0]["author_name"] == "文件作者"
+    assert items[0]["comment_count"] == 1
+
+    comments = client.get(
+        "/posts/post-custom-seed/comments?user_id=user-1&sort=latest"
+    ).json()["items"]
+    assert comments[0]["comment_id"] == "comment-custom-seed"
+    assert comments[0]["content"] == "这条评论也来自文件。"
+
+
+def test_seed_file_missing_raises_clear_error(tmp_path) -> None:
+    """示例数据文件缺失时直接失败，避免静默使用过期内置数据。"""
+
+    seed_path = tmp_path / "missing-post-seed.json"
+    store = PostStore(_settings_for_tmp_db(tmp_path, POST_SEED_DATA_PATH=seed_path))
+
+    try:
+        store.list_posts(limit=10)
+    except FileNotFoundError as exc:
+        assert str(seed_path) in str(exc)
+    else:
+        raise AssertionError("expected missing seed file to raise FileNotFoundError")
+
+
+def test_seed_file_invalid_shape_raises_clear_error(tmp_path) -> None:
+    """示例数据文件结构错误时指出具体缺失字段。"""
+
+    seed_path = tmp_path / "invalid-post-seed.json"
+    seed_path.write_text(
+        json.dumps(
+            {
+                "posts": [
+                    {
+                        "post_id": "post-invalid",
+                        "board": "notice",
+                        "content": "缺少标题。",
+                        "author_name": "文件作者",
+                        "created_at": "2026-05-24T10:00:00+00:00",
+                        "like_count": 0,
+                        "comment_count": 0,
+                    }
+                ],
+                "comments": [],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    store = PostStore(_settings_for_tmp_db(tmp_path, POST_SEED_DATA_PATH=seed_path))
+
+    try:
+        store.list_posts(limit=10)
+    except ValueError as exc:
+        message = str(exc)
+        assert str(seed_path) in message
+        assert "posts[0].title" in message
+    else:
+        raise AssertionError("expected invalid seed shape to raise ValueError")
 
 
 def test_post_detail_returns_404_for_missing_post(tmp_path) -> None:

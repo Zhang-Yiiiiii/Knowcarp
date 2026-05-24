@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
+import json
+from pathlib import Path
 from sqlite3 import Connection, Row, connect
 from uuid import uuid4
 
@@ -72,6 +74,14 @@ class PostEventRecord:
     scene: str
     dwell_ms: int | None
     created_at: str
+
+
+@dataclass(frozen=True)
+class SeedData:
+    """Post and comment seed rows loaded from the configured JSON file."""
+
+    posts: list[tuple[str, str, str, str, str, str, int, int]]
+    comments: list[tuple[str, str, str | None, str, str, str, int]]
 
 
 class PostStore:
@@ -498,16 +508,21 @@ class PostStore:
                 ON post_events(user_id, event_type, post_id);
                 """
             )
-            inserted_post_ids = self._seed_missing_posts(connection)
-            self._seed_comments_for_posts(connection, inserted_post_ids)
+            seed_data = self._load_seed_data()
+            inserted_post_ids = self._seed_missing_posts(connection, seed_data.posts)
+            self._seed_comments_for_posts(connection, inserted_post_ids, seed_data.comments)
 
         self._schema_ready = True
 
-    def _seed_missing_posts(self, connection: Connection) -> dict[str, str]:
+    def _seed_missing_posts(
+        self,
+        connection: Connection,
+        seed_rows: list[tuple[str, str, str, str, str, str, int, int]],
+    ) -> dict[str, str]:
         """Insert missing demo posts by title and return original-to-actual IDs."""
 
         inserted_post_ids: dict[str, str] = {}
-        for row in self._seed_rows():
+        for row in seed_rows:
             post_id, board, title, content, author_name, created_at, like_count, comment_count = row
             if self._post_title_exists(connection, title):
                 continue
@@ -534,7 +549,10 @@ class PostStore:
         return inserted_post_ids
 
     def _seed_comments_for_posts(
-        self, connection: Connection, inserted_post_ids: dict[str, str]
+        self,
+        connection: Connection,
+        inserted_post_ids: dict[str, str],
+        seed_rows: list[tuple[str, str, str | None, str, str, str, int]],
     ) -> None:
         """Insert demo comments only for posts inserted during this schema pass."""
 
@@ -542,7 +560,7 @@ class PostStore:
             return
 
         comment_id_map: dict[str, str] = {}
-        for row in self._seed_comment_rows():
+        for row in seed_rows:
             comment_id, post_id, parent_comment_id, author_name, content, created_at, like_count = row
             actual_post_id = inserted_post_ids.get(post_id)
             if actual_post_id is None:
@@ -622,305 +640,129 @@ class PostStore:
         connection.execute("PRAGMA foreign_keys = ON")
         return connection
 
-    def _seed_rows(self) -> list[tuple[str, str, str, str, str, str, int, int]]:
-        """Return deterministic seed posts for local development and demos."""
+    def _load_seed_data(self) -> SeedData:
+        """Load demo posts and comments from the configured JSON seed file."""
 
+        path = self._config.post_seed_data_path
+        payload = self._read_seed_payload(path)
+        posts = self._parse_seed_posts(path, payload.get("posts"))
+        comments = self._parse_seed_comments(path, payload.get("comments"))
+        return SeedData(posts=posts, comments=comments)
+
+    def _read_seed_payload(self, path: Path) -> dict:
+        """Read and decode the JSON seed file with a path-rich error."""
+
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError as exc:
+            raise FileNotFoundError(f"Post seed data file not found: {path}") from exc
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"Invalid post seed JSON at {path}: {exc.msg}") from exc
+        if not isinstance(payload, dict):
+            raise ValueError(f"Post seed data at {path} must be a JSON object.")
+        return payload
+
+    def _parse_seed_posts(
+        self,
+        path: Path,
+        raw_posts: object,
+    ) -> list[tuple[str, str, str, str, str, str, int, int]]:
+        """Validate seed post objects and convert them to insert tuples."""
+
+        if not isinstance(raw_posts, list):
+            raise ValueError(f"Post seed data at {path} must contain a posts list.")
         return [
             (
-                "post-library-seat",
-                "social",
-                "华工帮室友对象（女生）",
-                (
-                    "【关于我室友#处对象 #华南理工大学 #恋爱#大学生交友 #硕士研究生 #小红书分配对象  】\n"
-                    "✔ISFJ女生，华工研一在读，家在南方某省会，身高165cm。\n"
-                    "✔比较乐观，对朋友熟人抽象，遇事有自己的主见，也会听取意见。在外遇i则e。\n"
-                    "✔喜欢旅行逛街Citywalk，阅读，探店好吃的😋喜欢运动，偶尔羽毛球，网球学习中。"
-                    "对乐高、微缩世界等萌物很感兴趣。喜欢小动物，狗党。圈子简单，交往朋友基本都是女生。\n"
-                    "【希望你】\n"
-                    "✔华工本校/中大在读，身高175➕（以下勿扰），干净清爽，随眼缘，微卡颜\n"
-                    "✔不抽烟🚫有运动习惯，生活自律，有个人爱好更佳～\n"
-                    "✔情绪稳定三观正，对人对事认真\n\n"
-                    "[仙女棒unlock]可私信自我介绍先⭐，合适的话可以互换照片，可以从朋友做起～我帮忙把关"
-                ),
-                "帮室友把关",
-                "2026-05-22T12:00:00+00:00",
-                105,
-                9,
-            ),
-            (
-                "post-service-print",
-                "service",
-                "在华工，风也替我们慢下来",
-                (
-                    "我第一次注意到 Z，是在一个傍晚。\n\n"
-                    "那天广州的风很轻，教学楼外的树影被夕阳拉得很长，像一封没写完的信。"
-                    "我抱着刚打印好的实验报告走进图书馆，纸张还带着一点热。"
-                    "就在那时，她坐在椅子上，微微低着头，"
-                    "认真看一本泛黄的书。\n\n"
-                    "我不知道为什么会记住那个画面。也许是她把碎发别到耳后的动作太温柔，"
-                    "也许是她抬头看见我时，眼睛里有一种很安静的光。后来我才知道，"
-                    "有些人出现在生命里，不是轰轰烈烈地闯进来，而是像傍晚的风，"
-                    "轻轻一吹，心里的某个地方就再也回不到从前了。\n\n"
-                    "我们真正熟起来，是从一次很普通的同行开始。\n\n"
-                    "那晚下课后突然下雨，我没带伞，站在楼下犹豫要不要冲回宿舍。"
-                    "她从身后走过来，问我：“你也去饭堂吗？”我点头，她就把伞往我这边偏了一点。"
-                    "伞其实不大，两个人走得很近，我甚至能听见雨点落在伞面上的声音，"
-                    "也能听见自己心跳得有点不争气。\n\n"
-                    "从那以后，我们开始一起吃饭、一起在图书馆占座、一起沿着校园里的路慢慢走。"
-                    "她喜欢把奶茶喝到一半就说太甜，然后又舍不得扔；她看书时会无意识地皱眉，"
-                    "像是在和世界上最难解的题较劲；她笑起来的时候，会让我觉得那些赶不完的作业、"
-                    "糟糕的天气、深夜的焦虑，都没有那么难熬。\n\n"
-                    "我最喜欢的是我们晚饭后散步的时刻。\n\n"
-                    "华工的夜晚很适合藏心事。路灯一盏一盏亮起来，操场上传来跑步的脚步声，"
-                    "远处有人背单词，有人骑车经过，有人匆匆赶去实验室。我们就在人群和夜色之间并肩走着，"
-                    "聊课程，聊未来，聊一些很小很小的事。她说她其实也会害怕，害怕努力没有结果，"
-                    "害怕毕业后大家各奔东西，害怕自己不够好。\n\n"
-                    "我当时没有说什么漂亮话，只是很想告诉她：你已经很好了，"
-                    "好到我每次见你，都觉得这个校园比昨天更值得喜欢一点。\n\n"
-                    "后来在一个并不完美的晚上。\n\n"
-                    "没有鲜花，也没有精心设计的场景。那天我们从图书馆出来，风有点凉，"
-                    "她走在我旁边，问我为什么一路都不说话。我停下来，看着她，脑子里准备过很多遍的话忽然全乱了。"
-                    "最后只说了一句：“Z，我好像真的很喜欢你。”"
-                    "她愣了一下，低头笑了。\n\n"
-                    "那一刻，我觉得整个华工都安静了。晚风、树叶、远处的车声，好像都在等她回答。"
-                    "她轻轻问我：“那你以后会不会也陪我走很久？”\n\n"
-                    "我说：“会。只要你愿意。”\n\n"
-                    "现在想起来，我们的故事其实没有多么惊天动地。它只是发生在一次次下课后的等待里，"
-                    "发生在饭堂排队时多买的一份糖水里，发生在图书馆隔着桌子抬头对视的瞬间里，"
-                    "发生在校园路灯下慢慢拉近的影子里。\n\n"
-                    "可我偏偏觉得，这就是最好的爱情。\n\n"
-                    "不是所有喜欢都需要被写成盛大的誓言。有些喜欢，是我记得你的一切，"
-                    "记得你复习累了会想喝热的，记得你说过想在毕业前把校园的每一条路都走一遍。"
-                    "是我在人很多的时候也能一眼找到你，是我明明还有很多事要忙，"
-                    "却还是想先问一句：“你今天过得好吗？”\n\n"
-                    "如果很多年后再想起华工，我大概不会先想起某一门课、某一次考试、某个匆忙的ddl。\n\n"
-                    "我会想起 Z。\n\n"
-                    "想起那个雨天，她把伞偏向我的一瞬间。想起她笑着喊我名字的声音。"
-                    "想起我们在校园里走过的路，想起那些普通到不能再普通、却因为她而闪闪发亮的日子。\n\n"
-                    "原来青春里最动人的事，不是我在华工遇见了爱情。\n\n"
-                    "而是我在华工遇见了她。"
-                ),
-                "我生活你主演",
-                "2026-05-20T11:00:00+00:00",
-                286,
-                12,
-            ),
-            (
-                "post-dorm-repair",
-                "dorm",
-                "宿舍水电报修入口和处理时段整理",
-                "宿舍水电问题优先通过后勤报修入口提交，描述清楚楼栋、房号和故障现象。紧急漏水或用电安全问题应同步联系宿管。",
-                "宿舍互助员",
-                "2026-05-22T10:00:00+00:00",
-                73,
-                1,
-            ),
+                self._seed_text(row, "posts", index, "post_id", path),
+                self._seed_text(row, "posts", index, "board", path),
+                self._seed_text(row, "posts", index, "title", path),
+                self._seed_text(row, "posts", index, "content", path),
+                self._seed_text(row, "posts", index, "author_name", path),
+                self._seed_text(row, "posts", index, "created_at", path),
+                self._seed_int(row, "posts", index, "like_count", path),
+                self._seed_int(row, "posts", index, "comment_count", path),
+            )
+            for index, row in enumerate(raw_posts)
         ]
 
-    def _seed_comment_rows(self) -> list[tuple[str, str, str | None, str, str, str, int]]:
-        """Return deterministic seed comments and replies for local demos."""
+    def _parse_seed_comments(
+        self,
+        path: Path,
+        raw_comments: object,
+    ) -> list[tuple[str, str, str | None, str, str, str, int]]:
+        """Validate seed comment objects and convert them to insert tuples."""
 
-        base = datetime(2026, 5, 22, 13, 0, tzinfo=UTC)
+        if not isinstance(raw_comments, list):
+            raise ValueError(f"Post seed data at {path} must contain a comments list.")
         return [
             (
-                "comment-service-print-1",
-                "post-service-print",
-                None,
-                "南校区夜跑人",
-                "雨伞那里太有画面感了。",
-                (base + timedelta(minutes=3)).isoformat(),
-                41,
-            ),
-            (
-                "comment-dorm-repair-1",
-                "post-dorm-repair",
-                None,
-                "生活委员",
-                "紧急漏水一定要同步找宿管，线上报修可能没那么快。",
-                (base + timedelta(minutes=4)).isoformat(),
-                3,
-            ),
-            (
-                "comment-service-print-1-reply-1",
-                "post-service-print",
-                "comment-service-print-1",
-                "楼主",
-                "那天雨声真的很清楚，我到现在都记得她把伞往我这边偏的样子。",
-                (base + timedelta(minutes=4)).isoformat(),
-                18,
-            ),
-            (
-                "comment-service-print-2",
-                "post-service-print",
-                None,
-                "路灯",
-                "“每次看到你，我都想把今天过得更认真一点”这句好真，祝你们一直走下去。",
-                (base + timedelta(minutes=5)).isoformat(),
-                36,
-            ),
-            (
-                "comment-service-print-2-reply-1",
-                "post-service-print",
-                "comment-service-print-2",
-                "楼主",
-                "谢谢，也希望所有认真生活的人都能遇到让自己变温柔的人。",
-                (base + timedelta(minutes=6)).isoformat(),
-                15,
-            ),
-            (
-                "comment-service-print-3",
-                "post-service-print",
-                None,
-                "图书馆靠窗位",
-                "华工图书馆、饭堂、路灯全都有了，普通日常写得比盛大表白还动人。",
-                (base + timedelta(minutes=7)).isoformat(),
-                33,
-            ),
-            (
-                "comment-service-print-4",
-                "post-service-print",
-                None,
-                "ddl还没写完",
-                "看到 ddl 和组会突然代入了，恋爱能把很累的一天照亮一点就很珍贵。",
-                (base + timedelta(minutes=8)).isoformat(),
-                29,
-            ),
-            (
-                "comment-service-print-5",
-                "post-service-print",
-                None,
-                "想听后续",
-                "楼主后面还有没有一起走完校园每一条路？番外。",
-                (base + timedelta(minutes=9)).isoformat(),
-                27,
-            ),
-            (
-                "comment-service-print-5-reply-1",
-                "post-service-print",
-                "comment-service-print-5",
-                "楼主",
-                "还在慢慢走，等真的走完那天再来写一篇。",
-                (base + timedelta(minutes=10)).isoformat(),
-                16,
-            ),
-            (
-                "comment-matchmaking-1",
-                "post-library-seat",
-                None,
-                "研一吃瓜群众",
-                "这条件写得好认真哈哈哈，感觉室友本人应该挺靠谱，蹲一个后续。",
-                (base + timedelta(minutes=11)).isoformat(),
-                18,
-            ),
-            (
-                "comment-matchmaking-1-reply-1",
-                "post-library-seat",
-                "comment-matchmaking-1",
-                "楼主",
-                "是真的靠谱，我只是负责把关，不包分配成功哈哈。",
-                (base + timedelta(minutes=12)).isoformat(),
-                9,
-            ),
-            (
-                "comment-matchmaking-2",
-                "post-library-seat",
-                None,
-                "路过",
-                "华工本校研一举手，羽毛球和 Citywalk 都可以，但身高差一点点是不是直接出局。",
-                (base + timedelta(minutes=13)).isoformat(),
-                14,
-            ),
-            (
-                "comment-matchmaking-2-reply-1",
-                "post-library-seat",
-                "comment-matchmaking-2",
-                "楼主",
-                "身高是她的硬性偏好啦，不过可以先看自我介绍和眼缘。",
-                (base + timedelta(minutes=14)).isoformat(),
-                7,
-            ),
-            (
-                "comment-matchmaking-3",
-                "post-library-seat",
-                None,
-                "狗党集合",
-                "看到喜欢小动物和狗党直接加分，圈子简单也很加分。",
-                (base + timedelta(minutes=15)).isoformat(),
-                12,
-            ),
-            (
-                "comment-matchmaking-3-reply-1",
-                "post-library-seat",
-                "comment-matchmaking-3",
-                "同是狗党",
-                "同感，能一起遛狗和探店真的很适合从朋友开始。",
-                (base + timedelta(minutes=16)).isoformat(),
-                5,
-            ),
-            (
-                "comment-matchmaking-4",
-                "post-library-seat",
-                None,
-                "中大围观",
-                "中大也在范围内吗，感觉这个要求写得比很多相亲帖清楚多了。",
-                (base + timedelta(minutes=17)).isoformat(),
-                10,
-            ),
-            (
-                "comment-matchmaking-5",
-                "post-library-seat",
-                None,
-                "情绪稳定很重要",
-                "“情绪稳定三观正”这条必须顶，研究生阶段真的很看重沟通方式。",
-                (base + timedelta(minutes=18)).isoformat(),
-                16,
-            ),
-            (
-                "comment-service-print-6",
-                "post-service-print",
-                None,
-                "路人",
-                "替 Z 同学心动了一下，这种不夸张但一直记得细节的喜欢很难得。",
-                (base + timedelta(minutes=19)).isoformat(),
-                25,
-            ),
-            (
-                "comment-service-print-7",
-                "post-service-print",
-                None,
-                "北湖散步队",
-                "最喜欢最后一句，不是遇见爱情，是遇见她。",
-                (base + timedelta(minutes=20)).isoformat(),
-                31,
-            ),
-            (
-                "comment-service-print-8",
-                "post-service-print",
-                None,
-                "认真读完了",
-                "哭了 ",
-                (base + timedelta(minutes=21)).isoformat(),
-                22,
-            ),
-            (
-                "comment-844f8f29f073403b",
-                "post-service-print",
-                None,
-                "fzq",
-                "我喜欢你",
-                "2026-05-23T07:34:53.681237+00:00",
-                0,
-            ),
-            (
-                "comment-63d492cba9cd47d8",
-                "post-library-seat",
-                "comment-matchmaking-1",
-                "wwl",
-                "你还爱我吗",
-                "2026-05-23T08:14:09.942697+00:00",
-                0,
-            ),
+                self._seed_text(row, "comments", index, "comment_id", path),
+                self._seed_text(row, "comments", index, "post_id", path),
+                self._seed_optional_text(row, "comments", index, "parent_comment_id", path),
+                self._seed_text(row, "comments", index, "author_name", path),
+                self._seed_text(row, "comments", index, "content", path),
+                self._seed_text(row, "comments", index, "created_at", path),
+                self._seed_int(row, "comments", index, "like_count", path),
+            )
+            for index, row in enumerate(raw_comments)
         ]
+
+    def _seed_text(
+        self,
+        row: object,
+        section: str,
+        index: int,
+        key: str,
+        path: Path,
+    ) -> str:
+        """Read a required string field from one seed object."""
+
+        mapping = self._seed_mapping(row, section, index, path)
+        value = mapping.get(key)
+        if not isinstance(value, str) or not value:
+            raise ValueError(f"Post seed {section}[{index}].{key} at {path} must be a non-empty string.")
+        return value
+
+    def _seed_optional_text(
+        self,
+        row: object,
+        section: str,
+        index: int,
+        key: str,
+        path: Path,
+    ) -> str | None:
+        """Read an optional string field from one seed object."""
+
+        mapping = self._seed_mapping(row, section, index, path)
+        value = mapping.get(key)
+        if value is None:
+            return None
+        if not isinstance(value, str) or not value:
+            raise ValueError(f"Post seed {section}[{index}].{key} at {path} must be null or a non-empty string.")
+        return value
+
+    def _seed_int(
+        self,
+        row: object,
+        section: str,
+        index: int,
+        key: str,
+        path: Path,
+    ) -> int:
+        """Read a non-negative integer field from one seed object."""
+
+        mapping = self._seed_mapping(row, section, index, path)
+        value = mapping.get(key)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ValueError(f"Post seed {section}[{index}].{key} at {path} must be a non-negative integer.")
+        return value
+
+    def _seed_mapping(self, row: object, section: str, index: int, path: Path) -> dict:
+        """Return one seed item as a mapping or raise a targeted error."""
+
+        if not isinstance(row, dict):
+            raise ValueError(f"Post seed {section}[{index}] at {path} must be an object.")
+        return row
 
     def _post_exists(self, connection: Connection, post_id: str) -> bool:
         """Return whether the post exists."""

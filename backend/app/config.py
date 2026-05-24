@@ -42,6 +42,10 @@ class Settings(BaseSettings):
     index_dir: Path = Field(default=ROOT_DIR / "data" / "index")
     eval_dir: Path = Field(default=ROOT_DIR / "eval")
     logs_dir: Path = Field(default=ROOT_DIR / "logs")
+    post_seed_data_path: Path = Field(
+        default=ROOT_DIR / "data" / "seed" / "posts.json",
+        validation_alias="POST_SEED_DATA_PATH",
+    )
     checkpoint_sqlite_path: Path = Field(
         default=ROOT_DIR / "data" / "state" / "langgraph_checkpoint.sqlite3",
         validation_alias="CHECKPOINT_SQLITE_PATH",
