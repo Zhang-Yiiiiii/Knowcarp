@@ -4,7 +4,7 @@ from pathlib import Path
 
 from llama_index.core import Document
 
-from app.ingest.loader_common import with_default_file_metadata
+from app.ingest.loader_strategy.common import with_default_file_metadata
 
 
 def is_faq_payload(payload: object) -> bool:

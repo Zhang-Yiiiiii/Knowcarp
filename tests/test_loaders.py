@@ -10,7 +10,7 @@ from app.ingest.loader_strategy import CsvFaqLoaderStrategy
 from app.ingest.loader_strategy import FaqJsonLoaderStrategy
 from app.ingest.loader_strategy import NormalizedJsonLoaderStrategy
 from app.ingest.loader_strategy import RawFileLoaderStrategy
-from app.ingest.loader_strategies import build_default_loader_registry
+from app.ingest.loader_strategy import build_default_loader_registry
 from app.ingest.loaders import load_documents
 
 

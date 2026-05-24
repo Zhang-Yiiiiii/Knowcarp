@@ -4,13 +4,13 @@ from pathlib import Path
 
 from llama_index.core import Document
 
-from app.ingest.loader_common import DOCUMENTS_KEY
-from app.ingest.loader_common import EXCLUDED_EMBED_KEYS
-from app.ingest.loader_common import EXCLUDED_LLM_KEYS
-from app.ingest.loader_common import METADATA_KEY
-from app.ingest.loader_common import apply_document_options
-from app.ingest.loader_common import normalize_string_list
-from app.ingest.loader_common import with_default_file_metadata
+from app.ingest.loader_strategy.common import DOCUMENTS_KEY
+from app.ingest.loader_strategy.common import EXCLUDED_EMBED_KEYS
+from app.ingest.loader_strategy.common import EXCLUDED_LLM_KEYS
+from app.ingest.loader_strategy.common import METADATA_KEY
+from app.ingest.loader_strategy.common import apply_document_options
+from app.ingest.loader_strategy.common import normalize_string_list
+from app.ingest.loader_strategy.common import with_default_file_metadata
 
 
 def normalized_documents_from_payload(

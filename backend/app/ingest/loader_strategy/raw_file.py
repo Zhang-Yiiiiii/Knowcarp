@@ -4,14 +4,14 @@ from pathlib import Path
 
 from llama_index.core import Document, SimpleDirectoryReader
 
-from app.ingest.loader_common import EXCLUDED_EMBED_KEYS
-from app.ingest.loader_common import EXCLUDED_LLM_KEYS
-from app.ingest.loader_common import apply_document_options
-from app.ingest.loader_common import build_file_metadata
-from app.ingest.loader_common import load_metadata_options
-from app.ingest.loader_common import metadata_sidecar_path
 from app.ingest.loader_strategy.base import DocumentLoaderStrategy
 from app.ingest.loader_strategy.base import LoaderContext
+from app.ingest.loader_strategy.common import EXCLUDED_EMBED_KEYS
+from app.ingest.loader_strategy.common import EXCLUDED_LLM_KEYS
+from app.ingest.loader_strategy.common import apply_document_options
+from app.ingest.loader_strategy.common import build_file_metadata
+from app.ingest.loader_strategy.common import load_metadata_options
+from app.ingest.loader_strategy.common import metadata_sidecar_path
 
 RAW_FILE_EXTENSIONS = {".txt", ".md", ".pdf", ".docx"}
 
