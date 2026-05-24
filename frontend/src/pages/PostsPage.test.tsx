@@ -150,6 +150,7 @@ describe('PostsPage', () => {
               like_count: 73,
               comment_count: 12,
               liked_by_me: false,
+              created_at: '2026-05-22T12:00:00+00:00',
             },
           ],
         },
@@ -160,6 +161,7 @@ describe('PostsPage', () => {
 
     expect(await screen.findByText('宿舍报修怎么申请？')).toBeInTheDocument()
     expect(screen.getByText('宿舍互助员')).toBeInTheDocument()
+    expect(screen.getByText('2026年5月22日 20:00:00')).toBeInTheDocument()
     expect(screen.queryByText('板块 dorm')).not.toBeInTheDocument()
     expect(screen.queryByText('推荐分 0.87')).not.toBeInTheDocument()
     expect(screen.getByText(/宿舍水电问题优先通过后勤报修入口提交/)).toBeInTheDocument()
@@ -168,6 +170,37 @@ describe('PostsPage', () => {
     expect(screen.getByRole('button', { name: '💬 12' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '转发' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '转发' })).toHaveTextContent('↗')
+  })
+
+  it('推荐项缺少发布时间时不显示发布时间占位', async () => {
+    vi.stubGlobal(
+      'fetch',
+      fakeFetchByPath({
+        '/reco/recommendations': {
+          items: [
+            {
+              post_id: 'post-without-date',
+              title: '没有发布时间的帖子',
+              board: 'service',
+              reco_score: 0.8,
+              reason: null,
+              content: '帖子内容',
+              author_name: '校园观察员',
+              like_count: 0,
+              comment_count: 0,
+              liked_by_me: false,
+              created_at: null,
+            },
+          ],
+        },
+      }),
+    )
+
+    renderPostsPage()
+
+    expect(await screen.findByText('没有发布时间的帖子')).toBeInTheDocument()
+    expect(screen.queryByText('发布时间未知')).not.toBeInTheDocument()
+    expect(screen.queryByText('Invalid Date')).not.toBeInTheDocument()
   })
 
   it('推荐加载成功后批量上报曝光埋点', async () => {

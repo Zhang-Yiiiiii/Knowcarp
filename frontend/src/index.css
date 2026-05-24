@@ -1001,6 +1001,12 @@ button {
   font-weight: 720;
 }
 
+.post-published-date::before {
+  content: '·';
+  margin-right: 7px;
+  color: var(--text-3);
+}
+
 .post-title {
   margin: 8px 0 7px;
   font-size: 17px;

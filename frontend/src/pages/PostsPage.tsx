@@ -17,6 +17,16 @@ const RECOMMENDATION_SORT_LABELS: Record<RecommendationSort, string> = {
   recommended: '推荐接口 · 个性化排序',
   latest: '最新发布 · 按发布时间排序',
 }
+const POST_DATE_FORMATTER = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai',
+  year: 'numeric',
+  month: 'long',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: false,
+})
 
 type RecommendationDisplayItem = RecommendationItem
 
@@ -317,6 +327,7 @@ function RecommendationList({
           const author = getPostAuthor(item)
           const post = toPostViewModel(item, author.name, item.post_id === expandedCommentPostId)
           const bodyExpanded = item.post_id === expandedBodyPostId
+          const publishedDate = formatPostPublishedDate(item.created_at)
 
           return (
             <article className="post-card" key={item.post_id}>
@@ -327,6 +338,9 @@ function RecommendationList({
                 <div className="post-main">
                   <div className="post-meta">
                     <span className="post-author">{author.name}</span>
+                    {publishedDate ? (
+                      <span className="post-published-date">{publishedDate}</span>
+                    ) : null}
                   </div>
                   <h2 className="post-title">
                     {item.title}
@@ -428,6 +442,19 @@ function toPostViewModel(
     likedByMe: Boolean(item.liked_by_me),
     commentsExpanded,
   }
+}
+
+function formatPostPublishedDate(value: string | null | undefined): string | null {
+  if (!value) {
+    return null
+  }
+
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) {
+    return null
+  }
+
+  return POST_DATE_FORMATTER.format(date)
 }
 
 function updateRecommendationInteraction(

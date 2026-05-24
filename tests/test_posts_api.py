@@ -140,6 +140,7 @@ def test_empty_store_seeds_current_demo_posts(tmp_path) -> None:
     assert items[0]["comment_count"] == 9
     assert items[1]["title"] == "在华工，风也替我们慢下来"
     assert items[1]["author_name"] == "我生活你主演"
+    assert items[1]["created_at"] == "2026-05-20T13:14:00+08:00"
     assert items[1]["like_count"] == 286
     assert items[1]["comment_count"] == 12
 
