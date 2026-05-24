@@ -6,6 +6,7 @@ import sys
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR / "backend"))
 
+from app.ingest.loader_strategies import build_default_loader_registry
 from app.ingest.loaders import load_documents
 
 
@@ -105,3 +106,56 @@ def test_load_documents_merges_file_sidecar_metadata(tmp_path: Path) -> None:
     assert "source_path" in getattr(
         documents[0], "excluded_llm_metadata_keys"
     )
+
+
+def test_loader_registry_routes_json_payload_strategies(
+    tmp_path: Path,
+) -> None:
+    """Route JSON files to FAQ or normalized payload strategies."""
+
+    faq_path = tmp_path / "faq.json"
+    faq_path.write_text(
+        '[{"question": "校医院几点开门？", "answer": "8:00。"}]',
+        encoding="utf-8",
+    )
+    schedule_path = tmp_path / "schedule.json"
+    schedule_path.write_text(
+        (
+            "{"
+            '"documents": ['
+            "{"
+            '"title": "软件工程 2025-2026-2 课表", '
+            '"content": "周三 3-4 节 软件测试。"'
+            "}"
+            "]"
+            "}"
+        ),
+        encoding="utf-8",
+    )
+
+    registry = build_default_loader_registry()
+    faq_documents = registry.load_documents_for_path(faq_path)
+    schedule_documents = registry.load_documents_for_path(schedule_path)
+
+    assert len(faq_documents) == 1
+    assert faq_documents[0].metadata["question"] == "校医院几点开门？"
+    assert len(schedule_documents) == 1
+    assert "标题：软件工程 2025-2026-2 课表" in schedule_documents[0].text
+    assert schedule_documents[0].metadata["document_index"] == 1
+
+
+def test_loader_registry_supports_csv_faq_documents(tmp_path: Path) -> None:
+    """Load FAQ CSV rows through the default loader registry."""
+
+    csv_path = tmp_path / "faq.csv"
+    csv_path.write_text(
+        "question,answer,keywords\n宿舍什么时候关门？,23:30,宿舍\n",
+        encoding="utf-8",
+    )
+
+    registry = build_default_loader_registry()
+    documents = registry.load_documents_for_path(csv_path)
+
+    assert len(documents) == 1
+    assert documents[0].metadata["faq_index"] == 1
+    assert "答案：23:30" in documents[0].text
