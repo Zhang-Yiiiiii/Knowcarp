@@ -190,7 +190,7 @@
 2. 尝试构造 `OnlineVectorRecall`：
    - 模型路径取 `RECO_BGE_MODEL_PATH`，否则取 `settings.embedding_model`。
    - 只有本地路径存在时才启用，避免请求时联网下载模型。
-   - 用户向量来自 `logs/query_log.jsonl` 中同一 `user_id` 的历史 `question`，以及 `read`、`comment_open`、`like` 行为对应的帖子文本。
+   - 用户向量来自 `logs/query_log.jsonl` 中同一 `user_id` 最近 20 条 `question`，以及 `read`、`comment_open`、`like` 行为对应的帖子文本；搜索日志会在当前用户下一次推荐请求时按需刷新，不需要重启后端。
    - 帖子向量来自 `title + content`。
 3. 无法构造向量召回时，自动降级到 `OnlinePopularityRecall`。
 4. 总是加入热度 / 新鲜度兜底召回。

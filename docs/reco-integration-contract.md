@@ -36,7 +36,7 @@
 
 推荐的核心输入之一是「**用户读过哪些帖子**」，用于：① 刻画用户兴趣（用户向量 = 其搜索 + 已读帖子文本的聚合）；② 推荐时过滤已读；③ 热度统计。
 
-现状：`logs/query_log.jsonl` 保存搜索行为（`question / user_id / mode / timestamp`）；帖子行为通过 `POST /posts/events` 写入 SQLite 的 `post_events` 表。前端当前上报 `impression`、`read`、`comment_open`、`like` 四类事件，其中 `read`、`comment_open`、`like` 会用于推荐过滤和兴趣画像。
+现状：`logs/query_log.jsonl` 保存搜索行为（`question / user_id / mode / timestamp`）；在线推荐在每次请求时读取当前 `user_id` 最近 20 条搜索，因此聊天页新增搜索后下一次推荐即可生效。帖子行为通过 `POST /posts/events` 写入 SQLite 的 `post_events` 表。前端当前上报 `impression`、`read`、`comment_open`、`like` 四类事件，其中 `read`、`comment_open`、`like` 会用于推荐过滤和兴趣画像。
 
 | 字段 | 说明 |
 |---|---|

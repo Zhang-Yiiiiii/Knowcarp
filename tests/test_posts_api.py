@@ -131,20 +131,20 @@ def test_empty_store_seeds_current_demo_posts(tmp_path) -> None:
     items = response.json()["items"]
     assert [item["post_id"] for item in items] == [
         "post-library-seat",
-        "post-dorm-repair",
         "post-service-print",
+        "post-dorm-repair",
     ]
-    assert items[0]["title"] == "华工帮室友对象（女生）"
+    assert items[0]["title"] == "华工帮室友找对象（女生）"
     assert items[0]["board"] == "social"
-    assert items[0]["author_name"] == "帮室友把关"
+    assert items[0]["author_name"] == "室友本人"
     assert items[0]["like_count"] == 105
     assert items[0]["comment_count"] == 9
-    assert items[1]["title"] == "宿舍水电报修入口和处理时段整理"
-    assert items[1]["comment_count"] == 1
-    assert items[2]["title"] == "在华工，风也替我们慢下来"
-    assert items[2]["author_name"] == "我生活你主演"
-    assert items[2]["like_count"] == 286
-    assert items[2]["comment_count"] == 12
+    assert items[1]["title"] == "在华工，风也替我们慢下来"
+    assert items[1]["author_name"] == "我生活你主演"
+    assert items[1]["like_count"] == 286
+    assert items[1]["comment_count"] == 12
+    assert items[2]["title"] == "宿舍水电报修入口和处理时段整理"
+    assert items[2]["comment_count"] == 1
 
 
 def test_seed_posts_are_backfilled_by_title_without_overwriting_existing_rows(tmp_path) -> None:
@@ -167,7 +167,7 @@ def test_seed_posts_are_backfilled_by_title_without_overwriting_existing_rows(tm
     assert love_story_rows[0]["author_name"] == "手动作者"
     assert love_story_rows[0]["comment_count"] == 1
     assert {item["title"] for item in items} >= {
-        "华工帮室友对象（女生）",
+        "华工帮室友找对象（女生）",
         "在华工，风也替我们慢下来",
         "宿舍水电报修入口和处理时段整理",
     }
@@ -187,7 +187,7 @@ def test_seed_post_id_conflict_uses_new_id_and_retargets_comments(tmp_path) -> N
 
     assert response.status_code == 200
     items = response.json()["items"]
-    social_post = next(item for item in items if item["title"] == "华工帮室友对象（女生）")
+    social_post = next(item for item in items if item["title"] == "华工帮室友找对象（女生）")
     assert social_post["post_id"] == "post-library-seat-seed-2"
     assert social_post["comment_count"] == 9
 

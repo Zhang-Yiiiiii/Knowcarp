@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import os
-from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -22,6 +21,8 @@ from app.reco.pipeline import RecommendationPipeline
 from app.reco.recall import BaseRecall, _l2_normalize
 from app.reco.repository import BehaviorRepository, PostRepository
 from app.reco.schemas import Post
+
+_USER_QUERY_HISTORY_LIMIT = 20
 
 
 class PostStoreRepository(PostRepository):
@@ -93,17 +94,20 @@ class OnlineVectorRecall(BaseRecall):
         posts = post_repo.all_posts()
         self._post_ids = [post.post_id for post in posts]
         self._post_vectors = self._encode_posts(posts, encoder)
-        self._user_vectors = self._encode_users(
-            query_log_path,
-            encoder,
-            post_text_by_id={post.post_id: f"{post.title} {post.content}" for post in posts},
-            behavior_repo=behavior_repo,
-        )
+        self._encoder = encoder
+        self._query_log_path = query_log_path
+        self._post_text_by_id = {
+            post.post_id: f"{post.title} {post.content}" for post in posts
+        }
+        self._behavior_repo = behavior_repo
+        self._user_vector_cache: dict[
+            str, tuple[tuple[int | None, int | None, tuple[str, ...]], np.ndarray | None]
+        ] = {}
 
     def recall(self, user_id: str, top_n: int) -> list[str]:
         if top_n <= 0 or not self._post_ids:
             return []
-        user_vec = self._user_vectors.get(user_id)
+        user_vec = self._user_vector(user_id)
         if user_vec is None:
             return []
         scores = self._post_vectors @ user_vec
@@ -119,42 +123,72 @@ class OnlineVectorRecall(BaseRecall):
         encoded = np.asarray(encoder.encode(texts), dtype=np.float32)
         return _l2_normalize(encoded)
 
-    @staticmethod
-    def _encode_users(
-        query_log_path: Path,
-        encoder: BaseTextEncoder,
-        *,
-        post_text_by_id: dict[str, str] | None = None,
-        behavior_repo: OnlineBehaviorRepository | None = None,
-    ) -> dict[str, np.ndarray]:
-        texts_by_user: dict[str, list[str]] = defaultdict(list)
-        if query_log_path.exists():
-            with query_log_path.open("r", encoding="utf-8") as file:
-                for line in file:
-                    if not line.strip():
-                        continue
-                    try:
-                        record = json.loads(line)
-                    except json.JSONDecodeError:
-                        continue
-                    user_id = str(record.get("user_id") or "").strip()
-                    question = str(record.get("question") or "").strip()
-                    if user_id and question:
-                        texts_by_user[user_id].append(question)
+    def _user_vector(self, user_id: str) -> np.ndarray | None:
+        """按需刷新当前用户兴趣向量，避免重启服务才能读取新搜索日志。"""
 
-        if behavior_repo is not None and post_text_by_id is not None:
-            user_ids = set(texts_by_user) | _event_user_ids(behavior_repo)
-            for event_user_id in user_ids:
-                for post_id in behavior_repo.read_post_ids(event_user_id):
-                    text = post_text_by_id.get(post_id)
-                    if text:
-                        texts_by_user[event_user_id].append(text)
+        fingerprint = self._user_vector_fingerprint(user_id)
+        cached = self._user_vector_cache.get(user_id)
+        if cached is not None and cached[0] == fingerprint:
+            return cached[1]
 
-        vectors: dict[str, np.ndarray] = {}
-        for user_id, texts in texts_by_user.items():
-            encoded = _l2_normalize(np.asarray(encoder.encode(texts), dtype=np.float32))
-            vectors[user_id] = _l2_normalize(encoded.mean(axis=0))
-        return vectors
+        texts = self._recent_user_queries(user_id)
+        if self._behavior_repo is not None:
+            for post_id in self._behavior_repo.read_post_ids(user_id):
+                text = self._post_text_by_id.get(post_id)
+                if text:
+                    texts.append(text)
+
+        if not texts:
+            vector = None
+        else:
+            encoded = _l2_normalize(
+                np.asarray(self._encoder.encode(texts), dtype=np.float32)
+            )
+            vector = _l2_normalize(encoded.mean(axis=0))
+
+        self._user_vector_cache[user_id] = (fingerprint, vector)
+        return vector
+
+    def _user_vector_fingerprint(
+        self, user_id: str
+    ) -> tuple[int | None, int | None, tuple[str, ...]]:
+        """返回会影响当前用户兴趣向量的轻量指纹。"""
+
+        try:
+            stat = self._query_log_path.stat()
+            log_fingerprint: tuple[int | None, int | None] = (
+                stat.st_mtime_ns,
+                stat.st_size,
+            )
+        except FileNotFoundError:
+            log_fingerprint = (None, None)
+
+        behavior_ids: tuple[str, ...] = ()
+        if self._behavior_repo is not None:
+            behavior_ids = tuple(sorted(self._behavior_repo.read_post_ids(user_id)))
+        return (*log_fingerprint, behavior_ids)
+
+    def _recent_user_queries(self, user_id: str) -> list[str]:
+        """读取当前用户最近的搜索问题，供下一次推荐立即使用。"""
+
+        if not self._query_log_path.exists():
+            return []
+
+        queries: list[str] = []
+        with self._query_log_path.open("r", encoding="utf-8") as file:
+            for line in file:
+                if not line.strip():
+                    continue
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                record_user_id = str(record.get("user_id") or "").strip()
+                question = str(record.get("question") or "").strip()
+                if record_user_id == user_id and question:
+                    queries.append(question)
+
+        return queries[-_USER_QUERY_HISTORY_LIMIT:]
 
 
 def build_online_pipeline(store: PostStore) -> RecommendationPipeline:

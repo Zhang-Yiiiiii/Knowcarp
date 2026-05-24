@@ -137,6 +137,132 @@ def test_online_vector_recall_uses_user_query_log(monkeypatch, tmp_path) -> None
     assert recall.recall("anonymous", 1) == []
 
 
+def test_online_vector_recall_refreshes_user_query_log_without_rebuild(
+    monkeypatch, tmp_path
+) -> None:
+    """同一推荐实例内新增搜索日志后，下一次召回应立即使用新兴趣。"""
+
+    store = _store(tmp_path)
+    store.list_posts(limit=10)
+    query_log = tmp_path / "query_log.jsonl"
+
+    class _KeywordEncoder:
+        @property
+        def dimension(self) -> int:
+            return 2
+
+        def encode(self, texts):
+            rows = []
+            for text in texts:
+                if (
+                    "宿舍水电报修入口和处理时段整理" in text
+                    or "宿舍报修 水电维修" in text
+                ):
+                    rows.append([1.0, 0.0])
+                else:
+                    rows.append([0.0, 1.0])
+            return rows
+
+    recall = OnlineVectorRecall(
+        post_repo=PostStoreRepository(store),
+        encoder=_KeywordEncoder(),
+        query_log_path=query_log,
+    )
+
+    assert recall.recall("user-1", 3) == []
+
+    query_log.write_text(
+        '{"question":"宿舍报修 水电维修","user_id":"user-1","mode":"retrieval-only"}\n',
+        encoding="utf-8",
+    )
+
+    assert recall.recall("user-1", 3)[0] == "post-dorm-repair"
+
+
+def test_online_vector_recall_keeps_user_query_logs_isolated(
+    monkeypatch, tmp_path
+) -> None:
+    """新增搜索日志只影响对应用户，不污染其他用户推荐。"""
+
+    store = _store(tmp_path)
+    store.list_posts(limit=10)
+    query_log = tmp_path / "query_log.jsonl"
+
+    class _KeywordEncoder:
+        @property
+        def dimension(self) -> int:
+            return 2
+
+        def encode(self, texts):
+            rows = []
+            for text in texts:
+                if (
+                    "宿舍水电报修入口和处理时段整理" in text
+                    or "宿舍报修 水电维修" in text
+                ):
+                    rows.append([1.0, 0.0])
+                else:
+                    rows.append([0.0, 1.0])
+            return rows
+
+    query_log.write_text(
+        '{"question":"宿舍报修 水电维修","user_id":"user-1","mode":"retrieval-only"}\n',
+        encoding="utf-8",
+    )
+    recall = OnlineVectorRecall(
+        post_repo=PostStoreRepository(store),
+        encoder=_KeywordEncoder(),
+        query_log_path=query_log,
+    )
+
+    assert recall.recall("user-1", 3)[0] == "post-dorm-repair"
+    assert recall.recall("user-2", 3) == []
+
+
+def test_online_vector_recall_uses_recent_twenty_user_queries(
+    monkeypatch, tmp_path
+) -> None:
+    """用户兴趣只取最近 20 条搜索，避免旧兴趣长期污染推荐。"""
+
+    store = _store(tmp_path)
+    store.list_posts(limit=10)
+    query_log = tmp_path / "query_log.jsonl"
+
+    class _KeywordEncoder:
+        @property
+        def dimension(self) -> int:
+            return 2
+
+        def encode(self, texts):
+            rows = []
+            for text in texts:
+                if (
+                    "宿舍水电报修入口和处理时段整理" in text
+                    or "宿舍报修 水电维修" in text
+                ):
+                    rows.append([1.0, 0.0])
+                else:
+                    rows.append([0.0, 1.0])
+            return rows
+
+    lines = [
+        '{"question":"宿舍报修 水电维修","user_id":"user-1","mode":"retrieval-only"}'
+    ]
+    lines.extend(
+        '{"question":"校园恋爱 交友","user_id":"user-1","mode":"retrieval-only"}'
+        for _ in range(20)
+    )
+    query_log.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    recall = OnlineVectorRecall(
+        post_repo=PostStoreRepository(store),
+        encoder=_KeywordEncoder(),
+        query_log_path=query_log,
+    )
+
+    assert recall.recall("user-1", 3)[0] != "post-dorm-repair"
+
+
 def test_online_vector_recall_uses_read_post_text(monkeypatch, tmp_path) -> None:
     """在线向量召回把用户阅读过的帖子正文并入用户兴趣向量。"""
 
@@ -209,6 +335,6 @@ def test_online_popularity_recall_keeps_post_store_feed_order(tmp_path) -> None:
 
     assert recall.recall("anyone", 3) == [
         "post-library-seat",
-        "post-dorm-repair",
         "post-service-print",
+        "post-dorm-repair",
     ]

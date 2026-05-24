@@ -329,10 +329,11 @@ python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8011
 当前接口走在线推荐流水线，并返回 `items` 数组，每条包含 `post_id`、`title`、
 `board`、`reco_score`、`reason`、`content`、`author_name`、`like_count`、
 `comment_count`、`liked_by_me` 和 `created_at`。`sort=latest` 时按帖子发布时间倒序
-返回真实帖子库数据。本地 bge 模型可用时会使用搜索日志语义召回；
+返回真实帖子库数据。本地 bge 模型可用时会使用同一 `user_id` 最近 20 条搜索日志做语义召回；
 不可用时自动降级到热度 / 新鲜度兜底。`POST /posts/events` 会记录曝光、阅读全文、
 评论展开和点赞成功事件；其中 `read`、`comment_open`、`like` 会用于过滤已消费帖子，
-并在向量召回可用时增强用户兴趣文本。
+并在向量召回可用时增强用户兴趣文本。聊天页新问题写入 `logs/query_log.jsonl` 后，
+下一次推荐请求即可使用新兴趣，不需要重启后端。
 
 帖子互动接口返回当前点赞、评论和用户态字段。评论列表支持 `sort=default|latest`，
 回复最多一层；`comment_count` 口径为主评论 + 一层回复总数。完整字段以

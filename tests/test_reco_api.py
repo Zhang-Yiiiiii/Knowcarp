@@ -129,8 +129,8 @@ def test_recommendations_latest_sort_returns_newest_posts(tmp_path) -> None:
     items = response.json()["items"]
     assert [item["post_id"] for item in items] == [
         "post-library-seat",
-        "post-dorm-repair",
         "post-service-print",
+        "post-dorm-repair",
     ]
     assert [item["created_at"] for item in items] == sorted(
         [item["created_at"] for item in items], reverse=True
@@ -178,3 +178,73 @@ def test_recommendations_use_online_pipeline_when_bge_path_set(monkeypatch) -> N
     response = TestClient(app).get("/reco/recommendations?user_id=u1&limit=3")
     assert response.status_code == 200
     assert "items" in response.json()
+
+
+def test_recommendations_use_new_query_log_without_pipeline_rebuild(
+    monkeypatch, tmp_path
+) -> None:
+    """推荐流水线已缓存后，新增搜索日志下一次请求仍应立即影响排序。"""
+
+    import app.api.dependencies as deps
+    import app.reco.online as online
+    from app.config import Settings
+    from app.persistence.post_store import PostStore
+
+    class _KeywordEncoder:
+        def __init__(self, model_path: str | None = None) -> None:
+            del model_path
+
+        @property
+        def dimension(self) -> int:
+            return 2
+
+        def encode(self, texts):
+            rows = []
+            for text in texts:
+                if (
+                    "宿舍水电报修入口和处理时段整理" in text
+                    or "宿舍报修 水电维修" in text
+                ):
+                    rows.append([1.0, 0.0])
+                else:
+                    rows.append([0.0, 1.0])
+            return rows
+
+    monkeypatch.setenv("RECO_BGE_MODEL_PATH", str(tmp_path / "fake-bge"))
+    (tmp_path / "fake-bge").mkdir()
+    monkeypatch.setattr(online, "BgeTextEncoder", _KeywordEncoder)
+    monkeypatch.setattr(deps, "_online_pipeline", None)
+    monkeypatch.setattr(deps, "_online_pipeline_store_id", None)
+
+    old_sqlite_path = os.environ.pop("APP_SQLITE_PATH", None)
+    try:
+        config = Settings(
+            _env_file=None,
+            APP_SQLITE_PATH=tmp_path / "knowcarp.sqlite3",
+            logs_dir=tmp_path / "logs",
+        )
+    finally:
+        if old_sqlite_path is not None:
+            os.environ["APP_SQLITE_PATH"] = old_sqlite_path
+    store = PostStore(config)
+    monkeypatch.setattr(online.settings, "logs_dir", config.logs_dir)
+    app.dependency_overrides[get_post_store] = lambda: store
+
+    client = TestClient(app)
+    first = client.get(
+        "/reco/recommendations?user_id=user-1&limit=3&sort=recommended"
+    )
+    assert first.status_code == 200
+    assert first.json()["items"][0]["post_id"] == "post-library-seat"
+
+    config.logs_dir.mkdir(parents=True, exist_ok=True)
+    (config.logs_dir / "query_log.jsonl").write_text(
+        '{"question":"宿舍报修 水电维修","user_id":"user-1","mode":"retrieval-only"}\n',
+        encoding="utf-8",
+    )
+
+    second = client.get(
+        "/reco/recommendations?user_id=user-1&limit=3&sort=recommended"
+    )
+    assert second.status_code == 200
+    assert second.json()["items"][0]["post_id"] == "post-dorm-repair"
