@@ -259,15 +259,17 @@ data: {"detail":"错误信息"}
 
 ### 3.8 帖子信息流接口
 
-`GET /reco/recommendations?user_id=frontend-demo-user&limit=10&scene=feed`
+`GET /reco/recommendations?user_id=frontend-demo-user&limit=10&scene=feed&sort=recommended`
 
 查询参数：
 
 - `user_id`：可选，调用方用户标识；传入后返回当前用户是否已点赞
 - `limit`：可选，返回数量上限，默认 `10`，范围 `1` 到 `50`
 - `scene`：当前仅支持 `feed`
+- `sort`：可选，默认 `recommended`；`recommended` 走在线推荐流水线，`latest` 按帖子发布时间倒序返回
 
 当前接口走在线推荐流水线：优先使用本地可用的 bge 向量召回（由 `RECO_BGE_MODEL_PATH` 指向本地模型目录），不可用时自动降级到热度 / 新鲜度兜底。帖子数据来自 SQLite 最小帖子库；后端会按标题补齐缺失的内置校园示例帖子，若默认 `post_id` 已被占用，会自动使用新的 `post_id`，不会覆盖既有帖子。
+当 `sort=latest` 时，接口直接读取帖子库并按 `created_at DESC, like_count DESC, post_id ASC` 返回，推荐理由统一为“最新发布”。
 `comment_count` 使用评论表实时派生，口径为主评论 + 一层回复总数，必须与展开评论区可见条目数量一致。
 推荐会消费帖子行为埋点：`read`、`comment_open`、`like` 会作为已消费帖子过滤，并在向量召回可用时把对应帖子文本并入用户兴趣；`impression` 只记录曝光，不过滤。
 
@@ -286,7 +288,8 @@ data: {"detail":"错误信息"}
       "author_name": "帮室友把关",
       "like_count": 105,
       "comment_count": 9,
-      "liked_by_me": false
+      "liked_by_me": false,
+      "created_at": "2026-05-23T08:00:00+00:00"
     }
   ]
 }

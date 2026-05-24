@@ -56,6 +56,7 @@ export interface RecommendationItem {
   like_count?: number
   comment_count?: number
   liked_by_me?: boolean
+  created_at?: string | null
 }
 
 /** GET /reco/recommendations 的响应体。 */

@@ -28,12 +28,13 @@
 
 ### 推荐信息流
 
-`GET /reco/recommendations?user_id=<user_id>&limit=10&scene=feed`
+`GET /reco/recommendations?user_id=<user_id>&limit=10&scene=feed&sort=recommended`
 
 - `user_id` 可选；缺省时推荐流水线使用 `"anonymous"`，帖子用户态读取时不带用户 ID，因此 `liked_by_me=false`。
 - `limit` 默认 `10`，FastAPI 校验范围为 `1` 到 `50`。
 - `scene` 当前只接受 `feed`，端点内部暂时丢弃该参数，保留给后续场景扩展。
-- 端点先调用 `RecommendationPipeline.recommend()` 得到推荐 ID、标题、板块、分数和理由，再用 `PostStore.get_post()` 补齐正文、作者、点赞数、评论数和当前用户点赞状态。
+- `sort` 默认 `recommended`；`recommended` 调用 `RecommendationPipeline.recommend()` 得到推荐 ID、标题、板块、分数和理由，再用 `PostStore.get_post()` 补齐正文、作者、点赞数、评论数、当前用户点赞状态和发布时间。
+- `sort=latest` 直接调用 `PostStore.list_posts()`，按 `created_at DESC, like_count DESC, post_id ASC` 返回真实帖子库中的最新帖子，推荐理由为“最新发布”。
 
 返回字段由 `RecommendationResponse` / `RecoItemModel` 定义：
 
@@ -49,6 +50,7 @@
 | `like_count` | 帖子点赞数。 |
 | `comment_count` | 评论总数，口径为主评论 + 一层回复。 |
 | `liked_by_me` | 当前用户是否已点赞。 |
+| `created_at` | 帖子发布时间，ISO 8601 字符串。 |
 
 ### 单帖详情
 
@@ -201,7 +203,8 @@
 
 帖子页入口是 `frontend/src/pages/PostsPage.tsx`：
 
-- 页面加载时调用 `fetchRecommendations(baseUrl, { userId, limit: 10, scene: "feed" })`。
+- 页面加载时调用 `fetchRecommendations(baseUrl, { userId, limit: 10, scene: "feed", sort: "recommended" })`。
+- 点击“最新”帖子 tab 后调用同一接口并传 `sort: "latest"`，由后端按帖子发布时间倒序返回。
 - 推荐列表加载成功后批量上报 `impression`；点击“阅读全文”上报 `read`；展开评论区上报 `comment_open`；点赞成功后上报 `like`。
 - 请求失败时展示错误提示，不回退到前端假数据。
 - 推荐流状态中保存 `baseUrl` 和 `userId`；当设置页修改后端地址或用户标识时，旧请求结果不会错误覆盖新状态。
@@ -210,7 +213,7 @@
 - 点击评论后按需加载该帖评论区；评论区支持默认 / 最新排序、发表评论、回复、评论点赞和收起。
 - 点赞、评论数、`liked_by_me` 等用户态会在前端本地状态中按接口返回值同步更新。
 - “发布提问”当前是可关闭的占位弹窗，未接入发帖接口。
-- “最新”帖子 tab 当前禁用，右侧推荐关注也是静态占位。
+- 右侧推荐关注当前是静态占位。
 
 前端 API 封装：
 

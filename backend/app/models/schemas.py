@@ -162,6 +162,7 @@ class RecoItemModel(BaseModel):
     like_count: int = 0
     comment_count: int = 0
     liked_by_me: bool = False
+    created_at: str | None = None
 
 
 class RecommendationResponse(BaseModel):

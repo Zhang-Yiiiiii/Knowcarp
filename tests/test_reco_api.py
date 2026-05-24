@@ -76,6 +76,7 @@ def test_recommendations_returns_pipeline_items_contract() -> None:
         "like_count",
         "comment_count",
         "liked_by_me",
+        "created_at",
     }
     assert item["post_id"].startswith("post-")
     assert item["content"]
@@ -93,6 +94,48 @@ def test_recommendations_limit_validation() -> None:
     client = _client_with_synthetic()
     assert client.get("/reco/recommendations?limit=0").status_code == 422
     assert client.get("/reco/recommendations?limit=999").status_code == 422
+
+
+def test_recommendations_sort_validation() -> None:
+    """sort 只接受推荐流和最新流两种排序。"""
+
+    client = _client_with_synthetic()
+
+    assert client.get("/reco/recommendations?sort=unknown").status_code == 422
+
+
+def test_recommendations_latest_sort_returns_newest_posts(tmp_path) -> None:
+    """latest 排序按帖子发布时间倒序返回真实帖子库数据。"""
+
+    from app.config import Settings
+    from app.persistence.post_store import PostStore
+
+    old_sqlite_path = os.environ.pop("APP_SQLITE_PATH", None)
+    try:
+        store = PostStore(
+            Settings(_env_file=None, APP_SQLITE_PATH=tmp_path / "knowcarp.sqlite3")
+        )
+    finally:
+        if old_sqlite_path is not None:
+            os.environ["APP_SQLITE_PATH"] = old_sqlite_path
+    app.dependency_overrides[get_post_store] = lambda: store
+    app.dependency_overrides[get_reco_pipeline] = _synthetic_pipeline
+
+    response = TestClient(app).get(
+        "/reco/recommendations?user_id=u1&limit=3&sort=latest"
+    )
+
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert [item["post_id"] for item in items] == [
+        "post-library-seat",
+        "post-dorm-repair",
+        "post-service-print",
+    ]
+    assert [item["created_at"] for item in items] == sorted(
+        [item["created_at"] for item in items], reverse=True
+    )
+    assert {item["reason"] for item in items} == {"最新发布"}
 
 
 def test_recommendations_empty_post_store_seeds_campus_posts(monkeypatch, tmp_path) -> None:

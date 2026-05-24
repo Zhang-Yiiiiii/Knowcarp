@@ -8,6 +8,8 @@ import type {
 } from './types'
 import { apiFetch } from './client'
 
+export type RecommendationSort = 'recommended' | 'latest'
+
 /** 发送一条用户消息所需的参数。 */
 export interface SendMessageParams {
   baseUrl: string
@@ -59,6 +61,7 @@ export interface FetchRecommendationsParams {
   userId?: string | null
   limit?: number
   scene?: string
+  sort?: RecommendationSort
 }
 
 /** 调用 GET /reco/recommendations，读取帖子推荐信息流。 */
@@ -70,12 +73,14 @@ export async function fetchRecommendations(
   const userId = params.userId?.trim()
   const limit = Math.min(50, Math.max(1, Math.floor(params.limit ?? 10)))
   const scene = params.scene?.trim() || 'feed'
+  const sort = params.sort ?? 'recommended'
 
   if (userId) {
     searchParams.set('user_id', userId)
   }
   searchParams.set('limit', String(limit))
   searchParams.set('scene', scene)
+  searchParams.set('sort', sort)
 
   return apiFetch<RecommendationResponse>(
     baseUrl,

@@ -313,10 +313,11 @@ python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8011
 
 ### 7.4 帖子与推荐接口返回
 
-帖子页左侧调用 `GET /reco/recommendations?user_id=<user_id>&limit=10&scene=feed`。
+帖子页左侧调用 `GET /reco/recommendations?user_id=<user_id>&limit=10&scene=feed&sort=recommended`。
 当前接口走在线推荐流水线，并返回 `items` 数组，每条包含 `post_id`、`title`、
 `board`、`reco_score`、`reason`、`content`、`author_name`、`like_count`、
-`comment_count` 和 `liked_by_me`。本地 bge 模型可用时会使用搜索日志语义召回；
+`comment_count`、`liked_by_me` 和 `created_at`。`sort=latest` 时按帖子发布时间倒序
+返回真实帖子库数据。本地 bge 模型可用时会使用搜索日志语义召回；
 不可用时自动降级到热度 / 新鲜度兜底。`POST /posts/events` 会记录曝光、阅读全文、
 评论展开和点赞成功事件；其中 `read`、`comment_open`、`like` 会用于过滤已消费帖子，
 并在向量召回可用时增强用户兴趣文本。

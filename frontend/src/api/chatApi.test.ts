@@ -168,6 +168,7 @@ describe('fetchRecommendations', () => {
           like_count: 73,
           comment_count: 12,
           liked_by_me: true,
+          created_at: '2026-05-23T00:00:00Z',
         },
       ],
     })
@@ -191,9 +192,10 @@ describe('fetchRecommendations', () => {
       like_count: 73,
       comment_count: 12,
       liked_by_me: true,
+      created_at: '2026-05-23T00:00:00Z',
     })
     expect(fetchMock.mock.calls[0][0]).toBe(
-      'http://api.test/reco/recommendations?user_id=web-1&limit=10&scene=feed',
+      'http://api.test/reco/recommendations?user_id=web-1&limit=10&scene=feed&sort=recommended',
     )
   })
 
@@ -204,7 +206,21 @@ describe('fetchRecommendations', () => {
     await fetchRecommendations('http://api.test', { userId: '' })
 
     expect(fetchMock.mock.calls[0][0]).toBe(
-      'http://api.test/reco/recommendations?limit=10&scene=feed',
+      'http://api.test/reco/recommendations?limit=10&scene=feed&sort=recommended',
+    )
+  })
+
+  it('传入 latest 排序时拼接 sort 参数', async () => {
+    const fetchMock = fakeFetch({ items: [] })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await fetchRecommendations('http://api.test', {
+      userId: 'web-1',
+      sort: 'latest',
+    })
+
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'http://api.test/reco/recommendations?user_id=web-1&limit=10&scene=feed&sort=latest',
     )
   })
 

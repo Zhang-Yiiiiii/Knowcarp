@@ -1,7 +1,7 @@
 // 帖子板块：左侧展示后端推荐信息流，右侧预留推荐关注占位。
 
 import { useEffect, useState } from 'react'
-import { fetchRecommendations } from '../api/chatApi'
+import { fetchRecommendations, type RecommendationSort } from '../api/chatApi'
 import { ApiError } from '../api/client'
 import { trackPostEvents } from '../api/postsApi'
 import type { RecommendationItem } from '../api/types'
@@ -13,6 +13,10 @@ import { useSettings } from '../features/settings/useSettings'
 
 const RECOMMENDATION_LIMIT = 10
 const RECOMMENDATION_SCENE = 'feed'
+const RECOMMENDATION_SORT_LABELS: Record<RecommendationSort, string> = {
+  recommended: '推荐接口 · 个性化排序',
+  latest: '最新发布 · 按发布时间排序',
+}
 
 type RecommendationDisplayItem = RecommendationItem
 
@@ -26,22 +30,40 @@ const BOARD_AUTHOR_NAMES: Record<string, string> = {
 const FALLBACK_AUTHOR_NAMES = ['校园观察员', '办事向导', '学习搭子', '生活委员']
 
 type RecommendationState =
-  | { status: 'loading'; baseUrl: string; userId: string; items: []; error: null }
+  | {
+      status: 'loading'
+      baseUrl: string
+      userId: string
+      sort: RecommendationSort
+      items: []
+      error: null
+    }
   | {
       status: 'success'
       baseUrl: string
       userId: string
+      sort: RecommendationSort
       items: RecommendationDisplayItem[]
       error: null
     }
-  | { status: 'error'; baseUrl: string; userId: string; items: []; error: string }
+  | {
+      status: 'error'
+      baseUrl: string
+      userId: string
+      sort: RecommendationSort
+      items: []
+      error: string
+    }
 
 export function PostsPage() {
   const { settings } = useSettings()
+  const [recommendationSort, setRecommendationSort] =
+    useState<RecommendationSort>('recommended')
   const [recommendations, setRecommendations] = useState<RecommendationState>({
     status: 'loading',
     baseUrl: settings.apiBaseUrl,
     userId: settings.userId,
+    sort: 'recommended',
     items: [],
     error: null,
   })
@@ -53,11 +75,13 @@ export function PostsPage() {
     let ignore = false
     const baseUrl = settings.apiBaseUrl
     const userId = settings.userId
+    const sort = recommendationSort
 
     fetchRecommendations(baseUrl, {
       userId,
       limit: RECOMMENDATION_LIMIT,
       scene: RECOMMENDATION_SCENE,
+      sort,
     })
       .then((response) => {
         if (!ignore) {
@@ -65,6 +89,7 @@ export function PostsPage() {
             status: 'success',
             baseUrl,
             userId,
+            sort,
             items: response.items,
             error: null,
           })
@@ -76,6 +101,7 @@ export function PostsPage() {
             status: 'error',
             baseUrl,
             userId,
+            sort,
             items: [],
             error:
               err instanceof ApiError ? err.message : '推荐列表加载失败，请稍后重试。',
@@ -86,7 +112,7 @@ export function PostsPage() {
     return () => {
       ignore = true
     }
-  }, [settings.apiBaseUrl, settings.userId])
+  }, [recommendationSort, settings.apiBaseUrl, settings.userId])
 
   useEffect(() => {
     if (recommendations.status !== 'success' || recommendations.items.length === 0) {
@@ -123,30 +149,33 @@ export function PostsPage() {
           <div className="posts-feed-toolbar">
             <div className="posts-tabs" role="tablist" aria-label="帖子排序">
               <button
-                aria-selected="true"
-                className="posts-tab posts-tab--active"
+                aria-selected={recommendationSort === 'recommended'}
+                className={`posts-tab${recommendationSort === 'recommended' ? ' posts-tab--active' : ''}`}
+                onClick={() => setRecommendationSort('recommended')}
                 role="tab"
                 type="button"
               >
                 推荐
               </button>
               <button
-                aria-disabled="true"
-                aria-selected="false"
-                className="posts-tab posts-tab--disabled"
-                disabled
+                aria-selected={recommendationSort === 'latest'}
+                className={`posts-tab${recommendationSort === 'latest' ? ' posts-tab--active' : ''}`}
+                onClick={() => setRecommendationSort('latest')}
                 role="tab"
                 type="button"
               >
                 最新
               </button>
             </div>
-            <span className="posts-toolbar-note">推荐接口 · 最新暂未开放</span>
+            <span className="posts-toolbar-note">
+              {RECOMMENDATION_SORT_LABELS[recommendationSort]}
+            </span>
           </div>
 
           <RecommendationList
             apiBaseUrl={settings.apiBaseUrl}
             userId={settings.userId}
+            sort={recommendationSort}
             state={recommendations}
             expandedCommentPostId={expandedCommentPostId}
             expandedBodyPostId={expandedBodyPostId}
@@ -199,6 +228,7 @@ export function PostsPage() {
 function RecommendationList({
   apiBaseUrl,
   userId,
+  sort,
   state,
   expandedCommentPostId,
   expandedBodyPostId,
@@ -212,6 +242,7 @@ function RecommendationList({
 }: {
   apiBaseUrl: string
   userId: string
+  sort: RecommendationSort
   state: RecommendationState
   expandedCommentPostId: string | null
   expandedBodyPostId: string | null
@@ -231,10 +262,15 @@ function RecommendationList({
     likedByMe: boolean
   }) => void
 }) {
-  if (state.status === 'loading' || state.baseUrl !== apiBaseUrl || state.userId !== userId) {
+  if (
+    state.status === 'loading' ||
+    state.baseUrl !== apiBaseUrl ||
+    state.userId !== userId ||
+    state.sort !== sort
+  ) {
     return (
       <p className="post-status" role="status">
-        推荐加载中...
+        {sort === 'latest' ? '最新加载中...' : '推荐加载中...'}
       </p>
     )
   }
@@ -248,7 +284,7 @@ function RecommendationList({
   }
 
   if (state.items.length === 0) {
-    return <p className="post-status">暂无推荐帖子</p>
+    return <p className="post-status">{sort === 'latest' ? '暂无最新帖子' : '暂无推荐帖子'}</p>
   }
 
   return (

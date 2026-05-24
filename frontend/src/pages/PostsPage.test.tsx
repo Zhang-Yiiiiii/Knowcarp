@@ -848,7 +848,7 @@ describe('PostsPage', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
 
-  it('最新 tab 为禁用态，不触发最新请求', async () => {
+  it('点击最新 tab 后请求按发布时间排序的信息流', async () => {
     localStorage.setItem(
       SETTINGS_STORAGE_KEY,
       JSON.stringify({
@@ -859,6 +859,44 @@ describe('PostsPage', () => {
       }),
     )
     const fetchMock = fakeFetchByPath({
+      '/reco/recommendations': {
+        items: [
+          {
+            post_id: 'post-latest',
+            title: '最新发布的帖子',
+            board: 'service',
+            reco_score: 0,
+            reason: '最新发布',
+            content: '刚刚发布的校园提醒。',
+            author_name: '校园观察员',
+            like_count: 1,
+            comment_count: 0,
+            liked_by_me: false,
+            created_at: '2026-05-24T00:00:00Z',
+          },
+        ],
+      },
+      'POST /posts/events': { accepted_count: 1 },
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+
+    renderPostsPage()
+
+    await screen.findByText('最新发布的帖子')
+    await user.click(screen.getByRole('tab', { name: '最新' }))
+    await screen.findByText('最新发布的帖子')
+
+    const urls = fetchMock.mock.calls.map(([url]) => String(url))
+    expect(screen.getByRole('tab', { name: '最新' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(urls.some((url) => url.includes('sort=latest'))).toBe(true)
+  })
+
+  it('从最新 tab 切回推荐 tab 后重新请求推荐排序', async () => {
+    const fetchMock = fakeFetchByPath({
       '/reco/recommendations': { items: [] },
     })
     vi.stubGlobal('fetch', fetchMock)
@@ -866,12 +904,14 @@ describe('PostsPage', () => {
 
     renderPostsPage()
 
-    await user.click(screen.getByRole('tab', { name: '最新' }))
     await screen.findByText('暂无推荐帖子')
+    await user.click(screen.getByRole('tab', { name: '最新' }))
+    await user.click(screen.getByRole('tab', { name: '推荐' }))
 
-    const urls = fetchMock.mock.calls.map(([url]) => String(url))
-    expect(screen.getByRole('tab', { name: '最新' })).toBeDisabled()
-    expect(urls).toHaveLength(1)
-    expect(urls).not.toContain(expect.stringContaining('latest'))
+    await waitFor(() => {
+      const urls = fetchMock.mock.calls.map(([url]) => String(url))
+      expect(urls.some((url) => url.includes('sort=latest'))).toBe(true)
+      expect(urls.filter((url) => url.includes('sort=recommended'))).toHaveLength(2)
+    })
   })
 })
