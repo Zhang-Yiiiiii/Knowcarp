@@ -294,7 +294,7 @@ def test_seed_comments_include_xiaohongshu_style_nested_discussion(tmp_path) -> 
     assert owner_reply["content"] == "是真的靠谱，我只是负责把关，不包分配成功哈哈。"
     assert any(item["content"] == "看到喜欢小动物和狗党直接加分，圈子简单也很加分。" for item in comments)
     assert any(
-        candidate["author_name"] == "wwl" and candidate["content"] == "我爱你"
+        candidate["author_name"] == "wwl" and candidate["content"] == "你还爱我吗"
         for comment in comments
         for candidate in [comment, *comment["replies"]]
     )
@@ -310,9 +310,9 @@ def test_seed_comments_include_campus_love_story_discussion(tmp_path) -> None:
         "/posts/post-service-print/comments?user_id=user-1&sort=latest"
     ).json()["items"]
 
-    assert any(item["content"] == "像在看一篇校园言情短篇，雨伞那里太有画面感了。" for item in comments)
-    assert any(item["content"] == "最喜欢最后一句，不是遇见爱情，是遇见她。校园恋爱就该这么写。" for item in comments)
-    assert any(item["author_name"] == "fzq" and item["content"] == "我爱你" for item in comments)
+    assert any(item["content"] == "雨伞那里太有画面感了。" for item in comments)
+    assert any(item["content"] == "最喜欢最后一句，不是遇见爱情，是遇见她。" for item in comments)
+    assert any(item["author_name"] == "fzq" and item["content"] == "我喜欢你" for item in comments)
 
 
 def test_post_comments_support_default_and_latest_sort(tmp_path) -> None:

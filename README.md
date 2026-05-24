@@ -7,7 +7,7 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 | 模块 | 位置 | 主要能力 |
 | --- | --- | --- |
 | **后端**（FastAPI） | [backend/app/](backend/app/) | 文档导入 → 索引构建 → 会话式聊天 API（同步 + SSE 流式）→ 来源片段返回 → 热点统计 → 最小帖子库与互动接口 |
-| **推荐系统** | [backend/app/reco/](backend/app/reco/) | 三段式流水线（召回 → 排序 → 重排过滤）；MVP 主线为冻结 bge 向量召回 + 热度兜底 + 加权排序；含合成数据生成器、双塔实验代码与离线评估 |
+| **推荐系统** | [backend/app/reco/](backend/app/reco/) | 三段式流水线（召回 → 排序 → 重排过滤）；在线接口接入最小帖子库，支持本地 bge 向量召回并可降级到热度 / 新鲜度兜底；含合成数据生成器、双塔实验代码与离线评估 |
 | **前端**（React + Vite） | [frontend/](frontend/) | 聊天 / 帖子 / 设置 三板块，多主题（明暗 × 5 配色），完整对接后端契约 |
 
 后端双模式：配置在线大模型走 `rag+llm`（生成式回答），未配置则降级 `retrieval-only`（仅返回相关片段）。
@@ -30,7 +30,7 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 - 支持会话式聊天请求，使用 `conversation_id` 承载服务端线程状态。
 - 支持会话列表与历史消息查询，便于前端还原聊天侧边栏和会话详情。
 - 支持同步聊天响应与 SSE 流式输出。
-- 支持最小帖子信息流、帖子详情、帖子点赞、评论、回复和评论点赞，供前端 `/posts` 板块联调。
+- 支持在线推荐帖子流、帖子详情、帖子点赞、评论、回复和评论点赞，供前端 `/posts` 板块联调。
 - 支持两种回答模式：
     - `rag+llm`：配置在线大模型后，由 LangChain agent 负责回答；遇到校内事实型问题、模型不确定的问题或依赖外部知识的问题时，优先调用校园知识库检索工具。
     - `retrieval-only`：未配置在线模型时，回退到检索结果模式，返回高相关知识片段和来源。
@@ -52,7 +52,7 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 - [backend/app/rag/answering.py](backend/app/rag/answering.py)：无 LLM 配置时的 retrieval-only 回退路径。
 - [backend/app/rag/source_nodes.py](backend/app/rag/source_nodes.py)：统一提取检索节点文本与元数据，隔离 LlamaIndex 细节。
 - [backend/app/services/query_log.py](backend/app/services/query_log.py)：查询日志与热点统计。
-- [backend/app/reco/](backend/app/reco/)：推荐系统模块（encoder / recall / two_tower / ranking / rerank / repository / pipeline / evaluation / learned_ranker），用于离线推荐流水线和后续真实个性化推荐接入。
+- [backend/app/reco/](backend/app/reco/)：推荐系统模块（encoder / recall / two_tower / ranking / rerank / repository / pipeline / online / evaluation / learned_ranker），用于在线推荐、离线推荐流水线和后续真实个性化推荐接入。
 - [backend/app/persistence/post_store.py](backend/app/persistence/post_store.py)：最小帖子库、帖子点赞、评论、回复和评论点赞的 SQLite 持久化层。
 - [frontend/](frontend/)：React + Vite + TypeScript 前端（聊天 / 帖子 / 设置 三板块 + 多主题）。
 - [scripts/build_index.py](scripts/build_index.py)：命令行索引构建脚本。

@@ -1,12 +1,13 @@
-"""Recommendation endpoints backed by the MVP post store."""
+"""Recommendation endpoints backed by the online recommendation pipeline."""
 
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
 
-from app.api.dependencies import get_post_store
+from app.api.dependencies import get_post_store, get_reco_pipeline
 from app.models.schemas import RecoItemModel, RecommendationResponse
 from app.persistence.post_store import PostStore
+from app.reco.pipeline import RecommendationPipeline
 
 router = APIRouter()
 
@@ -17,31 +18,30 @@ def get_recommendations(
     limit: int = Query(default=10, ge=1, le=50),
     scene: Literal["feed"] = Query(default="feed"),
     store: PostStore = Depends(get_post_store),
+    pipeline: RecommendationPipeline = Depends(get_reco_pipeline),
 ) -> RecommendationResponse:
-    """返回帖子信息流；当前 MVP 直接读取最小帖子库。"""
+    """返回在线推荐帖子流，并补齐帖子详情与用户互动字段。"""
 
     del scene  # 当前仅支持 feed，保留参数以备扩展
-    posts = store.list_posts(user_id=user_id, limit=limit)
+    reco_items = pipeline.recommend(user_id or "anonymous", top_k=limit)
+    posts_by_id = {
+        item.post_id: store.get_post(item.post_id, user_id=user_id) for item in reco_items
+    }
     return RecommendationResponse(
         items=[
             RecoItemModel(
-                post_id=post.post_id,
-                title=post.title,
-                board=post.board,
-                reco_score=_feed_score(index),
-                reason="来自帖子库的校园信息流",
-                content=post.content,
-                author_name=post.author_name,
-                like_count=post.like_count,
-                comment_count=post.comment_count,
-                liked_by_me=post.liked_by_me,
+                post_id=item.post_id,
+                title=post.title if post else item.title,
+                board=post.board if post else item.board,
+                reco_score=item.reco_score,
+                reason=item.reason,
+                content=post.content if post else None,
+                author_name=post.author_name if post else None,
+                like_count=post.like_count if post else 0,
+                comment_count=post.comment_count if post else 0,
+                liked_by_me=post.liked_by_me if post else False,
             )
-            for index, post in enumerate(posts)
+            for item in reco_items
+            for post in [posts_by_id.get(item.post_id)]
         ]
     )
-
-
-def _feed_score(index: int) -> float:
-    """Generate a stable display score while the real ranking pipeline is pending."""
-
-    return round(max(0.01, 1.0 - index * 0.01), 6)

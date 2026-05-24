@@ -5,14 +5,12 @@
 
 ## 0. 一句话现状
 
-推荐系统的**算法 + 离线评估已就绪**（`backend/app/reco/`）。当前仓库已补一个最小帖子库与互动接口：`GET /reco/recommendations` 默认从 SQLite 帖子表返回校园帖子流，不再默认 503；`/posts/{post_id}`、帖子点赞、评论、回复和评论点赞也已可用于前端联调。它还不是完整个性化推荐；真实阅读行为、真实帖子发布 / 管理仓储与推荐流水线接入仍是后续工作。
+推荐系统的**算法 + 离线评估已就绪**（`backend/app/reco/`）。当前仓库已补一个最小帖子库与互动接口：`GET /reco/recommendations` 已接入在线推荐流水线，帖子数据来自 SQLite 最小帖子库；`/posts/{post_id}`、帖子点赞、评论、回复和评论点赞也已可用于前端联调。它还不是基于真实阅读行为的完整个性化推荐；真实阅读行为、真实帖子发布 / 管理仓储仍是后续工作。
 
 推荐算法模块当前主线（双塔消融跑不赢已降级，详见 `eval/reco/two_tower_results.md`）：
 **冻结 bge 向量召回 + 热度兜底 + 加权排序**。
 
-注意：这描述的是 `backend/app/reco/` 的离线算法主线。当前对外
-`GET /reco/recommendations` 仍直接读取 SQLite 最小帖子库并返回稳定展示分，
-尚未把真实个性化推荐流水线接到在线接口。
+当前对外 `GET /reco/recommendations` 使用真实帖子库适配的在线流水线：本地 bge 模型可用时加入搜索日志语义召回，不可用时自动降级到热度 / 新鲜度兜底。
 
 ---
 
@@ -88,7 +86,7 @@ GET /reco/recommendations?user_id=<可选>&limit=10&scene=feed
       "title": "...",
       "board": "...",
       "reco_score": 1.0,
-      "reason": "来自帖子库的校园信息流",
+      "reason": "近期热门",
       "content": "帖子正文",
       "author_name": "图书馆向导",
       "like_count": 104,
@@ -101,7 +99,7 @@ GET /reco/recommendations?user_id=<可选>&limit=10&scene=feed
 
 - 字段沿用后端既有的 `{"items": [...]}` 外层风格。
 - **`board` 即帖子的板块 id**。
-- `reason` 是给用户看的可空文案（如「近期热门」「最新发布」）。
+- `reason` 是给用户看的可空文案（如「根据你的搜索与阅读兴趣推荐」「近期热门」「最新发布」）。
 - `content`、`author_name` 和互动字段来自最小帖子库；`user_id` 为空时 `liked_by_me=false`。
 - **`limit` 越界（<1 或 >50）返回 422**（FastAPI 参数校验默认），不是 400 / 503。
 - 当前本地库缺少内置示例标题时会自动补齐示例帖子；若默认 `post_id` 冲突，会使用新的 `post_id`，因此默认可直接用于前端联调且不覆盖已有帖子。
@@ -112,8 +110,8 @@ GET /reco/recommendations?user_id=<可选>&limit=10&scene=feed
 
 1. **帖子后端**：在当前最小帖子库之外，补真实帖子发布 / 管理仓储，并统一 §1.1 字段。
 2. **帖子后端 / 前端**：补阅读 / 点击事件埋点（§1.2）。
-3. **推荐侧**：实现真实的 `PostRepository` / `BehaviorRepository`（读真实帖子表 + 阅读事件）。
-4. **推荐侧**：把当前帖子库列表替换或增强为真实推荐流水线（注入真实仓储 + `BgeTextEncoder`）。
+3. **推荐侧**：当前已实现最小帖子库的 `PostRepository` 适配；后续补真实阅读事件版 `BehaviorRepository`。
+4. **推荐侧**：把真实帖子发布 / 管理仓储替换到在线流水线，并继续注入 `BgeTextEncoder`。
 5. **前端**：保持调用 `GET /reco/recommendations`，由后端从 MVP 信息流平滑升级为个性化推荐。
 
 完成 1–5 后推荐即可从“帖子库列表”升级为真实个性化推荐。
@@ -122,6 +120,6 @@ GET /reco/recommendations?user_id=<可选>&limit=10&scene=feed
 
 ## 4. 几个约定
 
-- bge 编码器复用 `settings.embedding_model`（与 RAG 同一模型常量），保证用户向量 / 帖子向量 / RAG 三方**向量空间一致、可比**。
+- bge 编码器复用 `settings.embedding_model`（与 RAG 同一模型常量），保证用户向量 / 帖子向量 / RAG 三方**向量空间一致、可比**。在线接口只在 `RECO_BGE_MODEL_PATH` 指向本地可用模型目录时启用向量召回，避免请求时联网下载模型。
 - ItemCF（协同过滤召回）当前是占位：它需要真实的多用户阅读重叠，等 §1.2 的阅读数据积累后再启用。
 - 一旦有了真实阅读数据，神经双塔值得**重新评估**（当前在合成数据上跑不赢冻结 bge 已降级，真实数据是它可能产生价值的场景）。

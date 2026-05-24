@@ -122,15 +122,14 @@ def test_recommendations_empty_post_store_seeds_campus_posts(monkeypatch, tmp_pa
     assert body["items"][0]["content"]
 
 
-def test_recommendations_demo_mode_when_bge_path_set(monkeypatch) -> None:
-    """设了 RECO_BGE_MODEL_PATH 时进入演示模式（合成数据 + bge），不再 503。"""
+def test_recommendations_use_online_pipeline_when_bge_path_set(monkeypatch) -> None:
+    """设了 RECO_BGE_MODEL_PATH 时仍使用在线流水线，不进入合成演示数据。"""
 
     import app.api.dependencies as deps
 
     monkeypatch.setenv("RECO_BGE_MODEL_PATH", "/fake-bge")
-    monkeypatch.setattr(deps, "_demo_pipeline", None)
-    # 替换真实 bge 构造，避免测试加载模型
-    monkeypatch.setattr(deps, "_build_demo_pipeline", lambda path: _synthetic_pipeline())
+    monkeypatch.setattr(deps, "_online_pipeline", None)
+    monkeypatch.setattr(deps, "_build_online_pipeline", lambda store: _synthetic_pipeline())
     app.dependency_overrides.pop(get_reco_pipeline, None)
 
     response = TestClient(app).get("/reco/recommendations?user_id=u1&limit=3")

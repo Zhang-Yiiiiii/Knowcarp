@@ -35,7 +35,7 @@ KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 F
 - 热点问题统计
 - React 前端三板块：聊天、帖子、设置
 - 最小帖子信息流、帖子详情、帖子点赞、评论、回复和评论点赞
-- 推荐算法模块、合成数据与离线评估；当前对外推荐接口仍先读取最小帖子库
+- 推荐算法模块、合成数据、离线评估和基于最小帖子库的在线推荐流水线
 
 当前版本暂未实现：
 
@@ -45,7 +45,7 @@ KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 F
 - 权限认证
 - 真实帖子发布 / 管理后台
 - 帖子阅读 / 点击事件埋点
-- 基于真实阅读行为的个性化推荐在线流水线
+- 基于真实阅读行为的个性化推荐
 - 复杂工作流编排
 
 ## 3. 技术架构
@@ -314,9 +314,10 @@ python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8011
 ### 7.4 帖子与推荐接口返回
 
 帖子页左侧调用 `GET /reco/recommendations?user_id=<user_id>&limit=10&scene=feed`。
-当前接口直接读取最小帖子库并返回 `items` 数组，每条包含 `post_id`、`title`、
+当前接口走在线推荐流水线，并返回 `items` 数组，每条包含 `post_id`、`title`、
 `board`、`reco_score`、`reason`、`content`、`author_name`、`like_count`、
-`comment_count` 和 `liked_by_me`。这里的 `reco_score` 是稳定展示分，不代表真实个性化推荐模型分数。
+`comment_count` 和 `liked_by_me`。本地 bge 模型可用时会使用搜索日志语义召回；
+不可用时自动降级到热度 / 新鲜度兜底。
 
 帖子互动接口返回当前点赞、评论和用户态字段。评论列表支持 `sort=default|latest`，
 回复最多一层；`comment_count` 口径为主评论 + 一层回复总数。完整字段以
