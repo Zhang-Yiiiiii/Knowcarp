@@ -59,6 +59,7 @@ export function PostsPage() {
   const { settings } = useSettings()
   const [recommendationSort, setRecommendationSort] =
     useState<RecommendationSort>('recommended')
+  const [showConsumedPosts, setShowConsumedPosts] = useState(false)
   const [recommendations, setRecommendations] = useState<RecommendationState>({
     status: 'loading',
     baseUrl: settings.apiBaseUrl,
@@ -82,6 +83,7 @@ export function PostsPage() {
       limit: RECOMMENDATION_LIMIT,
       scene: RECOMMENDATION_SCENE,
       sort,
+      disableConsumedFilter: sort === 'recommended' && showConsumedPosts,
     })
       .then((response) => {
         if (!ignore) {
@@ -112,7 +114,7 @@ export function PostsPage() {
     return () => {
       ignore = true
     }
-  }, [recommendationSort, settings.apiBaseUrl, settings.userId])
+  }, [recommendationSort, settings.apiBaseUrl, settings.userId, showConsumedPosts])
 
   useEffect(() => {
     if (recommendations.status !== 'success' || recommendations.items.length === 0) {
@@ -167,9 +169,30 @@ export function PostsPage() {
                 最新
               </button>
             </div>
-            <span className="posts-toolbar-note">
-              {RECOMMENDATION_SORT_LABELS[recommendationSort]}
-            </span>
+            <div className="posts-toolbar-actions">
+              <span className="posts-toolbar-note">
+                {RECOMMENDATION_SORT_LABELS[recommendationSort]}
+              </span>
+              <label
+                className={`posts-filter-toggle${
+                  recommendationSort === 'latest' ? ' posts-filter-toggle--disabled' : ''
+                }`}
+              >
+                <span>显示已读/互动过的帖子</span>
+                <button
+                  aria-checked={showConsumedPosts}
+                  aria-label="显示已读/互动过的帖子"
+                  className="switch posts-filter-switch"
+                  data-checked={showConsumedPosts}
+                  disabled={recommendationSort === 'latest'}
+                  onClick={() => setShowConsumedPosts((current) => !current)}
+                  role="switch"
+                  type="button"
+                >
+                  <span className="switch-knob" />
+                </button>
+              </label>
+            </div>
           </div>
 
           <RecommendationList

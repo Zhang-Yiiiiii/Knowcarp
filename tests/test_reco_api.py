@@ -248,3 +248,94 @@ def test_recommendations_use_new_query_log_without_pipeline_rebuild(
     )
     assert second.status_code == 200
     assert second.json()["items"][0]["post_id"] == "post-dorm-repair"
+
+
+def test_recommendations_disable_consumed_filter_returns_consumed_post(
+    monkeypatch, tmp_path
+) -> None:
+    """调试参数开启后，recommended 流允许已消费帖子重新出现。"""
+
+    import app.api.dependencies as deps
+    from app.config import Settings
+    from app.persistence.post_store import PostStore
+
+    monkeypatch.delenv("RECO_BGE_MODEL_PATH", raising=False)
+    monkeypatch.setattr(deps, "_online_pipeline", None)
+    monkeypatch.setattr(deps, "_online_pipeline_store_id", None)
+
+    old_sqlite_path = os.environ.pop("APP_SQLITE_PATH", None)
+    try:
+        store = PostStore(
+            Settings(_env_file=None, APP_SQLITE_PATH=tmp_path / "knowcarp.sqlite3")
+        )
+    finally:
+        if old_sqlite_path is not None:
+            os.environ["APP_SQLITE_PATH"] = old_sqlite_path
+    app.dependency_overrides[get_post_store] = lambda: store
+
+    client = TestClient(app)
+    client.post(
+        "/posts/events?user_id=user-1",
+        json={
+            "events": [
+                {
+                    "post_id": "post-library-seat",
+                    "event_type": "read",
+                    "scene": "feed",
+                }
+            ]
+        },
+    )
+
+    filtered = client.get(
+        "/reco/recommendations?user_id=user-1&limit=3&sort=recommended"
+    )
+    debug = client.get(
+        "/reco/recommendations?"
+        "user_id=user-1&limit=3&sort=recommended&disable_consumed_filter=true"
+    )
+
+    assert filtered.status_code == 200
+    assert debug.status_code == 200
+    assert "post-library-seat" not in [
+        item["post_id"] for item in filtered.json()["items"]
+    ]
+    assert "post-library-seat" in [item["post_id"] for item in debug.json()["items"]]
+
+
+def test_recommendations_disable_consumed_filter_does_not_change_latest_sort(
+    monkeypatch, tmp_path
+) -> None:
+    """latest 流不走推荐过滤开关，仍按帖子发布时间返回。"""
+
+    import app.api.dependencies as deps
+    from app.config import Settings
+    from app.persistence.post_store import PostStore
+
+    monkeypatch.delenv("RECO_BGE_MODEL_PATH", raising=False)
+    monkeypatch.setattr(deps, "_online_pipeline", None)
+    monkeypatch.setattr(deps, "_online_pipeline_store_id", None)
+
+    old_sqlite_path = os.environ.pop("APP_SQLITE_PATH", None)
+    try:
+        store = PostStore(
+            Settings(_env_file=None, APP_SQLITE_PATH=tmp_path / "knowcarp.sqlite3")
+        )
+    finally:
+        if old_sqlite_path is not None:
+            os.environ["APP_SQLITE_PATH"] = old_sqlite_path
+    app.dependency_overrides[get_post_store] = lambda: store
+
+    response = TestClient(app).get(
+        "/reco/recommendations?"
+        "user_id=user-1&limit=3&sort=latest&disable_consumed_filter=true"
+    )
+
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert [item["post_id"] for item in items] == [
+        "post-library-seat",
+        "post-service-print",
+        "post-dorm-repair",
+    ]
+    assert {item["reason"] for item in items} == {"最新发布"}

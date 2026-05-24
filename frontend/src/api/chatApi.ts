@@ -62,6 +62,7 @@ export interface FetchRecommendationsParams {
   limit?: number
   scene?: string
   sort?: RecommendationSort
+  disableConsumedFilter?: boolean
 }
 
 /** 调用 GET /reco/recommendations，读取帖子推荐信息流。 */
@@ -81,6 +82,9 @@ export async function fetchRecommendations(
   searchParams.set('limit', String(limit))
   searchParams.set('scene', scene)
   searchParams.set('sort', sort)
+  if (params.disableConsumedFilter) {
+    searchParams.set('disable_consumed_filter', 'true')
+  }
 
   return apiFetch<RecommendationResponse>(
     baseUrl,

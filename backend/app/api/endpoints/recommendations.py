@@ -18,6 +18,7 @@ def get_recommendations(
     limit: int = Query(default=10, ge=1, le=50),
     scene: Literal["feed"] = Query(default="feed"),
     sort: Literal["recommended", "latest"] = Query(default="recommended"),
+    disable_consumed_filter: bool = Query(default=False),
     store: PostStore = Depends(get_post_store),
     pipeline: RecommendationPipeline = Depends(get_reco_pipeline),
 ) -> RecommendationResponse:
@@ -44,7 +45,11 @@ def get_recommendations(
             ]
         )
 
-    reco_items = pipeline.recommend(user_id or "anonymous", top_k=limit)
+    reco_items = pipeline.recommend(
+        user_id or "anonymous",
+        top_k=limit,
+        filter_consumed=not disable_consumed_filter,
+    )
     posts_by_id = {
         item.post_id: store.get_post(item.post_id, user_id=user_id) for item in reco_items
     }

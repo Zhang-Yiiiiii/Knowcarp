@@ -914,4 +914,24 @@ describe('PostsPage', () => {
       expect(urls.filter((url) => url.includes('sort=recommended'))).toHaveLength(2)
     })
   })
+
+  it('打开已过滤帖子开关后推荐请求带上调试参数', async () => {
+    const fetchMock = fakeFetchByPath({
+      '/reco/recommendations': { items: [] },
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+
+    renderPostsPage()
+
+    await screen.findByText('暂无推荐帖子')
+    await user.click(screen.getByRole('switch', { name: '显示已读/互动过的帖子' }))
+
+    await waitFor(() => {
+      const urls = fetchMock.mock.calls.map(([url]) => String(url))
+      expect(
+        urls.some((url) => url.includes('disable_consumed_filter=true')),
+      ).toBe(true)
+    })
+  })
 })

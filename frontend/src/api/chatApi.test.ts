@@ -224,6 +224,20 @@ describe('fetchRecommendations', () => {
     )
   })
 
+  it('开启已消费过滤调试参数时拼接 disable_consumed_filter', async () => {
+    const fetchMock = fakeFetch({ items: [] })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await fetchRecommendations('http://api.test', {
+      userId: 'web-1',
+      disableConsumedFilter: true,
+    })
+
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'http://api.test/reco/recommendations?user_id=web-1&limit=10&scene=feed&sort=recommended&disable_consumed_filter=true',
+    )
+  })
+
   it('推荐接口错误时透传 ApiError', async () => {
     vi.stubGlobal(
       'fetch',

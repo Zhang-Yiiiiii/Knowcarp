@@ -9,7 +9,7 @@
 | 板块 | 路由 | 状态 |
 | --- | --- | --- |
 | 聊天 | `/chat` | 已对接后端 `POST /chat/messages`；含**模式徽章**（智能回答 / 检索结果）与**可展开的「参考来源」**（基于后端 `sources` 字段） |
-| 帖子 | `/posts` | 左侧已对接后端 `GET /reco/recommendations?user_id=<userId>&limit=10&scene=feed&sort=recommended` 帖子信息流，推荐/最新 tab 可切换，最新按帖子发布时间倒序；卡片展示标题、作者、正文、爱心点赞、评论和转发；标题只展示文本，不进入详情页；点击评论在当前卡片内展开评论区，支持默认/最新排序、发表评论、回复、评论点赞和收起；右侧推荐关注暂为静态占位，不请求接口 |
+| 帖子 | `/posts` | 左侧已对接后端 `GET /reco/recommendations?user_id=<userId>&limit=10&scene=feed&sort=recommended` 帖子信息流，推荐/最新 tab 可切换，推荐 tab 可用“显示已读/互动过的帖子”调试开关查看已消费过滤前后的结果，最新按帖子发布时间倒序；卡片展示标题、作者、正文、爱心点赞、评论和转发；标题只展示文本，不进入详情页；点击评论在当前卡片内展开评论区，支持默认/最新排序、发表评论、回复、评论点赞和收起；右侧推荐关注暂为静态占位，不请求接口 |
 | 设置 | `/settings` | 本地设置：后端地址（可测连接）、**主题色 × 5**、深色模式、用户标识 |
 
 ## 多主题
@@ -51,7 +51,7 @@ npm run build      # 类型检查 + 生产构建
 - 默认后端地址 `http://127.0.0.1:8011`，可在「设置」板块改地址并测连接。
 - 浏览器直连后端需后端开启 CORS（后端 `.env` 配 `CORS_ALLOW_ORIGINS=http://localhost:5173,http://127.0.0.1:5173`，已是默认值）。
 - 接口字段严格对应 [../docs/api-contract.md](../docs/api-contract.md)；后端字段改名只波及 `src/api/`（`useChat` 把后端 snake_case 映射为前端 camelCase 模型）。
-- 后端帖子推荐接口为 `GET /reco/recommendations?user_id=<userId>&limit=10&scene=feed&sort=recommended|latest`；后端根据传入的 `user_id` 返回 `liked_by_me`，`sort=latest` 按帖子发布时间倒序，请求失败时不使用本地 demo 数据兜底。
+- 后端帖子推荐接口为 `GET /reco/recommendations?user_id=<userId>&limit=10&scene=feed&sort=recommended|latest`；后端根据传入的 `user_id` 返回 `liked_by_me`，`sort=latest` 按帖子发布时间倒序，请求失败时不使用本地 demo 数据兜底。推荐 tab 的“显示已读/互动过的帖子”开关会追加 `disable_consumed_filter=true`，用于本地调试已消费帖子过滤。
 - 后端不提供浏览数字段；评论数以后端评论表实时派生的 `comment_count` 为准，口径为主评论 + 一层回复。
 - 点赞调用 `POST /posts/{post_id}/like?user_id=<userId>`，取消点赞调用 `DELETE /posts/{post_id}/like?user_id=<userId>`。
 - 评论列表调用 `GET /posts/{post_id}/comments?user_id=<userId>&sort=default|latest`；默认排序按点赞优先，最新排序按发布时间优先。
