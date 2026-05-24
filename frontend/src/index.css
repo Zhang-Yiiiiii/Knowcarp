@@ -1104,6 +1104,7 @@ button {
   color: var(--text-2);
   font-size: 15px;
   line-height: 1.8;
+  white-space: pre-wrap;
 }
 
 .post-read-more {

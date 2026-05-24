@@ -278,6 +278,18 @@ describe('PostsPage', () => {
     ).toBe(true)
   })
 
+  it('帖子正文样式保留用户发布时输入的换行', () => {
+    const summaryBlock = findCssRuleBlocks('.post-summary').find((block) =>
+      block.includes('line-height: 1.8'),
+    )
+
+    expect(summaryBlock).toBeDefined()
+    if (!summaryBlock) {
+      throw new Error('帖子正文缺少基础样式。')
+    }
+    expect(summaryBlock).toContain('white-space: pre-wrap')
+  })
+
   it('只有自己发布的帖子显示删除入口，确认后从列表移除', async () => {
     useFixedUserId()
     vi.stubGlobal(
