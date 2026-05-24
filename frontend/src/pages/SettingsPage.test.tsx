@@ -43,6 +43,21 @@ describe('SettingsPage', () => {
     expect(localStorage.getItem(SETTINGS_STORAGE_KEY)).toContain('10.0.0.5')
   })
 
+  it('拒绝把前端开发服务器地址保存为后端地址', async () => {
+    const user = userEvent.setup()
+    render(<SettingsPage />)
+
+    const input = screen.getByLabelText('后端服务地址')
+    await user.clear(input)
+    await user.type(input, 'http://localhost:5173')
+    await user.click(screen.getByRole('button', { name: '保存地址' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '请输入后端服务地址，不要使用前端页面地址。',
+    )
+    expect(localStorage.getItem(SETTINGS_STORAGE_KEY)).not.toContain('localhost:5173')
+  })
+
   it('选择主题色后更新文档的 data-accent', async () => {
     const user = userEvent.setup()
     render(<SettingsPage />)

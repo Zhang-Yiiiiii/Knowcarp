@@ -50,6 +50,20 @@ describe('settingsStore', () => {
     expect(loaded.userId).toBe(custom.userId)
   })
 
+  it('读取到相对后端地址时回退默认服务地址', () => {
+    localStorage.setItem(
+      SETTINGS_STORAGE_KEY,
+      JSON.stringify({
+        ...createDefaultSettings(),
+        apiBaseUrl: '/api',
+      }),
+    )
+
+    const settings = loadSettings()
+
+    expect(settings.apiBaseUrl).toBe('http://127.0.0.1:8011')
+  })
+
   it('数据损坏时回退到默认设置', () => {
     localStorage.setItem(SETTINGS_STORAGE_KEY, '{ 损坏的 json')
 

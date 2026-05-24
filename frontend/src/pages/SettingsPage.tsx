@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { fetchHealth } from '../api/chatApi'
 import { ApiError } from '../api/client'
 import { CheckIcon } from '../components/icons'
+import { normalizeApiBaseUrl } from '../features/settings/settingsStore'
 import { useSettings } from '../features/settings/useSettings'
 import { ACCENT_THEMES } from '../features/settings/types'
 
@@ -23,13 +24,17 @@ export function SettingsPage() {
   }
 
   const trimmedDraft = draftBaseUrl.trim()
-  const isDirty = trimmedDraft !== '' && trimmedDraft !== settings.apiBaseUrl
+  const normalizedDraft = normalizeApiBaseUrl(trimmedDraft)
+  const canSave =
+    trimmedDraft !== '' && (normalizedDraft === null || normalizedDraft !== settings.apiBaseUrl)
 
   const saveBaseUrl = () => {
-    if (!trimmedDraft) {
+    if (normalizedDraft === null) {
+      setConnection('fail')
+      setConnectionMessage('请输入后端服务地址，不要使用前端页面地址。')
       return
     }
-    updateSettings({ apiBaseUrl: trimmedDraft })
+    updateSettings({ apiBaseUrl: normalizedDraft })
     setConnection('idle')
     setConnectionMessage('')
   }
@@ -41,7 +46,10 @@ export function SettingsPage() {
     setConnection('testing')
     setConnectionMessage('')
     try {
-      const health = await fetchHealth(trimmedDraft)
+      if (normalizedDraft === null) {
+        throw new ApiError(0, '请输入后端服务地址，不要使用前端页面地址。')
+      }
+      const health = await fetchHealth(normalizedDraft)
       setConnection('ok')
       setConnectionMessage(`连接正常（${health.status} / ${health.environment}）`)
     } catch (err) {
@@ -78,7 +86,7 @@ export function SettingsPage() {
             className="primary-button"
             type="button"
             onClick={saveBaseUrl}
-            disabled={!isDirty}
+            disabled={!canSave}
           >
             保存地址
           </button>
@@ -94,7 +102,7 @@ export function SettingsPage() {
         {connectionMessage && (
           <p
             className={`settings-hint settings-hint--${connection}`}
-            role="status"
+            role={connection === 'fail' ? 'alert' : 'status'}
           >
             {connectionMessage}
           </p>
