@@ -92,7 +92,7 @@ export function PostsPage() {
       <header className="page-header posts-page-header">
         <div>
           <h1 className="page-title">帖子</h1>
-          <p className="page-subtitle">把高频校园问答沉淀成信息流。</p>
+          <p className="page-subtitle">答案就在这鲤</p>
         </div>
         <button
           className="primary-button"
