@@ -458,3 +458,64 @@ def test_comment_write_operations_validate_user_and_targets(tmp_path) -> None:
     assert missing_user.status_code == 422
     assert missing_post.status_code == 404
     assert missing_comment.status_code == 404
+
+
+def test_record_post_events_persists_batch_for_user(tmp_path) -> None:
+    """帖子行为埋点按用户批量写入 SQLite，供推荐流水线消费。"""
+
+    client = _client(tmp_path)
+    post_id = client.get("/reco/recommendations?user_id=user-1").json()["items"][0][
+        "post_id"
+    ]
+
+    response = client.post(
+        "/posts/events?user_id=user-1",
+        json={
+            "events": [
+                {
+                    "post_id": post_id,
+                    "event_type": "impression",
+                    "scene": "feed",
+                },
+                {
+                    "post_id": post_id,
+                    "event_type": "read",
+                    "scene": "feed",
+                    "dwell_ms": 1200,
+                },
+            ]
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"accepted_count": 2}
+
+    with connect(_sqlite_path(tmp_path)) as connection:
+        rows = connection.execute(
+            """
+            SELECT post_id, user_id, event_type, scene, dwell_ms
+            FROM post_events
+            """
+        ).fetchall()
+    assert set(rows) == {
+        (post_id, "user-1", "impression", "feed", None),
+        (post_id, "user-1", "read", "feed", 1200),
+    }
+
+
+def test_record_post_events_rejects_missing_user_and_unknown_post(tmp_path) -> None:
+    """埋点必须有稳定用户且不能写入不存在的帖子。"""
+
+    client = _client(tmp_path)
+
+    missing_user = client.post(
+        "/posts/events",
+        json={"events": [{"post_id": "post-missing", "event_type": "read"}]},
+    )
+    unknown_post = client.post(
+        "/posts/events?user_id=user-1",
+        json={"events": [{"post_id": "post-missing", "event_type": "read"}]},
+    )
+
+    assert missing_user.status_code == 422
+    assert unknown_post.status_code == 404

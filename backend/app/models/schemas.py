@@ -170,6 +170,27 @@ class RecommendationResponse(BaseModel):
     items: list[RecoItemModel] = Field(default_factory=list)
 
 
+class PostEventItem(BaseModel):
+    """One frontend post behavior event used by recommendation."""
+
+    post_id: str = Field(min_length=1, max_length=100)
+    event_type: Literal["impression", "read", "comment_open", "like"]
+    scene: str = Field(default="feed", min_length=1, max_length=50)
+    dwell_ms: int | None = Field(default=None, ge=0)
+
+
+class PostEventBatchRequest(BaseModel):
+    """Batch payload for post behavior tracking."""
+
+    events: list[PostEventItem] = Field(min_length=1, max_length=50)
+
+
+class PostEventBatchResponse(BaseModel):
+    """Accepted post behavior event count."""
+
+    accepted_count: int
+
+
 class PostDetailResponse(BaseModel):
     """Single post detail returned to the frontend placeholder page."""
 

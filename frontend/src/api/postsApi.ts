@@ -6,6 +6,8 @@ import type {
   PostCommentListResponse,
   PostCommentResponse,
   PostCommentSort,
+  PostEventBatchResponse,
+  PostEventType,
   PostInteractionResponse,
 } from './types'
 
@@ -82,5 +84,36 @@ export async function setPostCommentLiked(
       commentId,
     )}/like?${searchParams.toString()}`,
     { method: liked ? 'POST' : 'DELETE' },
+  )
+}
+
+interface TrackPostEventInput {
+  postId: string
+  eventType: PostEventType
+  scene?: string
+  dwellMs?: number | null
+}
+
+/** 批量上报帖子曝光、阅读、评论展开和点赞行为，供后端推荐消费。 */
+export async function trackPostEvents(
+  baseUrl: string,
+  userId: string,
+  events: TrackPostEventInput[],
+): Promise<PostEventBatchResponse> {
+  const safeUserId = userId.trim()
+  const payload = events.map((event) => ({
+    post_id: event.postId,
+    event_type: event.eventType,
+    scene: event.scene?.trim() || 'feed',
+    dwell_ms: event.dwellMs ?? null,
+  }))
+  const searchParams = new URLSearchParams({ user_id: safeUserId })
+  return apiFetch<PostEventBatchResponse>(
+    baseUrl,
+    `/posts/events?${searchParams.toString()}`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ events: payload }),
+    },
   )
 }

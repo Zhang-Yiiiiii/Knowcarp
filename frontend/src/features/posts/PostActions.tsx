@@ -11,6 +11,7 @@ interface PostActionsProps {
   post: PostViewModel
   showCollapse?: boolean
   onComment: (post: PostViewModel) => void
+  onLikeTracked?: (post: PostViewModel) => void
   onCollapseFullText?: () => void
   onInteractionChange?: (state: {
     postId: string
@@ -26,6 +27,7 @@ export function PostActions({
   post,
   showCollapse = false,
   onComment,
+  onLikeTracked,
   onCollapseFullText,
   onInteractionChange,
 }: PostActionsProps) {
@@ -65,6 +67,9 @@ export function PostActions({
         commentCount: next.comment_count,
         likedByMe: next.liked_by_me,
       })
+      if (next.liked_by_me) {
+        onLikeTracked?.(post)
+      }
     } finally {
       setIsUpdating(false)
     }

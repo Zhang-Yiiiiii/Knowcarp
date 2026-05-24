@@ -4,15 +4,15 @@
 
 本文档说明 KnowCarp 当前帖子模块的真实实现状态，主要面向后端、前端和联调开发。事实来源以代码为准，重点覆盖帖子信息流、单帖详情、点赞、评论、回复、评论点赞、推荐适配和前端调用链。
 
-帖子模块当前仍是 MVP：已有 SQLite 最小帖子库和互动接口，可以支撑前端 `/posts` 页面联调；尚未实现真实帖子发布、管理后台、阅读 / 点击埋点和完整个性化行为闭环。
+帖子模块当前仍是 MVP：已有 SQLite 最小帖子库、互动接口和推荐行为埋点，可以支撑前端 `/posts` 页面联调；尚未实现真实帖子发布、管理后台和完整个性化行为闭环。
 
 ## 代码入口
 
 | 位置 | 职责 |
 | --- | --- |
 | `backend/app/api/endpoints/recommendations.py` | 暴露 `GET /reco/recommendations`，返回帖子信息流。 |
-| `backend/app/api/endpoints/posts.py` | 暴露单帖详情、帖子点赞、评论、回复和评论点赞接口。 |
-| `backend/app/persistence/post_store.py` | SQLite 持久化层，管理帖子、点赞、评论和种子数据。 |
+| `backend/app/api/endpoints/posts.py` | 暴露单帖详情、帖子点赞、评论、回复、评论点赞和行为埋点接口。 |
+| `backend/app/persistence/post_store.py` | SQLite 持久化层，管理帖子、点赞、评论、行为埋点和种子数据。 |
 | `backend/app/models/schemas.py` | 帖子和推荐接口的 Pydantic 请求 / 响应模型。 |
 | `backend/app/reco/online.py` | 把真实帖子库适配到推荐流水线，提供向量召回和热度兜底。 |
 | `backend/app/reco/pipeline.py` | 推荐流水线：多路召回、加权排序、重排过滤、生成推荐理由。 |
@@ -138,11 +138,13 @@
 | `post_likes` | `(post_id, user_id)` | 保存用户对帖子的点赞状态。 |
 | `post_comments` | `comment_id` | 保存主评论和一层回复，通过 `parent_comment_id` 表示父评论。 |
 | `post_comment_likes` | `(comment_id, user_id)` | 保存用户对评论 / 回复的点赞状态。 |
+| `post_events` | `event_id` | 保存推荐曝光、阅读全文、评论展开和点赞成功事件。 |
 
 索引：
 
 - `idx_posts_feed_order`：按 `created_at DESC, like_count DESC` 支持信息流排序。
 - `idx_post_comments_post_parent`：按 `post_id, parent_comment_id, like_count DESC, created_at DESC` 支持评论区查询。
+- `idx_post_events_user_type_post`：按 `user_id, event_type, post_id` 支持推荐过滤已消费帖子。
 
 计数规则：
 
@@ -179,11 +181,11 @@
 2. 尝试构造 `OnlineVectorRecall`：
    - 模型路径取 `RECO_BGE_MODEL_PATH`，否则取 `settings.embedding_model`。
    - 只有本地路径存在时才启用，避免请求时联网下载模型。
-   - 用户向量来自 `logs/query_log.jsonl` 中同一 `user_id` 的历史 `question`。
+   - 用户向量来自 `logs/query_log.jsonl` 中同一 `user_id` 的历史 `question`，以及 `read`、`comment_open`、`like` 行为对应的帖子文本。
    - 帖子向量来自 `title + content`。
 3. 无法构造向量召回时，自动降级到 `OnlinePopularityRecall`。
 4. 总是加入热度 / 新鲜度兜底召回。
-5. 当前 `NoReadBehaviorRepository` 返回空集合，因为系统尚无帖子阅读埋点，不过滤已读帖子。
+5. `OnlineBehaviorRepository` 从 `post_events` 读取 `read`、`comment_open`、`like` 帖子集合，推荐时过滤这些已消费帖子；`impression` 仅用于曝光记录，不过滤。
 
 `RecommendationPipeline` 使用默认权重：
 
@@ -200,6 +202,7 @@
 帖子页入口是 `frontend/src/pages/PostsPage.tsx`：
 
 - 页面加载时调用 `fetchRecommendations(baseUrl, { userId, limit: 10, scene: "feed" })`。
+- 推荐列表加载成功后批量上报 `impression`；点击“阅读全文”上报 `read`；展开评论区上报 `comment_open`；点赞成功后上报 `like`。
 - 请求失败时展示错误提示，不回退到前端假数据。
 - 推荐流状态中保存 `baseUrl` 和 `userId`；当设置页修改后端地址或用户标识时，旧请求结果不会错误覆盖新状态。
 - 帖子标题只作为文本展示，不跳转详情页。
@@ -218,19 +221,20 @@
 | `fetchPostComments()` | `GET /posts/{post_id}/comments` |
 | `createPostComment()` | `POST /posts/{post_id}/comments` |
 | `setPostCommentLiked()` | `POST / DELETE /posts/{post_id}/comments/{comment_id}/like` |
+| `trackPostEvents()` | `POST /posts/events` |
 
 ## 测试覆盖
 
 后端测试重点：
 
-- `tests/test_posts_api.py` 验证详情、种子数据、ID 冲突、帖子点赞幂等、评论列表、评论数口径、排序、发评论、回复层级限制、评论点赞幂等和错误码。
+- `tests/test_posts_api.py` 验证详情、种子数据、ID 冲突、帖子点赞幂等、评论列表、评论数口径、排序、发评论、回复层级限制、评论点赞幂等、行为埋点和错误码。
 - `tests/test_reco_api.py` 验证推荐接口字段契约、匿名用户、`limit` 校验、空库种子注入和在线流水线接入。
-- `tests/test_reco_pipeline.py`、`tests/test_reco_ranking.py` 等验证推荐核心与帖子后端解耦后的召回、排序和重排行为。
+- `tests/test_reco_pipeline.py`、`tests/test_reco_ranking.py`、`tests/test_reco_online.py` 等验证推荐核心与帖子后端解耦后的召回、排序、行为过滤和重排行为。
 
 前端测试重点：
 
-- `frontend/src/api/postsApi.test.ts` 验证帖子互动接口使用正确 URL、查询参数、HTTP 方法和请求体。
-- `frontend/src/pages/PostsPage.test.tsx` 验证帖子页渲染、错误状态和互动流程。
+- `frontend/src/api/postsApi.test.ts` 验证帖子互动和埋点接口使用正确 URL、查询参数、HTTP 方法和请求体。
+- `frontend/src/pages/PostsPage.test.tsx` 验证帖子页渲染、错误状态、互动流程和关键行为埋点。
 
 推荐验证命令：
 
@@ -251,7 +255,7 @@ cd frontend && npm run build
 ## 已知边界
 
 - 没有真实发帖接口，前端发布入口仍是占位弹窗。
-- 没有帖子阅读 / 点击埋点，在线推荐无法过滤已读帖子，也缺少真实推荐训练信号。
+- 行为埋点已覆盖曝光、阅读全文、评论展开和点赞成功；尚未记录停留时长、分享、评论发布等更细粒度信号。
 - 没有真实用户资料表，评论作者名临时使用 `user_id` 派生。
 - 没有后台审核、删除、编辑、分页加载评论等管理能力。
 - `posts.comment_count` 字段会随写入自增，但公开读取以评论表实时计数为准；维护时应避免只看表字段判断真实评论数。

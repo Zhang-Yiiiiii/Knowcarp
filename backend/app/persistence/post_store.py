@@ -62,6 +62,18 @@ class PostCommentInteractionState:
     liked_by_me: bool
 
 
+@dataclass(frozen=True)
+class PostEventRecord:
+    """A tracked post behavior event used by online recommendation."""
+
+    post_id: str
+    user_id: str
+    event_type: str
+    scene: str
+    dwell_ms: int | None
+    created_at: str
+
+
 class PostStore:
     """Persist the MVP post list, detail records, and likes in SQLite."""
 
@@ -321,6 +333,92 @@ class PostStore:
                 )
             return self._comment_interaction_state(connection, comment_id, user_id)
 
+    def record_post_events(self, user_id: str, events: list[dict]) -> int | None:
+        """Persist frontend post behavior events for a stable user.
+
+        返回 None 表示至少一个帖子不存在；调用方可转为 404，避免推荐数据里
+        出现孤立行为记录。
+        """
+
+        self._ensure_schema()
+        safe_user_id = user_id.strip()
+        now = datetime.now(UTC).isoformat()
+        with self._connect() as connection:
+            for event in events:
+                if not self._post_exists(connection, str(event["post_id"])):
+                    return None
+            for event in events:
+                connection.execute(
+                    """
+                    INSERT INTO post_events (
+                        event_id, post_id, user_id, event_type, scene,
+                        dwell_ms, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        f"post-event-{uuid4().hex[:16]}",
+                        str(event["post_id"]),
+                        safe_user_id,
+                        str(event["event_type"]),
+                        str(event.get("scene") or "feed"),
+                        event.get("dwell_ms"),
+                        now,
+                    ),
+                )
+        return len(events)
+
+    def consumed_post_ids(self, user_id: str) -> set[str]:
+        """Return posts consumed enough to filter from recommendations."""
+
+        self._ensure_schema()
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT DISTINCT post_id
+                FROM post_events
+                WHERE user_id = ?
+                  AND event_type IN ('read', 'comment_open', 'like')
+                """,
+                (user_id,),
+            ).fetchall()
+        return {str(row["post_id"]) for row in rows}
+
+    def behavior_events(self, user_id: str) -> list[PostEventRecord]:
+        """Return tracked behavior events for one user in write order."""
+
+        self._ensure_schema()
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT post_id, user_id, event_type, scene, dwell_ms, created_at
+                FROM post_events
+                WHERE user_id = ?
+                ORDER BY created_at ASC, event_id ASC
+                """,
+                (user_id,),
+            ).fetchall()
+        return [
+            PostEventRecord(
+                post_id=str(row["post_id"]),
+                user_id=str(row["user_id"]),
+                event_type=str(row["event_type"]),
+                scene=str(row["scene"]),
+                dwell_ms=row["dwell_ms"],
+                created_at=str(row["created_at"]),
+            )
+            for row in rows
+        ]
+
+    def event_user_ids(self) -> set[str]:
+        """Return users that have tracked post behavior events."""
+
+        self._ensure_schema()
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT DISTINCT user_id FROM post_events"
+            ).fetchall()
+        return {str(row["user_id"]) for row in rows}
+
     def _ensure_schema(self) -> None:
         """Create post tables and seed demo campus posts once per process."""
 
@@ -377,11 +475,27 @@ class PostStore:
                         ON DELETE CASCADE
                 );
 
+                CREATE TABLE IF NOT EXISTS post_events (
+                    event_id TEXT PRIMARY KEY,
+                    post_id TEXT NOT NULL,
+                    user_id TEXT NOT NULL,
+                    event_type TEXT NOT NULL,
+                    scene TEXT NOT NULL,
+                    dwell_ms INTEGER,
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY(post_id)
+                        REFERENCES posts(post_id)
+                        ON DELETE CASCADE
+                );
+
                 CREATE INDEX IF NOT EXISTS idx_posts_feed_order
                 ON posts(created_at DESC, like_count DESC);
 
                 CREATE INDEX IF NOT EXISTS idx_post_comments_post_parent
                 ON post_comments(post_id, parent_comment_id, like_count DESC, created_at DESC);
+
+                CREATE INDEX IF NOT EXISTS idx_post_events_user_type_post
+                ON post_events(user_id, event_type, post_id);
                 """
             )
             inserted_post_ids = self._seed_missing_posts(connection)

@@ -49,6 +49,21 @@ class NoReadBehaviorRepository(BehaviorRepository):
         return set()
 
 
+class OnlineBehaviorRepository(BehaviorRepository):
+    """从真实帖子行为埋点读取用户已消费帖子。"""
+
+    def __init__(self, store: PostStore) -> None:
+        self._store = store
+
+    def read_post_ids(self, user_id: str) -> set[str]:
+        return self._store.consumed_post_ids(user_id)
+
+    def event_user_ids(self) -> set[str]:
+        """Return users that have tracked post behavior events."""
+
+        return self._store.event_user_ids()
+
+
 class OnlinePopularityRecall(BaseRecall):
     """基于真实帖子库的热度 / 新鲜度召回。"""
 
@@ -71,12 +86,19 @@ class OnlineVectorRecall(BaseRecall):
         self,
         *,
         post_repo: PostRepository,
+        behavior_repo: OnlineBehaviorRepository | None = None,
         encoder: BaseTextEncoder,
         query_log_path: Path,
     ) -> None:
-        self._post_ids = [post.post_id for post in post_repo.all_posts()]
-        self._post_vectors = self._encode_posts(post_repo.all_posts(), encoder)
-        self._user_vectors = self._encode_users(query_log_path, encoder)
+        posts = post_repo.all_posts()
+        self._post_ids = [post.post_id for post in posts]
+        self._post_vectors = self._encode_posts(posts, encoder)
+        self._user_vectors = self._encode_users(
+            query_log_path,
+            encoder,
+            post_text_by_id={post.post_id: f"{post.title} {post.content}" for post in posts},
+            behavior_repo=behavior_repo,
+        )
 
     def recall(self, user_id: str, top_n: int) -> list[str]:
         if top_n <= 0 or not self._post_ids:
@@ -99,23 +121,34 @@ class OnlineVectorRecall(BaseRecall):
 
     @staticmethod
     def _encode_users(
-        query_log_path: Path, encoder: BaseTextEncoder
+        query_log_path: Path,
+        encoder: BaseTextEncoder,
+        *,
+        post_text_by_id: dict[str, str] | None = None,
+        behavior_repo: OnlineBehaviorRepository | None = None,
     ) -> dict[str, np.ndarray]:
         texts_by_user: dict[str, list[str]] = defaultdict(list)
-        if not query_log_path.exists():
-            return {}
-        with query_log_path.open("r", encoding="utf-8") as file:
-            for line in file:
-                if not line.strip():
-                    continue
-                try:
-                    record = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                user_id = str(record.get("user_id") or "").strip()
-                question = str(record.get("question") or "").strip()
-                if user_id and question:
-                    texts_by_user[user_id].append(question)
+        if query_log_path.exists():
+            with query_log_path.open("r", encoding="utf-8") as file:
+                for line in file:
+                    if not line.strip():
+                        continue
+                    try:
+                        record = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    user_id = str(record.get("user_id") or "").strip()
+                    question = str(record.get("question") or "").strip()
+                    if user_id and question:
+                        texts_by_user[user_id].append(question)
+
+        if behavior_repo is not None and post_text_by_id is not None:
+            user_ids = set(texts_by_user) | _event_user_ids(behavior_repo)
+            for event_user_id in user_ids:
+                for post_id in behavior_repo.read_post_ids(event_user_id):
+                    text = post_text_by_id.get(post_id)
+                    if text:
+                        texts_by_user[event_user_id].append(text)
 
         vectors: dict[str, np.ndarray] = {}
         for user_id, texts in texts_by_user.items():
@@ -128,20 +161,24 @@ def build_online_pipeline(store: PostStore) -> RecommendationPipeline:
     """构造真实帖子库驱动的在线推荐流水线。"""
 
     post_repo = PostStoreRepository(store)
+    behavior_repo = OnlineBehaviorRepository(store)
     recallers: dict[str, BaseRecall] = {}
-    vector = _try_build_vector_recall(post_repo)
+    vector = _try_build_vector_recall(post_repo, behavior_repo)
     if vector is not None:
         recallers["vector"] = vector
     recallers["popularity"] = OnlinePopularityRecall(post_repo)
     return RecommendationPipeline(
         recallers,
         post_repo,
-        NoReadBehaviorRepository(),
+        behavior_repo,
         max_per_board=3,
     )
 
 
-def _try_build_vector_recall(post_repo: PostRepository) -> BaseRecall | None:
+def _try_build_vector_recall(
+    post_repo: PostRepository,
+    behavior_repo: OnlineBehaviorRepository,
+) -> BaseRecall | None:
     """尝试构造 bge 向量召回；失败时返回 None 让在线接口降级。"""
 
     model_path = os.environ.get("RECO_BGE_MODEL_PATH") or settings.embedding_model
@@ -151,6 +188,7 @@ def _try_build_vector_recall(post_repo: PostRepository) -> BaseRecall | None:
         encoder = BgeTextEncoder(model_path=model_path)
         return OnlineVectorRecall(
             post_repo=post_repo,
+            behavior_repo=behavior_repo,
             encoder=encoder,
             query_log_path=settings.logs_dir / "query_log.jsonl",
         )
@@ -184,3 +222,9 @@ def _timestamp(value: str) -> int:
         return int(datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp())
     except ValueError:
         return 0
+
+
+def _event_user_ids(behavior_repo: OnlineBehaviorRepository) -> set[str]:
+    """Best-effort enumerate users with post events for vector recall bootstrap."""
+
+    return behavior_repo.event_user_ids()

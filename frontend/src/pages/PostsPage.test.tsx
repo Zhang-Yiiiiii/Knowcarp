@@ -91,6 +91,32 @@ function findCssRuleBlocks(selector: string): string[] {
   return blocks
 }
 
+function hasPostEventCall(
+  fetchMock: ReturnType<typeof vi.fn>,
+  expected: { postId: string; eventType: string },
+): boolean {
+  return fetchMock.mock.calls.some(([url, init]) => {
+    const requestInit = init as RequestInit | undefined
+    if (
+      !requestUrl(url as string | URL | Request).includes('/posts/events?user_id=') ||
+      requestInit?.method !== 'POST' ||
+      typeof requestInit.body !== 'string'
+    ) {
+      return false
+    }
+    const body = JSON.parse(requestInit.body) as {
+      events?: { post_id: string; event_type: string }[]
+    }
+    return Boolean(
+      body.events?.some(
+        (event) =>
+          event.post_id === expected.postId &&
+          event.event_type === expected.eventType,
+      ),
+    )
+  })
+}
+
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
@@ -142,6 +168,50 @@ describe('PostsPage', () => {
     expect(screen.getByRole('button', { name: '💬 12' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '转发' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '转发' })).toHaveTextContent('↗')
+  })
+
+  it('推荐加载成功后批量上报曝光埋点', async () => {
+    const fetchMock = fakeFetchByPath({
+      '/reco/recommendations': {
+        items: [
+          {
+            post_id: 'post-1',
+            title: '第一条推荐',
+            board: 'library',
+            reco_score: 0.9,
+            reason: '近期热门',
+            content: '推荐内容',
+          },
+          {
+            post_id: 'post-2',
+            title: '第二条推荐',
+            board: 'dorm',
+            reco_score: 0.8,
+            reason: '最新发布',
+            content: '另一条内容',
+          },
+        ],
+      },
+      'POST /posts/events': { accepted_count: 2 },
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    renderPostsPage()
+
+    await screen.findByText('第一条推荐')
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(([url, init]) => {
+          const requestInit = init as RequestInit | undefined
+          return (
+            requestUrl(url as string | URL | Request).includes('/posts/events?user_id=') &&
+            requestInit?.method === 'POST' &&
+            typeof requestInit.body === 'string' &&
+            requestInit.body.includes('"event_type":"impression"')
+          )
+        }),
+      ).toBe(true)
+    })
   })
 
   it('推荐列表为空时显示推荐空状态', async () => {
@@ -234,28 +304,27 @@ describe('PostsPage', () => {
   })
 
   it('点击阅读全文后保持统一操作栏，点击收起恢复预览', async () => {
-    vi.stubGlobal(
-      'fetch',
-      fakeFetchByPath({
-        '/reco/recommendations': {
-          items: [
-            {
-              post_id: 'post-long',
-              title: '长内容帖子',
-              board: 'service',
-              reco_score: 0.9,
-              reason: null,
-              content:
-                '这是一段很长的帖子内容，用来验证首页两行折叠。前半段应该先显示，后半段需要在点击阅读全文之后才展示出来，避免信息流卡片过高。',
-              author_name: '校园观察员',
-              like_count: 5,
-              comment_count: 1,
-              liked_by_me: false,
-            },
-          ],
-        },
-      }),
-    )
+    const fetchMock = fakeFetchByPath({
+      '/reco/recommendations': {
+        items: [
+          {
+            post_id: 'post-long',
+            title: '长内容帖子',
+            board: 'service',
+            reco_score: 0.9,
+            reason: null,
+            content:
+              '这是一段很长的帖子内容，用来验证首页两行折叠。前半段应该先显示，后半段需要在点击阅读全文之后才展示出来，避免信息流卡片过高。',
+            author_name: '校园观察员',
+            like_count: 5,
+            comment_count: 1,
+            liked_by_me: false,
+          },
+        ],
+      },
+      'POST /posts/events': { accepted_count: 1 },
+    })
+    vi.stubGlobal('fetch', fetchMock)
     const user = userEvent.setup()
 
     renderPostsPage()
@@ -269,6 +338,11 @@ describe('PostsPage', () => {
     expect(screen.getByLabelText('帖子操作：长内容帖子')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '收起' })).toBeInTheDocument()
     expect(screen.queryByLabelText('当前路径')).not.toBeInTheDocument()
+    await waitFor(() => {
+      expect(hasPostEventCall(fetchMock, { postId: 'post-long', eventType: 'read' })).toBe(
+        true,
+      )
+    })
 
     await user.click(screen.getByRole('button', { name: '收起' }))
 
@@ -360,64 +434,71 @@ describe('PostsPage', () => {
   })
 
   it('点击评论在当前卡片内展开评论区并可收起', async () => {
-    vi.stubGlobal(
-      'fetch',
-      fakeFetchByPath({
-        '/reco/recommendations': {
-          items: [
-            {
-              post_id: 'post-comment',
-              title: '评论占位帖子',
-              board: 'dorm',
-              reco_score: 0.9,
-              reason: null,
-              content: '帖子内容',
-              author_name: '宿舍互助员',
-              like_count: 3,
-              comment_count: 2,
-              liked_by_me: false,
-            },
-          ],
-        },
-        '/posts/post-comment/comments': {
-          post_id: 'post-comment',
-          sort: 'default',
-          items: [
-            {
-              comment_id: 'comment-1',
-              post_id: 'post-comment',
-              parent_comment_id: null,
-              author_name: '林同学',
-              content: '晚高峰预约系统偶尔会卡。',
-              created_at: '2026-05-23T00:00:00Z',
-              like_count: 5,
-              liked_by_me: false,
-              reply_count: 1,
-              replies: [
-                {
-                  comment_id: 'reply-1',
-                  post_id: 'post-comment',
-                  parent_comment_id: 'comment-1',
-                  author_name: '陈同学',
-                  content: '我也是提前预约才抢到位置。',
-                  created_at: '2026-05-23T00:01:00Z',
-                  like_count: 2,
-                  liked_by_me: false,
-                  reply_count: 0,
-                  replies: [],
-                },
-              ],
-            },
-          ],
-        },
-      }),
-    )
+    const fetchMock = fakeFetchByPath({
+      '/reco/recommendations': {
+        items: [
+          {
+            post_id: 'post-comment',
+            title: '评论占位帖子',
+            board: 'dorm',
+            reco_score: 0.9,
+            reason: null,
+            content: '帖子内容',
+            author_name: '宿舍互助员',
+            like_count: 3,
+            comment_count: 2,
+            liked_by_me: false,
+          },
+        ],
+      },
+      '/posts/post-comment/comments': {
+        post_id: 'post-comment',
+        sort: 'default',
+        items: [
+          {
+            comment_id: 'comment-1',
+            post_id: 'post-comment',
+            parent_comment_id: null,
+            author_name: '林同学',
+            content: '晚高峰预约系统偶尔会卡。',
+            created_at: '2026-05-23T00:00:00Z',
+            like_count: 5,
+            liked_by_me: false,
+            reply_count: 1,
+            replies: [
+              {
+                comment_id: 'reply-1',
+                post_id: 'post-comment',
+                parent_comment_id: 'comment-1',
+                author_name: '陈同学',
+                content: '我也是提前预约才抢到位置。',
+                created_at: '2026-05-23T00:01:00Z',
+                like_count: 2,
+                liked_by_me: false,
+                reply_count: 0,
+                replies: [],
+              },
+            ],
+          },
+        ],
+      },
+      'POST /posts/events': { accepted_count: 1 },
+    })
+    vi.stubGlobal('fetch', fetchMock)
     const user = userEvent.setup()
 
     renderPostsPage()
 
     await user.click(await screen.findByRole('button', { name: '💬 2' }))
     expect(await screen.findByLabelText('评论区：评论占位帖子')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(
+        hasPostEventCall(fetchMock, {
+          postId: 'post-comment',
+          eventType: 'comment_open',
+        }),
+      ).toBe(true)
+    })
     expect(screen.queryByRole('dialog', { name: '评论区' })).not.toBeInTheDocument()
     expect(screen.getByText('林同学')).toBeInTheDocument()
     expect(screen.getByText('晚高峰预约系统偶尔会卡。')).toBeInTheDocument()
@@ -701,6 +782,7 @@ describe('PostsPage', () => {
         comment_count: 0,
         liked_by_me: false,
       },
+      'POST /posts/events': { accepted_count: 1 },
     })
     vi.stubGlobal('fetch', fetchMock)
     const user = userEvent.setup()
@@ -709,6 +791,11 @@ describe('PostsPage', () => {
 
     await user.click(await screen.findByRole('button', { name: '♡ 7' }))
     expect(await screen.findByRole('button', { name: '♥ 8' })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(hasPostEventCall(fetchMock, { postId: 'post-like', eventType: 'like' })).toBe(
+        true,
+      )
+    })
 
     await user.click(screen.getByRole('button', { name: '♥ 8' }))
     expect(await screen.findByRole('button', { name: '♡ 7' })).toBeInTheDocument()

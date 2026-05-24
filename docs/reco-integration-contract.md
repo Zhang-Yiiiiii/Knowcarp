@@ -5,7 +5,7 @@
 
 ## 0. 一句话现状
 
-推荐系统的**算法 + 离线评估已就绪**（`backend/app/reco/`）。当前仓库已补一个最小帖子库与互动接口：`GET /reco/recommendations` 已接入在线推荐流水线，帖子数据来自 SQLite 最小帖子库；`/posts/{post_id}`、帖子点赞、评论、回复和评论点赞也已可用于前端联调。它还不是基于真实阅读行为的完整个性化推荐；真实阅读行为、真实帖子发布 / 管理仓储仍是后续工作。
+推荐系统的**算法 + 离线评估已就绪**（`backend/app/reco/`）。当前仓库已补一个最小帖子库、互动接口和推荐行为埋点：`GET /reco/recommendations` 已接入在线推荐流水线，帖子数据来自 SQLite 最小帖子库；`/posts/{post_id}`、帖子点赞、评论、回复、评论点赞和 `POST /posts/events` 可用于前端联调。它已经能用阅读/互动事件做已消费过滤和向量兴趣增强，但还不是基于大规模真实阅读行为训练出的完整个性化推荐；真实帖子发布 / 管理仓储仍是后续工作。
 
 推荐算法模块当前主线（双塔消融跑不赢已降级，详见 `eval/reco/two_tower_results.md`）：
 **冻结 bge 向量召回 + 热度兜底 + 加权排序**。
@@ -32,11 +32,11 @@
 （选课考务 / 食堂餐饮 / 宿舍后勤 / 图书馆 / 社团活动 / 就业实习 / 校园出行）。
 这组是否对齐《需求规约》UC 的场景，是一个**待拍板项**（设计稿 §10 第 1 条），定了之后帖子板块和推荐两边用同一套板块 id。当前最小帖子库里已有 `library / service / dorm` 等示例板块，后续接真实帖子库时需要统一映射。
 
-### 1.2 阅读 / 点击行为埋点（**当前最大缺口**）
+### 1.2 阅读 / 点击行为埋点（**MVP 已接入**）
 
 推荐的核心输入之一是「**用户读过哪些帖子**」，用于：① 刻画用户兴趣（用户向量 = 其搜索 + 已读帖子文本的聚合）；② 推荐时过滤已读；③ 热度统计。
 
-现状：`logs/query_log.jsonl` **只有搜索行为**（`question / user_id / mode / timestamp`），**没有任何帖子阅读 / 点击记录**。需要新增「阅读事件」埋点：
+现状：`logs/query_log.jsonl` 保存搜索行为（`question / user_id / mode / timestamp`）；帖子行为通过 `POST /posts/events` 写入 SQLite 的 `post_events` 表。前端当前上报 `impression`、`read`、`comment_open`、`like` 四类事件，其中 `read`、`comment_open`、`like` 会用于推荐过滤和兴趣画像。
 
 | 字段 | 说明 |
 |---|---|
@@ -45,7 +45,7 @@
 | `timestamp` | 发生时间（ISO 8601） |
 | `dwell_ms`（可选） | 停留时长，将来可作更细的兴趣权重 |
 
-埋点落点由后端 / 前端商定（仿 `query_log` 追加 JSONL，或入库一张 `read_events` 表均可）。
+当前 `dwell_ms` 字段已预留，但前端 MVP 暂传 `null`。
 
 ### 1.3 对接方式：补齐真实仓储接口
 
@@ -60,7 +60,7 @@ class BehaviorRepository(ABC):
     def read_post_ids(self, user_id: str) -> set[str]: ... # 该用户已读帖子（过滤用）
 ```
 
-> 离线 / 测试期注入的是合成实现（`InMemoryPostRepository` / `DatasetBehaviorRepository`），所以推荐的测试不依赖真实帖子库。真实实现读你们的帖子表 / 阅读事件即可。
+> 离线 / 测试期注入的是合成实现（`InMemoryPostRepository` / `DatasetBehaviorRepository`），所以推荐的测试不依赖真实帖子库。在线实现已由 `PostStoreRepository` / `OnlineBehaviorRepository` 读取 SQLite 帖子表和 `post_events`。
 
 ---
 
@@ -109,8 +109,8 @@ GET /reco/recommendations?user_id=<可选>&limit=10&scene=feed
 ## 3. 接上真实数据的步骤（端到端 checklist）
 
 1. **帖子后端**：在当前最小帖子库之外，补真实帖子发布 / 管理仓储，并统一 §1.1 字段。
-2. **帖子后端 / 前端**：补阅读 / 点击事件埋点（§1.2）。
-3. **推荐侧**：当前已实现最小帖子库的 `PostRepository` 适配；后续补真实阅读事件版 `BehaviorRepository`。
+2. **帖子后端 / 前端**：当前已补阅读 / 点击事件埋点（§1.2）；后续可补停留时长、分享、评论发布等更细信号。
+3. **推荐侧**：当前已实现最小帖子库的 `PostRepository` 适配和 SQLite 行为事件版 `BehaviorRepository`。
 4. **推荐侧**：把真实帖子发布 / 管理仓储替换到在线流水线，并继续注入 `BgeTextEncoder`。
 5. **前端**：保持调用 `GET /reco/recommendations`，由后端从 MVP 信息流平滑升级为个性化推荐。
 
@@ -121,5 +121,5 @@ GET /reco/recommendations?user_id=<可选>&limit=10&scene=feed
 ## 4. 几个约定
 
 - bge 编码器复用 `settings.embedding_model`（与 RAG 同一模型常量），保证用户向量 / 帖子向量 / RAG 三方**向量空间一致、可比**。在线接口只在 `RECO_BGE_MODEL_PATH` 指向本地可用模型目录时启用向量召回，避免请求时联网下载模型。
-- ItemCF（协同过滤召回）当前是占位：它需要真实的多用户阅读重叠，等 §1.2 的阅读数据积累后再启用。
+- ItemCF（协同过滤召回）当前是占位：它需要更多真实的多用户阅读重叠，等 §1.2 的阅读数据积累后再启用。
 - 一旦有了真实阅读数据，神经双塔值得**重新评估**（当前在合成数据上跑不赢冻结 bge 已降级，真实数据是它可能产生价值的场景）。

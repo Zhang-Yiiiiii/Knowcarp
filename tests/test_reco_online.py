@@ -13,7 +13,12 @@ from app.api.dependencies import get_post_store, get_reco_pipeline
 from app.config import Settings
 from app.main import app
 from app.persistence.post_store import PostStore
-from app.reco.online import OnlinePopularityRecall, OnlineVectorRecall, PostStoreRepository
+from app.reco.online import (
+    OnlineBehaviorRepository,
+    OnlinePopularityRecall,
+    OnlineVectorRecall,
+    PostStoreRepository,
+)
 
 
 def _store(tmp_path: Path) -> PostStore:
@@ -132,6 +137,69 @@ def test_online_vector_recall_uses_user_query_log(monkeypatch, tmp_path) -> None
     assert recall.recall("anonymous", 1) == []
 
 
+def test_online_vector_recall_uses_read_post_text(monkeypatch, tmp_path) -> None:
+    """在线向量召回把用户阅读过的帖子正文并入用户兴趣向量。"""
+
+    store = _store(tmp_path)
+    store.list_posts(limit=10)
+    store.record_post_events(
+        "user-1",
+        [{"post_id": "post-dorm-repair", "event_type": "read", "scene": "feed"}],
+    )
+    query_log = tmp_path / "query_log.jsonl"
+
+    class _KeywordEncoder:
+        @property
+        def dimension(self) -> int:
+            return 2
+
+        def encode(self, texts):
+            rows = []
+            for text in texts:
+                if "宿舍水电报修入口和处理时段整理" in text:
+                    rows.append([1.0, 0.0])
+                else:
+                    rows.append([0.0, 1.0])
+            return rows
+
+    recall = OnlineVectorRecall(
+        post_repo=PostStoreRepository(store),
+        behavior_repo=OnlineBehaviorRepository(store),
+        encoder=_KeywordEncoder(),
+        query_log_path=query_log,
+    )
+
+    assert recall.recall("user-1", 3)[0] == "post-dorm-repair"
+
+
+def test_online_behavior_repository_filters_consumed_posts(tmp_path) -> None:
+    """read/comment_open/like 视为已消费帖子，impression 不过滤。"""
+
+    store = _store(tmp_path)
+    store.list_posts(limit=10)
+    store.record_post_events(
+        "user-1",
+        [
+            {
+                "post_id": "post-library-seat",
+                "event_type": "impression",
+                "scene": "feed",
+            },
+            {"post_id": "post-dorm-repair", "event_type": "read", "scene": "feed"},
+            {
+                "post_id": "post-service-print",
+                "event_type": "comment_open",
+                "scene": "feed",
+            },
+        ],
+    )
+
+    assert OnlineBehaviorRepository(store).read_post_ids("user-1") == {
+        "post-dorm-repair",
+        "post-service-print",
+    }
+
+
 def test_online_popularity_recall_keeps_post_store_feed_order(tmp_path) -> None:
     """在线热度召回沿用帖子库的发布时间 / 点赞数排序。"""
 
@@ -141,6 +209,6 @@ def test_online_popularity_recall_keeps_post_store_feed_order(tmp_path) -> None:
 
     assert recall.recall("anyone", 3) == [
         "post-library-seat",
-        "post-service-print",
         "post-dorm-repair",
+        "post-service-print",
     ]

@@ -4,6 +4,7 @@ import {
   fetchPostComments,
   setPostCommentLiked,
   setPostLiked,
+  trackPostEvents,
 } from './postsApi'
 
 function fakeFetch(body: unknown, init: { ok?: boolean; status?: number } = {}) {
@@ -103,5 +104,39 @@ describe('postsApi', () => {
     )
     expect((fetchMock.mock.calls[0][1] as RequestInit).method).toBe('POST')
     expect((fetchMock.mock.calls[1][1] as RequestInit).method).toBe('DELETE')
+  })
+
+  it('批量上报帖子行为埋点', async () => {
+    const fetchMock = fakeFetch({ accepted_count: 2 })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await trackPostEvents('http://api.test/', 'web-1', [
+      { postId: 'post-1', eventType: 'impression', scene: 'feed' },
+      { postId: 'post-1', eventType: 'read', scene: 'feed', dwellMs: 1200 },
+    ])
+
+    expect(result.accepted_count).toBe(2)
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'http://api.test/posts/events?user_id=web-1',
+    )
+    expect((fetchMock.mock.calls[0][1] as RequestInit).method).toBe('POST')
+    expect((fetchMock.mock.calls[0][1] as RequestInit).body).toBe(
+      JSON.stringify({
+        events: [
+          {
+            post_id: 'post-1',
+            event_type: 'impression',
+            scene: 'feed',
+            dwell_ms: null,
+          },
+          {
+            post_id: 'post-1',
+            event_type: 'read',
+            scene: 'feed',
+            dwell_ms: 1200,
+          },
+        ],
+      }),
+    )
   })
 })

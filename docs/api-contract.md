@@ -269,6 +269,7 @@ data: {"detail":"错误信息"}
 
 当前接口走在线推荐流水线：优先使用本地可用的 bge 向量召回（由 `RECO_BGE_MODEL_PATH` 指向本地模型目录），不可用时自动降级到热度 / 新鲜度兜底。帖子数据来自 SQLite 最小帖子库；后端会按标题补齐缺失的内置校园示例帖子，若默认 `post_id` 已被占用，会自动使用新的 `post_id`，不会覆盖既有帖子。
 `comment_count` 使用评论表实时派生，口径为主评论 + 一层回复总数，必须与展开评论区可见条目数量一致。
+推荐会消费帖子行为埋点：`read`、`comment_open`、`like` 会作为已消费帖子过滤，并在向量召回可用时把对应帖子文本并入用户兴趣；`impression` 只记录曝光，不过滤。
 
 响应体：
 
@@ -332,6 +333,40 @@ data: {"detail":"错误信息"}
 `DELETE /posts/{post_id}/comments/{comment_id}/like?user_id=frontend-demo-user`
 
 取消当前用户对评论或回复的点赞。未点赞时保持幂等。
+
+`POST /posts/events?user_id=frontend-demo-user`
+
+批量记录帖子行为埋点。`user_id` 必填；任一 `post_id` 不存在时返回 `404`，不写入孤立行为。
+
+请求体：
+
+```json
+{
+  "events": [
+    {
+      "post_id": "post-library-seat",
+      "event_type": "impression",
+      "scene": "feed",
+      "dwell_ms": null
+    }
+  ]
+}
+```
+
+`event_type` 支持：
+
+- `impression`：推荐流曝光，只用于漏斗记录。
+- `read`：点击阅读全文，用于推荐过滤和兴趣画像。
+- `comment_open`：展开评论区，用于推荐过滤和兴趣画像。
+- `like`：点赞成功，用于推荐过滤和兴趣画像。
+
+响应体：
+
+```json
+{
+  "accepted_count": 1
+}
+```
 
 详情响应体：
 
@@ -551,6 +586,29 @@ data: {"detail":"错误信息"}
       "liked_by_me": "boolean"
     }
   ]
+}
+```
+
+### 帖子行为埋点请求
+
+```json
+{
+  "events": [
+    {
+      "post_id": "string",
+      "event_type": "impression | read | comment_open | like",
+      "scene": "feed",
+      "dwell_ms": "integer | null"
+    }
+  ]
+}
+```
+
+### 帖子行为埋点响应
+
+```json
+{
+  "accepted_count": "integer"
 }
 ```
 

@@ -71,6 +71,13 @@ export interface PostInteractionResponse {
   liked_by_me: boolean
 }
 
+export type PostEventType = 'impression' | 'read' | 'comment_open' | 'like'
+
+/** POST /posts/events 的响应体。 */
+export interface PostEventBatchResponse {
+  accepted_count: number
+}
+
 export type PostCommentSort = 'default' | 'latest'
 
 /** 帖子评论或一层回复。 */

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { fetchRecommendations } from '../api/chatApi'
 import { ApiError } from '../api/client'
+import { trackPostEvents } from '../api/postsApi'
 import type { RecommendationItem } from '../api/types'
 import { PostActions } from '../features/posts/PostActions'
 import { PostComments } from '../features/posts/PostComments'
@@ -87,6 +88,20 @@ export function PostsPage() {
     }
   }, [settings.apiBaseUrl, settings.userId])
 
+  useEffect(() => {
+    if (recommendations.status !== 'success' || recommendations.items.length === 0) {
+      return
+    }
+    void sendPostEvents(
+      recommendations.baseUrl,
+      recommendations.userId,
+      recommendations.items.map((item) => ({
+        postId: item.post_id,
+        eventType: 'impression',
+      })),
+    )
+  }, [recommendations])
+
   return (
     <section className="page posts-page" aria-label="帖子">
       <header className="page-header posts-page-header">
@@ -136,6 +151,11 @@ export function PostsPage() {
             expandedCommentPostId={expandedCommentPostId}
             expandedBodyPostId={expandedBodyPostId}
             onExpandBody={(postId) => setExpandedBodyPostId(postId)}
+            onTrackPostEvent={(postId, eventType) =>
+              void sendPostEvents(settings.apiBaseUrl, settings.userId, [
+                { postId, eventType },
+              ])
+            }
             onCollapseBody={() => setExpandedBodyPostId(null)}
             onComment={(post) =>
               setExpandedCommentPostId((current) =>
@@ -183,6 +203,7 @@ function RecommendationList({
   expandedCommentPostId,
   expandedBodyPostId,
   onExpandBody,
+  onTrackPostEvent,
   onCollapseBody,
   onComment,
   onCollapseComments,
@@ -195,6 +216,10 @@ function RecommendationList({
   expandedCommentPostId: string | null
   expandedBodyPostId: string | null
   onExpandBody: (postId: string) => void
+  onTrackPostEvent: (
+    postId: string,
+    eventType: 'impression' | 'read' | 'comment_open' | 'like',
+  ) => void
   onCollapseBody: () => void
   onComment: (post: PostViewModel) => void
   onCollapseComments: () => void
@@ -250,14 +275,23 @@ function RecommendationList({
                   <PostSummary
                     content={post.content}
                     expanded={bodyExpanded}
-                    onExpand={() => onExpandBody(post.postId)}
+                    onExpand={() => {
+                      onExpandBody(post.postId)
+                      onTrackPostEvent(post.postId, 'read')
+                    }}
                   />
                   <PostActions
                     apiBaseUrl={apiBaseUrl}
                     userId={userId}
                     post={post}
                     showCollapse={bodyExpanded}
-                    onComment={onComment}
+                    onComment={(nextPost) => {
+                      onComment(nextPost)
+                      if (!nextPost.commentsExpanded) {
+                        onTrackPostEvent(nextPost.postId, 'comment_open')
+                      }
+                    }}
+                    onLikeTracked={(nextPost) => onTrackPostEvent(nextPost.postId, 'like')}
                     onCollapseFullText={bodyExpanded ? onCollapseBody : undefined}
                     onInteractionChange={onInteractionChange}
                   />
@@ -278,6 +312,29 @@ function RecommendationList({
       </div>
     </>
   )
+}
+
+function sendPostEvents(
+  apiBaseUrl: string,
+  userId: string,
+  events: {
+    postId: string
+    eventType: 'impression' | 'read' | 'comment_open' | 'like'
+  }[],
+) {
+  const safeUserId = userId.trim()
+  if (!safeUserId || events.length === 0) {
+    return Promise.resolve()
+  }
+  return trackPostEvents(
+    apiBaseUrl,
+    safeUserId,
+    events.map((event) => ({
+      postId: event.postId,
+      eventType: event.eventType,
+      scene: RECOMMENDATION_SCENE,
+    })),
+  ).catch(() => undefined)
 }
 
 function getPostAuthor(item: RecommendationItem): { name: string; initial: string } {

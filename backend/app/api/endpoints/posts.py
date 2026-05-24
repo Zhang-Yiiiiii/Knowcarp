@@ -4,6 +4,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.api.dependencies import get_post_store
 from app.models.schemas import (
+    PostEventBatchRequest,
+    PostEventBatchResponse,
     PostCommentCreateRequest,
     PostCommentInteractionResponse,
     PostCommentListResponse,
@@ -34,6 +36,23 @@ def get_post_detail(
     if post is None:
         raise HTTPException(status_code=404, detail="帖子不存在。")
     return _post_to_response(post)
+
+
+@router.post("/posts/events", response_model=PostEventBatchResponse)
+def record_post_events(
+    payload: PostEventBatchRequest,
+    user_id: str = Query(..., min_length=1, max_length=100),
+    store: PostStore = Depends(get_post_store),
+) -> PostEventBatchResponse:
+    """批量记录帖子曝光、阅读、评论展开和点赞行为，供推荐使用。"""
+
+    accepted_count = store.record_post_events(
+        user_id,
+        [event.model_dump() for event in payload.events],
+    )
+    if accepted_count is None:
+        raise HTTPException(status_code=404, detail="帖子不存在。")
+    return PostEventBatchResponse(accepted_count=accepted_count)
 
 
 @router.post("/posts/{post_id}/like", response_model=PostInteractionResponse)
