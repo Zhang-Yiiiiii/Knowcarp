@@ -166,13 +166,14 @@
 
 如果种子文件缺失、JSON 解析失败或字段结构不合法，首次访问帖子相关功能时会直接抛出明确错误，不再静默使用代码内置兜底数据。
 
-当前默认种子文件包含三条帖子：
+当前默认种子文件包含两条帖子和 21 条评论：
 
-| 默认 `post_id` | `board` | 标题 | 作者 |
-| --- | --- | --- | --- |
-| `post-library-seat` | `social` | `华工帮室友对象（女生）` | `帮室友把关` |
-| `post-service-print` | `service` | `在华工，风也替我们慢下来` | `我生活你主演` |
-| `post-dorm-repair` | `dorm` | `宿舍水电报修入口和处理时段整理` | `宿舍互助员` |
+| 默认 `post_id` | `board` | 标题 | 作者 | `like_count` | 种子评论数 |
+| --- | --- | --- | --- | --- | --- |
+| `post-library-seat` | `social` | `华工帮室友找对象（女生）` | `室友本人` | `105` | `9` |
+| `post-service-print` | `service` | `在华工，风也替我们慢下来` | `我生活你主演` | `286` | `12` |
+
+默认评论按 `post_id` 归属到上述两条帖子，并包含主评论和一层回复。`post-library-seat` 下包含 `comment-matchmaking-*` 系列评论；`post-service-print` 下包含 `comment-service-print-*` 系列评论，以及本地演示中追加的 `comment-844f8f29f073403b`。当前默认种子不再包含 `post-dorm-repair` 宿舍报修帖子及其评论。
 
 种子规则：
 

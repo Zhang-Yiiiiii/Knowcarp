@@ -54,9 +54,8 @@ def test_recommendations_use_online_pipeline_and_keep_post_fields(monkeypatch, t
 
     assert response.status_code == 200
     items = response.json()["items"]
-    assert len(items) == 3
+    assert len(items) == 2
     assert [item["reason"] for item in items] != [
-        "来自帖子库的校园信息流",
         "来自帖子库的校园信息流",
         "来自帖子库的校园信息流",
     ]
@@ -106,7 +105,7 @@ def test_online_vector_recall_uses_user_query_log(monkeypatch, tmp_path) -> None
     store.list_posts(limit=10)
     query_log = tmp_path / "query_log.jsonl"
     query_log.write_text(
-        '{"question":"宿舍报修 水电维修","user_id":"user-1","mode":"retrieval-only"}\n',
+        '{"question":"校园恋爱 散步故事","user_id":"user-1","mode":"retrieval-only"}\n',
         encoding="utf-8",
     )
 
@@ -119,8 +118,8 @@ def test_online_vector_recall_uses_user_query_log(monkeypatch, tmp_path) -> None
             rows = []
             for text in texts:
                 if (
-                    "宿舍水电报修入口和处理时段整理" in text
-                    or "宿舍报修 水电维修" in text
+                    "在华工，风也替我们慢下来" in text
+                    or "校园恋爱 散步故事" in text
                 ):
                     rows.append([1.0, 0.0])
                 else:
@@ -133,7 +132,7 @@ def test_online_vector_recall_uses_user_query_log(monkeypatch, tmp_path) -> None
         query_log_path=query_log,
     )
 
-    assert recall.recall("user-1", 3)[0] == "post-dorm-repair"
+    assert recall.recall("user-1", 3)[0] == "post-service-print"
     assert recall.recall("anonymous", 1) == []
 
 
@@ -155,8 +154,8 @@ def test_online_vector_recall_refreshes_user_query_log_without_rebuild(
             rows = []
             for text in texts:
                 if (
-                    "宿舍水电报修入口和处理时段整理" in text
-                    or "宿舍报修 水电维修" in text
+                    "在华工，风也替我们慢下来" in text
+                    or "校园恋爱 散步故事" in text
                 ):
                     rows.append([1.0, 0.0])
                 else:
@@ -172,11 +171,11 @@ def test_online_vector_recall_refreshes_user_query_log_without_rebuild(
     assert recall.recall("user-1", 3) == []
 
     query_log.write_text(
-        '{"question":"宿舍报修 水电维修","user_id":"user-1","mode":"retrieval-only"}\n',
+        '{"question":"校园恋爱 散步故事","user_id":"user-1","mode":"retrieval-only"}\n',
         encoding="utf-8",
     )
 
-    assert recall.recall("user-1", 3)[0] == "post-dorm-repair"
+    assert recall.recall("user-1", 3)[0] == "post-service-print"
 
 
 def test_online_vector_recall_keeps_user_query_logs_isolated(
@@ -197,8 +196,8 @@ def test_online_vector_recall_keeps_user_query_logs_isolated(
             rows = []
             for text in texts:
                 if (
-                    "宿舍水电报修入口和处理时段整理" in text
-                    or "宿舍报修 水电维修" in text
+                    "在华工，风也替我们慢下来" in text
+                    or "校园恋爱 散步故事" in text
                 ):
                     rows.append([1.0, 0.0])
                 else:
@@ -206,7 +205,7 @@ def test_online_vector_recall_keeps_user_query_logs_isolated(
             return rows
 
     query_log.write_text(
-        '{"question":"宿舍报修 水电维修","user_id":"user-1","mode":"retrieval-only"}\n',
+        '{"question":"校园恋爱 散步故事","user_id":"user-1","mode":"retrieval-only"}\n',
         encoding="utf-8",
     )
     recall = OnlineVectorRecall(
@@ -215,7 +214,7 @@ def test_online_vector_recall_keeps_user_query_logs_isolated(
         query_log_path=query_log,
     )
 
-    assert recall.recall("user-1", 3)[0] == "post-dorm-repair"
+    assert recall.recall("user-1", 3)[0] == "post-service-print"
     assert recall.recall("user-2", 3) == []
 
 
@@ -237,19 +236,21 @@ def test_online_vector_recall_uses_recent_twenty_user_queries(
             rows = []
             for text in texts:
                 if (
-                    "宿舍水电报修入口和处理时段整理" in text
-                    or "宿舍报修 水电维修" in text
+                    "在华工，风也替我们慢下来" in text
+                    or "校园恋爱 散步故事" in text
                 ):
                     rows.append([1.0, 0.0])
+                elif "华工帮室友找对象（女生）" in text or "室友对象 交友" in text:
+                    rows.append([0.0, 1.0])
                 else:
                     rows.append([0.0, 1.0])
             return rows
 
     lines = [
-        '{"question":"宿舍报修 水电维修","user_id":"user-1","mode":"retrieval-only"}'
+        '{"question":"校园恋爱 散步故事","user_id":"user-1","mode":"retrieval-only"}'
     ]
     lines.extend(
-        '{"question":"校园恋爱 交友","user_id":"user-1","mode":"retrieval-only"}'
+        '{"question":"室友对象 交友","user_id":"user-1","mode":"retrieval-only"}'
         for _ in range(20)
     )
     query_log.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -260,7 +261,7 @@ def test_online_vector_recall_uses_recent_twenty_user_queries(
         query_log_path=query_log,
     )
 
-    assert recall.recall("user-1", 3)[0] != "post-dorm-repair"
+    assert recall.recall("user-1", 3)[0] != "post-service-print"
 
 
 def test_online_vector_recall_uses_read_post_text(monkeypatch, tmp_path) -> None:
@@ -270,7 +271,7 @@ def test_online_vector_recall_uses_read_post_text(monkeypatch, tmp_path) -> None
     store.list_posts(limit=10)
     store.record_post_events(
         "user-1",
-        [{"post_id": "post-dorm-repair", "event_type": "read", "scene": "feed"}],
+        [{"post_id": "post-service-print", "event_type": "read", "scene": "feed"}],
     )
     query_log = tmp_path / "query_log.jsonl"
 
@@ -282,7 +283,7 @@ def test_online_vector_recall_uses_read_post_text(monkeypatch, tmp_path) -> None
         def encode(self, texts):
             rows = []
             for text in texts:
-                if "宿舍水电报修入口和处理时段整理" in text:
+                if "在华工，风也替我们慢下来" in text:
                     rows.append([1.0, 0.0])
                 else:
                     rows.append([0.0, 1.0])
@@ -295,7 +296,7 @@ def test_online_vector_recall_uses_read_post_text(monkeypatch, tmp_path) -> None
         query_log_path=query_log,
     )
 
-    assert recall.recall("user-1", 3)[0] == "post-dorm-repair"
+    assert recall.recall("user-1", 3)[0] == "post-service-print"
 
 
 def test_online_behavior_repository_filters_consumed_posts(tmp_path) -> None:
@@ -311,7 +312,6 @@ def test_online_behavior_repository_filters_consumed_posts(tmp_path) -> None:
                 "event_type": "impression",
                 "scene": "feed",
             },
-            {"post_id": "post-dorm-repair", "event_type": "read", "scene": "feed"},
             {
                 "post_id": "post-service-print",
                 "event_type": "comment_open",
@@ -321,7 +321,6 @@ def test_online_behavior_repository_filters_consumed_posts(tmp_path) -> None:
     )
 
     assert OnlineBehaviorRepository(store).read_post_ids("user-1") == {
-        "post-dorm-repair",
         "post-service-print",
     }
 
@@ -336,5 +335,4 @@ def test_online_popularity_recall_keeps_post_store_feed_order(tmp_path) -> None:
     assert recall.recall("anyone", 3) == [
         "post-library-seat",
         "post-service-print",
-        "post-dorm-repair",
     ]

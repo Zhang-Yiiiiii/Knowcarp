@@ -121,7 +121,7 @@ def test_post_detail_returns_seeded_post(tmp_path) -> None:
 
 
 def test_empty_store_seeds_current_demo_posts(tmp_path) -> None:
-    """空库初始化后写入当前策划好的三条示例帖子。"""
+    """空库初始化后写入当前策划好的两条示例帖子。"""
 
     client = _client(tmp_path)
 
@@ -132,7 +132,6 @@ def test_empty_store_seeds_current_demo_posts(tmp_path) -> None:
     assert [item["post_id"] for item in items] == [
         "post-library-seat",
         "post-service-print",
-        "post-dorm-repair",
     ]
     assert items[0]["title"] == "华工帮室友找对象（女生）"
     assert items[0]["board"] == "social"
@@ -143,8 +142,6 @@ def test_empty_store_seeds_current_demo_posts(tmp_path) -> None:
     assert items[1]["author_name"] == "我生活你主演"
     assert items[1]["like_count"] == 286
     assert items[1]["comment_count"] == 12
-    assert items[2]["title"] == "宿舍水电报修入口和处理时段整理"
-    assert items[2]["comment_count"] == 1
 
 
 def test_seed_posts_are_backfilled_by_title_without_overwriting_existing_rows(tmp_path) -> None:
@@ -169,7 +166,6 @@ def test_seed_posts_are_backfilled_by_title_without_overwriting_existing_rows(tm
     assert {item["title"] for item in items} >= {
         "华工帮室友找对象（女生）",
         "在华工，风也替我们慢下来",
-        "宿舍水电报修入口和处理时段整理",
     }
 
 

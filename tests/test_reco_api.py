@@ -130,7 +130,6 @@ def test_recommendations_latest_sort_returns_newest_posts(tmp_path) -> None:
     assert [item["post_id"] for item in items] == [
         "post-library-seat",
         "post-service-print",
-        "post-dorm-repair",
     ]
     assert [item["created_at"] for item in items] == sorted(
         [item["created_at"] for item in items], reverse=True
@@ -202,8 +201,8 @@ def test_recommendations_use_new_query_log_without_pipeline_rebuild(
             rows = []
             for text in texts:
                 if (
-                    "宿舍水电报修入口和处理时段整理" in text
-                    or "宿舍报修 水电维修" in text
+                    "在华工，风也替我们慢下来" in text
+                    or "校园恋爱 散步故事" in text
                 ):
                     rows.append([1.0, 0.0])
                 else:
@@ -239,7 +238,7 @@ def test_recommendations_use_new_query_log_without_pipeline_rebuild(
 
     config.logs_dir.mkdir(parents=True, exist_ok=True)
     (config.logs_dir / "query_log.jsonl").write_text(
-        '{"question":"宿舍报修 水电维修","user_id":"user-1","mode":"retrieval-only"}\n',
+        '{"question":"校园恋爱 散步故事","user_id":"user-1","mode":"retrieval-only"}\n',
         encoding="utf-8",
     )
 
@@ -247,7 +246,7 @@ def test_recommendations_use_new_query_log_without_pipeline_rebuild(
         "/reco/recommendations?user_id=user-1&limit=3&sort=recommended"
     )
     assert second.status_code == 200
-    assert second.json()["items"][0]["post_id"] == "post-dorm-repair"
+    assert second.json()["items"][0]["post_id"] == "post-service-print"
 
 
 def test_recommendations_disable_consumed_filter_returns_consumed_post(
@@ -336,6 +335,5 @@ def test_recommendations_disable_consumed_filter_does_not_change_latest_sort(
     assert [item["post_id"] for item in items] == [
         "post-library-seat",
         "post-service-print",
-        "post-dorm-repair",
     ]
     assert {item["reason"] for item in items} == {"最新发布"}
