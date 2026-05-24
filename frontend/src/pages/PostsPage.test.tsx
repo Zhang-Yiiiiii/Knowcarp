@@ -1095,6 +1095,81 @@ describe('PostsPage', () => {
     expect(urls.some((url) => url.includes('sort=latest'))).toBe(true)
   })
 
+  it('点击热门 tab 后请求按热度排序的信息流', async () => {
+    localStorage.setItem(
+      SETTINGS_STORAGE_KEY,
+      JSON.stringify({
+        apiBaseUrl: 'http://api.test',
+        userId: 'web-1',
+        theme: 'light',
+        accent: 'koi',
+      }),
+    )
+    const fetchMock = fakeFetchByPath({
+      '/reco/recommendations': {
+        items: [
+          {
+            post_id: 'post-hot',
+            title: '热门互动的帖子',
+            board: 'service',
+            reco_score: 128,
+            reason: '热门互动',
+            content: '点赞、阅读和评论都很多的校园提醒。',
+            author_name: '校园观察员',
+            like_count: 20,
+            comment_count: 12,
+            liked_by_me: false,
+            created_at: '2026-05-24T00:00:00Z',
+          },
+        ],
+      },
+      'POST /posts/events': { accepted_count: 1 },
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+
+    renderPostsPage()
+
+    await screen.findByText('热门互动的帖子')
+    const tabs = screen.getAllByRole('tab').map((tab) => tab.textContent)
+    expect(tabs).toEqual(['推荐', '热门', '最新'])
+
+    await user.click(screen.getByRole('tab', { name: '热门' }))
+    await screen.findByText('热门互动的帖子')
+
+    const urls = fetchMock.mock.calls.map(([url]) => String(url))
+    expect(screen.getByRole('tab', { name: '热门' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(urls.some((url) => url.includes('sort=hot'))).toBe(true)
+  })
+
+  it('热门 tab 禁用已消费调试开关且请求不带过滤调试参数', async () => {
+    const fetchMock = fakeFetchByPath({
+      '/reco/recommendations': { items: [] },
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+
+    renderPostsPage()
+
+    await screen.findByText('暂无推荐帖子')
+    await user.click(screen.getByRole('tab', { name: '热门' }))
+    await screen.findByText('暂无热门帖子')
+
+    expect(screen.getByRole('switch', { name: '显示已读/互动过的帖子' })).toBeDisabled()
+    await waitFor(() => {
+      const hotUrls = fetchMock.mock.calls
+        .map(([url]) => String(url))
+        .filter((url) => url.includes('sort=hot'))
+      expect(hotUrls.length).toBeGreaterThan(0)
+      expect(hotUrls.every((url) => !url.includes('disable_consumed_filter=true'))).toBe(
+        true,
+      )
+    })
+  })
+
   it('从最新 tab 切回推荐 tab 后重新请求推荐排序', async () => {
     const fetchMock = fakeFetchByPath({
       '/reco/recommendations': { items: [] },
@@ -1111,6 +1186,26 @@ describe('PostsPage', () => {
     await waitFor(() => {
       const urls = fetchMock.mock.calls.map(([url]) => String(url))
       expect(urls.some((url) => url.includes('sort=latest'))).toBe(true)
+      expect(urls.filter((url) => url.includes('sort=recommended'))).toHaveLength(2)
+    })
+  })
+
+  it('从热门 tab 切回推荐 tab 后重新请求推荐排序', async () => {
+    const fetchMock = fakeFetchByPath({
+      '/reco/recommendations': { items: [] },
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+
+    renderPostsPage()
+
+    await screen.findByText('暂无推荐帖子')
+    await user.click(screen.getByRole('tab', { name: '热门' }))
+    await user.click(screen.getByRole('tab', { name: '推荐' }))
+
+    await waitFor(() => {
+      const urls = fetchMock.mock.calls.map(([url]) => String(url))
+      expect(urls.some((url) => url.includes('sort=hot'))).toBe(true)
       expect(urls.filter((url) => url.includes('sort=recommended'))).toHaveLength(2)
     })
   })

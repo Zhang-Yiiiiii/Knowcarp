@@ -266,10 +266,11 @@ data: {"detail":"错误信息"}
 - `user_id`：可选，调用方用户标识；传入后返回当前用户是否已点赞
 - `limit`：可选，返回数量上限，默认 `10`，范围 `1` 到 `50`
 - `scene`：当前仅支持 `feed`
-- `sort`：可选，默认 `recommended`；`recommended` 走在线推荐流水线，`latest` 按帖子发布时间倒序返回
+- `sort`：可选，默认 `recommended`；`recommended` 走在线推荐流水线，`hot` 按全局热度倒序返回，`latest` 按帖子发布时间倒序返回
 - `disable_consumed_filter`：可选，默认 `false`；仅用于本地调试推荐效果，设为 `true` 时 `read`、`comment_open`、`like` 不再从 `recommended` 结果中过滤已消费帖子
 
 当前接口走在线推荐流水线：优先使用本地可用的 bge 向量召回（由 `RECO_BGE_MODEL_PATH` 指向本地模型目录），不可用时自动降级到热度 / 新鲜度兜底。帖子数据来自 SQLite 最小帖子库；后端会按 `post_id` 补齐内置校园示例帖子，并在同一 `post_id` 的标题、正文、作者、发布时间、板块或计数字段变化时用种子文件刷新帖子基础数据。帖子字段刷新不会重灌已有评论或点赞等互动数据。向量召回会在每次推荐时读取当前 `user_id` 最近 20 条搜索日志，因此聊天页新问题写入 `logs/query_log.jsonl` 后，下一次推荐请求即可使用新兴趣，不需要重启后端。
+当 `sort=hot` 时，接口直接读取帖子库并按 `like_count * 3 + read_count * 2 + comment_count * 4` 返回全局热门帖子，推荐理由统一为“热门互动”。其中 `read_count` 来自 `POST /posts/events` 记录的 `read` 行为，`comment_count` 使用评论表实时派生；`disable_consumed_filter` 不影响热门排序。
 当 `sort=latest` 时，接口直接读取帖子库并按 `created_at DESC, like_count DESC, post_id ASC` 返回，推荐理由统一为“最新发布”。
 `comment_count` 使用评论表实时派生，口径为主评论 + 一层回复总数，必须与展开评论区可见条目数量一致。
 推荐会消费帖子行为埋点：`read`、`comment_open`、`like` 默认会作为已消费帖子过滤，并在向量召回可用时把对应帖子文本并入用户兴趣；`impression` 只记录曝光，不过滤。`disable_consumed_filter=true` 只关闭已消费结果过滤，不关闭去重、板块配额或用户兴趣画像。

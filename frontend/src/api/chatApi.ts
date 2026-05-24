@@ -8,7 +8,7 @@ import type {
 } from './types'
 import { apiFetch } from './client'
 
-export type RecommendationSort = 'recommended' | 'latest'
+export type RecommendationSort = 'recommended' | 'hot' | 'latest'
 
 /** 发送一条用户消息所需的参数。 */
 export interface SendMessageParams {

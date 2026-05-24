@@ -839,7 +839,7 @@ button {
 
 .posts-tabs {
   display: inline-grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   padding: 4px;
   background: var(--surface-2);
   border: 1px solid var(--border);

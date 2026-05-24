@@ -210,6 +210,20 @@ describe('fetchRecommendations', () => {
     )
   })
 
+  it('传入 hot 排序时拼接 sort 参数', async () => {
+    const fetchMock = fakeFetch({ items: [] })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await fetchRecommendations('http://api.test', {
+      userId: 'web-1',
+      sort: 'hot',
+    })
+
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'http://api.test/reco/recommendations?user_id=web-1&limit=10&scene=feed&sort=hot',
+    )
+  })
+
   it('传入 latest 排序时拼接 sort 参数', async () => {
     const fetchMock = fakeFetch({ items: [] })
     vi.stubGlobal('fetch', fetchMock)

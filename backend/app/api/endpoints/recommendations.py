@@ -17,7 +17,7 @@ def get_recommendations(
     user_id: str | None = Query(default=None, max_length=100),
     limit: int = Query(default=10, ge=1, le=50),
     scene: Literal["feed"] = Query(default="feed"),
-    sort: Literal["recommended", "latest"] = Query(default="recommended"),
+    sort: Literal["recommended", "hot", "latest"] = Query(default="recommended"),
     disable_consumed_filter: bool = Query(default=False),
     store: PostStore = Depends(get_post_store),
     pipeline: RecommendationPipeline = Depends(get_reco_pipeline),
@@ -43,6 +43,28 @@ def get_recommendations(
                     created_at=post.created_at,
                 )
                 for post in store.list_posts(user_id=user_id, limit=limit)
+            ]
+        )
+    if sort == "hot":
+        return RecommendationResponse(
+            items=[
+                RecoItemModel(
+                    post_id=post.post_id,
+                    title=post.title,
+                    board=post.board,
+                    reco_score=float(hot_score),
+                    reason="热门互动",
+                    content=post.content,
+                    author_name=post.author_name,
+                    author_user_id=post.author_user_id,
+                    like_count=post.like_count,
+                    comment_count=post.comment_count,
+                    liked_by_me=post.liked_by_me,
+                    created_at=post.created_at,
+                )
+                for post, hot_score in store.list_hot_posts(
+                    user_id=user_id, limit=limit
+                )
             ]
         )
 

@@ -16,7 +16,20 @@ const RECOMMENDATION_LIMIT = 10
 const RECOMMENDATION_SCENE = 'feed'
 const RECOMMENDATION_SORT_LABELS: Record<RecommendationSort, string> = {
   recommended: '推荐接口 · 个性化排序',
+  hot: '热门互动 · 按点赞、阅读和评论排序',
   latest: '最新发布 · 按发布时间排序',
+}
+
+const RECOMMENDATION_SORT_EMPTY_TEXT: Record<RecommendationSort, string> = {
+  recommended: '暂无推荐帖子',
+  hot: '暂无热门帖子',
+  latest: '暂无最新帖子',
+}
+
+const RECOMMENDATION_SORT_LOADING_TEXT: Record<RecommendationSort, string> = {
+  recommended: '推荐加载中...',
+  hot: '热门加载中...',
+  latest: '最新加载中...',
 }
 const POST_TITLE_LIMIT = 40
 const POST_CONTENT_LIMIT = 1500
@@ -207,6 +220,15 @@ export function PostsPage() {
                 推荐
               </button>
               <button
+                aria-selected={recommendationSort === 'hot'}
+                className={`posts-tab${recommendationSort === 'hot' ? ' posts-tab--active' : ''}`}
+                onClick={() => setRecommendationSort('hot')}
+                role="tab"
+                type="button"
+              >
+                热门
+              </button>
+              <button
                 aria-selected={recommendationSort === 'latest'}
                 className={`posts-tab${recommendationSort === 'latest' ? ' posts-tab--active' : ''}`}
                 onClick={() => setRecommendationSort('latest')}
@@ -222,7 +244,7 @@ export function PostsPage() {
               </span>
               <label
                 className={`posts-filter-toggle${
-                  recommendationSort === 'latest' ? ' posts-filter-toggle--disabled' : ''
+                  recommendationSort !== 'recommended' ? ' posts-filter-toggle--disabled' : ''
                 }`}
               >
                 <span>显示已读/互动过的帖子</span>
@@ -231,7 +253,7 @@ export function PostsPage() {
                   aria-label="显示已读/互动过的帖子"
                   className="switch posts-filter-switch"
                   data-checked={showConsumedPosts}
-                  disabled={recommendationSort === 'latest'}
+                  disabled={recommendationSort !== 'recommended'}
                   onClick={() => setShowConsumedPosts((current) => !current)}
                   role="switch"
                   type="button"
@@ -372,7 +394,7 @@ function RecommendationList({
   ) {
     return (
       <p className="post-status" role="status">
-        {sort === 'latest' ? '最新加载中...' : '推荐加载中...'}
+        {RECOMMENDATION_SORT_LOADING_TEXT[sort]}
       </p>
     )
   }
@@ -386,7 +408,7 @@ function RecommendationList({
   }
 
   if (state.items.length === 0) {
-    return <p className="post-status">{sort === 'latest' ? '暂无最新帖子' : '暂无推荐帖子'}</p>
+    return <p className="post-status">{RECOMMENDATION_SORT_EMPTY_TEXT[sort]}</p>
   }
 
   return (

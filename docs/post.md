@@ -34,8 +34,9 @@
 - `limit` 默认 `10`，FastAPI 校验范围为 `1` 到 `50`。
 - `scene` 当前只接受 `feed`，端点内部暂时丢弃该参数，保留给后续场景扩展。
 - `sort` 默认 `recommended`；`recommended` 调用 `RecommendationPipeline.recommend()` 得到推荐 ID、标题、板块、分数和理由，再用 `PostStore.get_post()` 补齐正文、作者、点赞数、评论数、当前用户点赞状态和发布时间。
+- `sort=hot` 直接调用 `PostStore.list_hot_posts()`，按 `like_count * 3 + read_count * 2 + comment_count * 4` 返回全局热门帖子，推荐理由为“热门互动”；`read_count` 来自 `post_events` 中的 `read` 行为，`comment_count` 使用评论表实时派生。
 - `sort=latest` 直接调用 `PostStore.list_posts()`，按 `created_at DESC, like_count DESC, post_id ASC` 返回真实帖子库中的最新帖子，推荐理由为“最新发布”。
-- `disable_consumed_filter` 默认 `false`；仅用于本地开发调试推荐效果，设为 `true` 时 `recommended` 流不再过滤 `read`、`comment_open`、`like` 标记过的已消费帖子。该参数不影响 `sort=latest`。
+- `disable_consumed_filter` 默认 `false`；仅用于本地开发调试推荐效果，设为 `true` 时 `recommended` 流不再过滤 `read`、`comment_open`、`like` 标记过的已消费帖子。该参数不影响 `sort=hot` 和 `sort=latest`。
 - 用户发布或删除帖子成功后，后端会清空在线推荐流水线缓存；下一次 `recommended` 请求会重新读取帖子库，因此新帖和删除结果会同步进入推荐流。
 
 返回字段由 `RecommendationResponse` / `RecoItemModel` 定义：
@@ -224,6 +225,8 @@
 4. 总是加入热度 / 新鲜度兜底召回。
 5. `OnlineBehaviorRepository` 从 `post_events` 读取 `read`、`comment_open`、`like` 帖子集合，推荐时过滤这些已消费帖子；`impression` 仅用于曝光记录，不过滤。
 6. 本地调试可在推荐接口传 `disable_consumed_filter=true`，只关闭已消费帖子过滤，仍保留去重、板块配额和 `top_k` 截断。
+
+`sort=hot` 不走个性化推荐流水线，而是读取帖子库做全局热门排序。热度分数为 `like_count * 3 + read_count * 2 + comment_count * 4`，同分时依次按点赞数、评论数、发布时间和帖子 ID 稳定排序。
 
 `RecommendationPipeline` 使用默认权重：
 

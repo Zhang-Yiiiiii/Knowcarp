@@ -9,7 +9,7 @@
 | 板块 | 路由 | 状态 |
 | --- | --- | --- |
 | 聊天 | `/chat` | 已对接后端 `POST /chat/messages`；含**模式徽章**（智能回答 / 检索结果）与**可展开的「参考来源」**（基于后端 `sources` 字段） |
-| 帖子 | `/posts` | 左侧已对接后端 `GET /reco/recommendations?user_id=<userId>&limit=10&scene=feed&sort=recommended` 帖子信息流，推荐/最新 tab 可切换，推荐 tab 可用“显示已读/互动过的帖子”调试开关查看已消费过滤前后的结果，最新按帖子发布时间倒序；卡片展示标题、作者、发布时间、正文、爱心点赞、评论和转发；标题只展示文本，不进入详情页；点击评论在当前卡片内展开评论区，支持默认/最新排序、发表评论、回复、评论点赞和收起；右侧推荐关注暂为静态占位，不请求接口 |
+| 帖子 | `/posts` | 左侧已对接后端 `GET /reco/recommendations?user_id=<userId>&limit=10&scene=feed&sort=recommended` 帖子信息流，推荐/热门/最新 tab 可切换，推荐 tab 可用“显示已读/互动过的帖子”调试开关查看已消费过滤前后的结果，热门按点赞、阅读全文和评论的加权热度倒序，最新按帖子发布时间倒序；卡片展示标题、作者、发布时间、正文、爱心点赞、评论和转发；标题只展示文本，不进入详情页；点击评论在当前卡片内展开评论区，支持默认/最新排序、发表评论、回复、评论点赞和收起；右侧推荐关注暂为静态占位，不请求接口 |
 | 设置 | `/settings` | 本地设置：后端地址（可测连接）、**主题色 × 5**、深色模式、用户标识 |
 
 ## 多主题
@@ -52,7 +52,7 @@ npm run build      # 类型检查 + 生产构建
 - `http://localhost:5173` 和 `http://127.0.0.1:5173` 是 Vite 前端开发服务地址，不是后端地址；设置页会拒绝保存这类地址，避免发布帖子时请求落到前端服务并返回 `Not Found`。
 - 浏览器直连后端需后端开启 CORS（后端 `.env` 配 `CORS_ALLOW_ORIGINS=http://localhost:5173,http://127.0.0.1:5173`，已是默认值）。
 - 接口字段严格对应 [../docs/api-contract.md](../docs/api-contract.md)；后端字段改名只波及 `src/api/`（`useChat` 把后端 snake_case 映射为前端 camelCase 模型）。
-- 后端帖子推荐接口为 `GET /reco/recommendations?user_id=<userId>&limit=10&scene=feed&sort=recommended|latest`；后端根据传入的 `user_id` 返回 `liked_by_me` 和 `author_user_id`，`sort=latest` 按帖子发布时间倒序，请求失败时不使用本地 demo 数据兜底。推荐 tab 的“显示已读/互动过的帖子”开关会追加 `disable_consumed_filter=true`，用于本地调试已消费帖子过滤。
+- 后端帖子推荐接口为 `GET /reco/recommendations?user_id=<userId>&limit=10&scene=feed&sort=recommended|hot|latest`；后端根据传入的 `user_id` 返回 `liked_by_me` 和 `author_user_id`，`sort=hot` 按 `like_count * 3 + read_count * 2 + comment_count * 4` 排序，`sort=latest` 按帖子发布时间倒序，请求失败时不使用本地 demo 数据兜底。推荐 tab 的“显示已读/互动过的帖子”开关会追加 `disable_consumed_filter=true`，用于本地调试已消费帖子过滤；热门和最新 tab 不受该开关影响。
 - 发布帖子调用 `POST /posts?user_id=<userId>`，请求体包含 `title`、`content`、`board`；标题限制 40 字，正文限制 1500 字。发布入口在帖子页内打开非全屏子界面，发布成功后把新帖插入当前信息流顶部。
 - 删除帖子调用 `DELETE /posts/{post_id}?user_id=<userId>`；只有 `author_user_id` 与当前 `userId` 一致的帖子会在前端显示删除入口，后端仍会做权限校验。
 - 后端不提供浏览数字段；评论数以后端评论表实时派生的 `comment_count` 为准，口径为主评论 + 一层回复。

@@ -97,11 +97,108 @@ def test_recommendations_limit_validation() -> None:
 
 
 def test_recommendations_sort_validation() -> None:
-    """sort 只接受推荐流和最新流两种排序。"""
+    """sort 只接受推荐流、热门流和最新流三种排序。"""
 
     client = _client_with_synthetic()
 
     assert client.get("/reco/recommendations?sort=unknown").status_code == 422
+
+
+def test_recommendations_hot_sort_orders_by_weighted_interactions(tmp_path) -> None:
+    """hot 排序按点赞、阅读全文和评论的加权热度返回帖子。"""
+
+    from app.config import Settings
+    from app.persistence.post_store import PostStore
+
+    old_sqlite_path = os.environ.pop("APP_SQLITE_PATH", None)
+    try:
+        store = PostStore(
+            Settings(_env_file=None, APP_SQLITE_PATH=tmp_path / "knowcarp.sqlite3")
+        )
+    finally:
+        if old_sqlite_path is not None:
+            os.environ["APP_SQLITE_PATH"] = old_sqlite_path
+    app.dependency_overrides[get_post_store] = lambda: store
+    app.dependency_overrides[get_reco_pipeline] = _synthetic_pipeline
+    client = TestClient(app)
+
+    client.get("/reco/recommendations?user_id=u1&limit=10&sort=latest")
+    for user_index in range(20):
+        client.post(
+            "/posts/events?user_id=reader-{index}".format(index=user_index),
+            json={
+                "events": [
+                    {
+                        "post_id": "post-library-seat",
+                        "event_type": "read",
+                        "scene": "feed",
+                    }
+                ]
+            },
+        )
+
+    response = client.get("/reco/recommendations?user_id=u1&limit=2&sort=hot")
+
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert [item["post_id"] for item in items] == [
+        "post-service-print",
+        "post-library-seat",
+    ]
+    assert [item["reason"] for item in items] == ["热门互动", "热门互动"]
+    assert items[0]["reco_score"] == 906
+    assert items[1]["reco_score"] == 391
+
+
+def test_recommendations_disable_consumed_filter_does_not_change_hot_sort(
+    monkeypatch, tmp_path
+) -> None:
+    """hot 流不走推荐过滤开关，仍按全局热度返回。"""
+
+    import app.api.dependencies as deps
+    from app.config import Settings
+    from app.persistence.post_store import PostStore
+
+    monkeypatch.delenv("RECO_BGE_MODEL_PATH", raising=False)
+    monkeypatch.setattr(deps, "_online_pipeline", None)
+    monkeypatch.setattr(deps, "_online_pipeline_store_id", None)
+
+    old_sqlite_path = os.environ.pop("APP_SQLITE_PATH", None)
+    try:
+        store = PostStore(
+            Settings(_env_file=None, APP_SQLITE_PATH=tmp_path / "knowcarp.sqlite3")
+        )
+    finally:
+        if old_sqlite_path is not None:
+            os.environ["APP_SQLITE_PATH"] = old_sqlite_path
+    app.dependency_overrides[get_post_store] = lambda: store
+
+    client = TestClient(app)
+    client.post(
+        "/posts/events?user_id=user-1",
+        json={
+            "events": [
+                {
+                    "post_id": "post-service-print",
+                    "event_type": "read",
+                    "scene": "feed",
+                }
+            ]
+        },
+    )
+
+    response = client.get(
+        "/reco/recommendations?"
+        "user_id=user-1&limit=3&sort=hot&disable_consumed_filter=true"
+    )
+
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert [item["post_id"] for item in items] == [
+        "post-service-print",
+        "post-library-seat",
+    ]
+    assert {item["reason"] for item in items} == {"热门互动"}
 
 
 def test_recommendations_latest_sort_returns_newest_posts(tmp_path) -> None:
