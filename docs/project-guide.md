@@ -50,6 +50,8 @@ KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 F
 ### 3.1 整体流程
 
 ```text
+knowledgeBase 原始输出
+  -> knowledgebase_sync.py 清洗并同步到 data/raw/knowledgebase
 原始文档(data/raw)
     -> loaders.py 扫描文件并委派 loader_strategy/
   -> index_service.py 配置切分器并建索引
@@ -80,6 +82,14 @@ KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 F
   `faq_json.py`、`normalized_json.py`、`faq_csv.py`、`raw_file.py`
   负责各自类型的加载逻辑，`helpers.py` 承载共享 metadata / sidecar
   处理辅助函数。
+
+- [backend/app/ingest/knowledgebase_sync.py](backend/app/ingest/knowledgebase_sync.py)
+  负责把 `knowledgeBase/scut`、课表、考试资料等原始抓取产物清洗为
+  `data/raw/knowledgebase` 下可直接被 loader 消费的标准化输入。
+
+- [scripts/sync_knowledgebase.py](scripts/sync_knowledgebase.py)
+  负责以命令行方式触发 knowledgeBase 同步流程，推荐与
+  `scripts/build_index.py` 组合为 `sync -> build -> ask` 的本地验证链路。
 
 - [backend/app/services/index_service.py](backend/app/services/index_service.py)
   负责初始化 LlamaIndex、构建索引以及加载持久化索引。
