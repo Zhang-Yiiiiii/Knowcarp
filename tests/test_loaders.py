@@ -104,12 +104,8 @@ def test_load_documents_merges_file_sidecar_metadata(tmp_path: Path) -> None:
     assert documents[0].metadata["published_at"] == "2026-04-01"
     assert documents[0].metadata["source_path"].endswith("notice.txt")
     assert "开放时间调整" in documents[0].text
-    assert "published_at" in getattr(
-        documents[0], "excluded_embed_metadata_keys"
-    )
-    assert "source_path" in getattr(
-        documents[0], "excluded_llm_metadata_keys"
-    )
+    assert "published_at" in getattr(documents[0], "excluded_embed_metadata_keys")
+    assert "source_path" in getattr(documents[0], "excluded_llm_metadata_keys")
 
 
 def test_loader_registry_routes_json_payload_strategies(

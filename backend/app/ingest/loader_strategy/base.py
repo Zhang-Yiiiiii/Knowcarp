@@ -28,9 +28,7 @@ class LoaderContext:
 
         lowered_parts = [part.lower() for part in self.path.parts]
         lowered_parts.append(self.path.stem.lower())
-        return any(
-            hint in part for hint in hints for part in lowered_parts
-        )
+        return any(hint in part for hint in hints for part in lowered_parts)
 
     def load_json_payload(self) -> object:
         """Load and cache the JSON payload for the current path."""

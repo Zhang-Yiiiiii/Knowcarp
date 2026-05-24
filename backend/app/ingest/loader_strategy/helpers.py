@@ -80,9 +80,7 @@ def load_metadata_options(path: Path) -> dict[str, object]:
         EXCLUDED_EMBED_KEYS: normalize_string_list(
             payload.get(EXCLUDED_EMBED_KEYS, [])
         ),
-        EXCLUDED_LLM_KEYS: normalize_string_list(
-            payload.get(EXCLUDED_LLM_KEYS, [])
-        ),
+        EXCLUDED_LLM_KEYS: normalize_string_list(payload.get(EXCLUDED_LLM_KEYS, [])),
     }
 
 

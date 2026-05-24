@@ -34,9 +34,7 @@ class LoaderRegistry:
             return []
         return strategy.load_documents(context)
 
-    def _resolve_context(
-        self, context: LoaderContext
-    ) -> DocumentLoaderStrategy | None:
+    def _resolve_context(self, context: LoaderContext) -> DocumentLoaderStrategy | None:
         for strategy in self._strategies:
             if strategy.matches(context):
                 return strategy

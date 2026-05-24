@@ -14,7 +14,5 @@ class FaqJsonLoaderStrategy(JsonDocumentLoaderStrategy):
     def matches_json(self, context: LoaderContext, payload: object) -> bool:
         return context.has_path_hint(FAQ_PATH_HINTS) or is_faq_payload(payload)
 
-    def load_from_payload(
-        self, context: LoaderContext, payload: object
-    ) -> list:
+    def load_from_payload(self, context: LoaderContext, payload: object) -> list:
         return faq_documents_from_payload(context.path, payload)
