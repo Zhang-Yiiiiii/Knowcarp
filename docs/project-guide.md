@@ -206,6 +206,7 @@ LLM_BASE_URL=https://api.ohmygpt.com/v1
 
 # RAG
 EMBEDDING_MODEL=BAAI/bge-small-zh-v1.5
+EMBEDDING_MODEL_PATH=
 
 # Storage
 CHECKPOINT_SQLITE_PATH=data/state/langgraph_checkpoint.sqlite3
@@ -217,6 +218,12 @@ APP_SQLITE_PATH=data/state/knowcarp.sqlite3
 
 系统提示词已经内置在代码里，默认是中文的“华南理工大学校园生活百事通”
 角色说明，不再通过环境变量注入。
+
+`EMBEDDING_MODEL` 是默认的 Hugging Face 模型名。若网络访问 Hugging Face
+不稳定，可先把 `BAAI/bge-small-zh-v1.5` 下载到本地，并设置
+`EMBEDDING_MODEL_PATH=/absolute/path/to/bge-small-zh-v1.5`；该本地路径会优先于
+`EMBEDDING_MODEL` 用于 RAG 索引构建。相对路径会按仓库根目录解析；路径不存在时
+程序会直接报出配置错误，避免在构建索引阶段继续触发远程下载和 SSL 重试。
 
 ## 6. 调用方式
 

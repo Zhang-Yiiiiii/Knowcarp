@@ -114,6 +114,7 @@ LLM_BASE_URL=
 
 # RAG
 EMBEDDING_MODEL=BAAI/bge-small-zh-v1.5
+EMBEDDING_MODEL_PATH=
 CHUNK_SIZE=512
 CHUNK_OVERLAP=64
 SIMILARITY_TOP_K=4
@@ -130,6 +131,24 @@ AGENT_MAX_ITERATIONS=4
 仍保留兼容，但不建议继续作为主配置写法。
 
 系统提示词内置在 [backend/app/config.py](backend/app/config.py) 中，默认使用中文角色设定“华南理工大学校园生活百事通”，并要求在回答校内事实型问题、模型不确定的问题或依赖外部知识的问题时优先调用知识库检索工具。该提示词不再通过 [/.env](.env) 配置。
+
+### 本地 embedding 模型
+
+索引构建默认使用 `EMBEDDING_MODEL=BAAI/bge-small-zh-v1.5`，首次运行会由
+`sentence-transformers` 从 Hugging Face 下载模型。若本机网络访问 Hugging Face
+不稳定，可能在 `python scripts/build_index.py` 时出现 SSL EOF、连接重试或
+`Cannot send a request, as the client has been closed` 等底层错误。
+
+离线或校园网受限环境建议先把 `BAAI/bge-small-zh-v1.5` 下载到本地目录，然后在
+[/.env](.env) 中设置：
+
+```env
+EMBEDDING_MODEL_PATH=/absolute/path/to/bge-small-zh-v1.5
+```
+
+配置 `EMBEDDING_MODEL_PATH` 后，RAG 索引构建会优先从该本地目录加载模型；
+相对路径会按仓库根目录解析。路径不存在时会直接报出配置错误，避免继续触发
+Hugging Face 网络请求。
 
 ### 本地 SQLite 数据库
 
