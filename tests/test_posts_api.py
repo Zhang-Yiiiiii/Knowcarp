@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import os
+from sqlite3 import connect
 import sys
 
 from fastapi.testclient import TestClient
@@ -27,6 +28,67 @@ def _client(tmp_path: Path) -> TestClient:
     return TestClient(app)
 
 
+def _sqlite_path(tmp_path: Path) -> Path:
+    """返回测试客户端使用的临时业务库路径。"""
+
+    return tmp_path / "knowcarp.sqlite3"
+
+
+def _insert_existing_post(
+    sqlite_path: Path,
+    *,
+    post_id: str,
+    title: str,
+    author_name: str = "手动作者",
+) -> None:
+    """预置旧库里的帖子行，用于验证 seed 不覆盖已有数据。"""
+
+    sqlite_path.parent.mkdir(parents=True, exist_ok=True)
+    with connect(sqlite_path) as connection:
+        connection.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS posts (
+                post_id TEXT PRIMARY KEY,
+                board TEXT NOT NULL,
+                title TEXT NOT NULL,
+                content TEXT NOT NULL,
+                author_name TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                like_count INTEGER NOT NULL DEFAULT 0,
+                comment_count INTEGER NOT NULL DEFAULT 0
+            );
+
+            CREATE TABLE IF NOT EXISTS post_comments (
+                comment_id TEXT PRIMARY KEY,
+                post_id TEXT NOT NULL,
+                parent_comment_id TEXT,
+                author_name TEXT NOT NULL,
+                content TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                like_count INTEGER NOT NULL DEFAULT 0
+            );
+            """
+        )
+        connection.execute(
+            """
+            INSERT INTO posts (
+                post_id, board, title, content, author_name,
+                created_at, like_count, comment_count
+            ) VALUES (?, 'manual', ?, '手动预置内容', ?, '2026-05-21T00:00:00+00:00', 1, 1)
+            """,
+            (post_id, title, author_name),
+        )
+        connection.execute(
+            """
+            INSERT INTO post_comments (
+                comment_id, post_id, parent_comment_id, author_name,
+                content, created_at, like_count
+            ) VALUES (?, ?, NULL, 'bootstrap-user', '手动预置的评论', '2026-05-21T00:01:00+00:00', 0)
+            """,
+            (f"comment-{post_id}", post_id),
+        )
+
+
 def teardown_function() -> None:
     app.dependency_overrides.pop(get_post_store, None)
 
@@ -46,6 +108,85 @@ def test_post_detail_returns_seeded_post(tmp_path) -> None:
     assert body["content"]
     assert body["author_name"]
     assert body["liked_by_me"] is False
+
+
+def test_empty_store_seeds_current_demo_posts(tmp_path) -> None:
+    """空库初始化后写入当前策划好的三条示例帖子。"""
+
+    client = _client(tmp_path)
+
+    response = client.get("/reco/recommendations?user_id=user-1&limit=10")
+
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert [item["post_id"] for item in items] == [
+        "post-library-seat",
+        "post-service-print",
+        "post-dorm-repair",
+    ]
+    assert items[0]["title"] == "华工帮室友对象（女生）"
+    assert items[0]["board"] == "social"
+    assert items[0]["author_name"] == "帮室友把关"
+    assert items[0]["like_count"] == 105
+    assert items[0]["comment_count"] == 9
+    assert items[1]["title"] == "在华工，风也替我们慢下来"
+    assert items[1]["author_name"] == "五山写信人"
+    assert items[1]["like_count"] == 286
+    assert items[1]["comment_count"] == 12
+    assert items[2]["title"] == "宿舍水电报修入口和处理时段整理"
+    assert items[2]["comment_count"] == 1
+
+
+def test_seed_posts_are_backfilled_by_title_without_overwriting_existing_rows(tmp_path) -> None:
+    """按标题补齐示例帖；已有同标题帖子不重复插入也不覆盖。"""
+
+    _insert_existing_post(
+        _sqlite_path(tmp_path),
+        post_id="custom-love-story",
+        title="在华工，风也替我们慢下来",
+    )
+    client = _client(tmp_path)
+
+    response = client.get("/reco/recommendations?user_id=user-1&limit=10")
+
+    assert response.status_code == 200
+    items = response.json()["items"]
+    love_story_rows = [item for item in items if item["title"] == "在华工，风也替我们慢下来"]
+    assert len(love_story_rows) == 1
+    assert love_story_rows[0]["post_id"] == "custom-love-story"
+    assert love_story_rows[0]["author_name"] == "手动作者"
+    assert love_story_rows[0]["comment_count"] == 1
+    assert {item["title"] for item in items} >= {
+        "华工帮室友对象（女生）",
+        "在华工，风也替我们慢下来",
+        "宿舍水电报修入口和处理时段整理",
+    }
+
+
+def test_seed_post_id_conflict_uses_new_id_and_retargets_comments(tmp_path) -> None:
+    """默认 post_id 被占用但标题缺失时，使用新 ID 并把评论挂到新帖子。"""
+
+    _insert_existing_post(
+        _sqlite_path(tmp_path),
+        post_id="post-library-seat",
+        title="占用默认 ID 的旧帖子",
+    )
+    client = _client(tmp_path)
+
+    response = client.get("/reco/recommendations?user_id=user-1&limit=10")
+
+    assert response.status_code == 200
+    items = response.json()["items"]
+    social_post = next(item for item in items if item["title"] == "华工帮室友对象（女生）")
+    assert social_post["post_id"] == "post-library-seat-seed-2"
+    assert social_post["comment_count"] == 9
+
+    comments = client.get(
+        f"/posts/{social_post['post_id']}/comments?user_id=user-1&sort=latest"
+    ).json()["items"]
+    first = next(item for item in comments if item["comment_id"] == "comment-matchmaking-1")
+    assert first["post_id"] == "post-library-seat-seed-2"
+    assert any(reply["author_name"] == "wwl" for reply in first["replies"])
 
 
 def test_post_detail_returns_404_for_missing_post(tmp_path) -> None:
@@ -103,7 +244,7 @@ def test_post_comments_return_seeded_comments_with_replies(tmp_path) -> None:
     body = response.json()
     assert body["sort"] == "default"
     assert body["items"]
-    first = next(item for item in body["items"] if item["comment_id"] == "comment-library-seat-1")
+    first = next(item for item in body["items"] if item["comment_id"] == "comment-matchmaking-1")
     assert first["parent_comment_id"] is None
     assert first["author_name"]
     assert first["content"]
@@ -146,9 +287,32 @@ def test_seed_comments_include_xiaohongshu_style_nested_discussion(tmp_path) -> 
     first = next(item for item in comments if item["comment_id"] == "comment-matchmaking-1")
     assert first["author_name"] == "研一吃瓜群众"
     assert first["content"] == "这条件写得好认真哈哈哈，感觉室友本人应该挺靠谱，蹲一个后续。"
-    assert first["replies"][0]["author_name"] == "楼主"
-    assert first["replies"][0]["content"] == "是真的靠谱，我只是负责把关，不包分配成功哈哈。"
+    owner_reply = next(
+        reply for reply in first["replies"] if reply["comment_id"] == "comment-matchmaking-1-reply-1"
+    )
+    assert owner_reply["author_name"] == "楼主"
+    assert owner_reply["content"] == "是真的靠谱，我只是负责把关，不包分配成功哈哈。"
     assert any(item["content"] == "看到喜欢小动物和狗党直接加分，圈子简单也很加分。" for item in comments)
+    assert any(
+        candidate["author_name"] == "wwl" and candidate["content"] == "我爱你"
+        for comment in comments
+        for candidate in [comment, *comment["replies"]]
+    )
+
+
+def test_seed_comments_include_campus_love_story_discussion(tmp_path) -> None:
+    """校园故事示例帖带完整评论区，并把运行期作者改为固定示例名。"""
+
+    client = _client(tmp_path)
+    client.get("/reco/recommendations?user_id=user-1")
+
+    comments = client.get(
+        "/posts/post-service-print/comments?user_id=user-1&sort=latest"
+    ).json()["items"]
+
+    assert any(item["content"] == "像在看一篇校园言情短篇，雨伞那里太有画面感了。" for item in comments)
+    assert any(item["content"] == "最喜欢最后一句，不是遇见爱情，是遇见她。校园恋爱就该这么写。" for item in comments)
+    assert any(item["author_name"] == "fzq" and item["content"] == "我爱你" for item in comments)
 
 
 def test_post_comments_support_default_and_latest_sort(tmp_path) -> None:

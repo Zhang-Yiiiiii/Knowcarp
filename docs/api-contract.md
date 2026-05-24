@@ -267,7 +267,7 @@ data: {"detail":"错误信息"}
 - `limit`：可选，返回数量上限，默认 `10`，范围 `1` 到 `50`
 - `scene`：当前仅支持 `feed`
 
-当前 MVP 直接读取最小帖子库并按发布时间、点赞数返回帖子。首次本地数据库无帖子时，后端会自动插入少量校园示例帖子。
+当前 MVP 直接读取最小帖子库并按发布时间、点赞数返回帖子。后端会按标题补齐缺失的内置校园示例帖子；若默认 `post_id` 已被占用，会自动使用新的 `post_id`，不会覆盖既有帖子。
 `comment_count` 使用评论表实时派生，口径为主评论 + 一层回复总数，必须与展开评论区可见条目数量一致。
 
 响应体：
@@ -277,14 +277,14 @@ data: {"detail":"错误信息"}
   "items": [
     {
       "post_id": "post-library-seat",
-      "title": "期末周图书馆座位预约和离馆提醒汇总",
-      "board": "library",
+      "title": "华工帮室友对象（女生）",
+      "board": "social",
       "reco_score": 1.0,
       "reason": "来自帖子库的校园信息流",
-      "content": "期末周建议提前在图书馆预约系统查看座位余量。",
-      "author_name": "图书馆向导",
-      "like_count": 104,
-      "comment_count": 18,
+      "content": "【关于我室友#处对象 #华南理工大学 #恋爱#大学生交友 #硕士研究生 #小红书分配对象  】...",
+      "author_name": "帮室友把关",
+      "like_count": 105,
+      "comment_count": 9,
       "liked_by_me": false
     }
   ]
@@ -338,13 +338,13 @@ data: {"detail":"错误信息"}
 ```json
 {
   "post_id": "post-library-seat",
-  "title": "期末周图书馆座位预约和离馆提醒汇总",
-  "board": "library",
-  "content": "期末周建议提前在图书馆预约系统查看座位余量。",
-  "author_name": "图书馆向导",
+  "title": "华工帮室友对象（女生）",
+  "board": "social",
+  "content": "【关于我室友#处对象 #华南理工大学 #恋爱#大学生交友 #硕士研究生 #小红书分配对象  】...",
+  "author_name": "帮室友把关",
   "created_at": "2026-05-22T12:00:00+00:00",
-  "like_count": 104,
-  "comment_count": 18,
+  "like_count": 105,
+  "comment_count": 9,
   "liked_by_me": false
 }
 ```
@@ -354,8 +354,8 @@ data: {"detail":"错误信息"}
 ```json
 {
   "post_id": "post-library-seat",
-  "like_count": 105,
-  "comment_count": 18,
+  "like_count": 106,
+  "comment_count": 9,
   "liked_by_me": true
 }
 ```

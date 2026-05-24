@@ -104,7 +104,7 @@ GET /reco/recommendations?user_id=<可选>&limit=10&scene=feed
 - `reason` 是给用户看的可空文案（如「近期热门」「最新发布」）。
 - `content`、`author_name` 和互动字段来自最小帖子库；`user_id` 为空时 `liked_by_me=false`。
 - **`limit` 越界（<1 或 >50）返回 422**（FastAPI 参数校验默认），不是 400 / 503。
-- 当前本地库无帖子时会自动插入示例帖子，因此默认可直接用于前端联调。
+- 当前本地库缺少内置示例标题时会自动补齐示例帖子；若默认 `post_id` 冲突，会使用新的 `post_id`，因此默认可直接用于前端联调且不覆盖已有帖子。
 
 ---
 
