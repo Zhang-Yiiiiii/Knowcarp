@@ -1,0 +1,20 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "教务处-通知公告",
+    "title": "关于做好2024-2025学年第二学期本科SPOC、MOOC开课计划统计的通知",
+    "source": "教务处-通知公告",
+    "url": "https://jw.scut.edu.cn/zhinan/cms/article/view.do?type=posts&id=eec18a7b94cc717801952613286f0001",
+    "published_at": "2025-02-21",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\教务处-通知公告\\cfd5dbe04c71"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}

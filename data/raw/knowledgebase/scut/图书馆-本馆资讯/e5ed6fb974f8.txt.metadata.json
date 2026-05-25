@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "图书馆-本馆资讯",
+    "title": "关于华南理工大学图书馆期刊报纸装订服务竞价的公告",
+    "source": "图书馆-本馆资讯",
+    "url": "https://www.lib.scut.edu.cn/2025/1020/c7441a606077/page.htm",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\图书馆-本馆资讯\\e5ed6fb974f8"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}

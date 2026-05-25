@@ -1,0 +1,23 @@
+{
+  "documents": [
+    {
+      "text": "标题：自动化科学与工程学院自动化2025-2026学年第2学期课表\n学院：自动化科学与工程学院\n专业：自动化\n学期：2025-2026学年第2学期\n课程安排：\n- 周一 1-2 节：自动控制原理。教师 黄健，地点 A2-201，周次 1-16周。\n- 周一 5-6 节：现代控制理论。教师 吴霞，地点 A2-202，周次 1-16周。\n- 周二 1-2 节：过程控制工程。教师 郑刚，地点 A2-301，周次 1-16周。\n- 周二 3-4 节：传感器与检测技术。教师 冯丽，地点 A2-302，周次 1-12周。\n- 周三 1-2 节：电力电子技术。教师 何强，地点 A2-201，周次 1-16周。\n- 周三 5-6 节：微机原理与接口技术。教师 韩雪，地点 B3-101，周次 1-16周。\n- 周四 3-4 节：体育(羽毛球)。教师 周涛，地点 西区体育馆，周次 1-16周。",
+      "metadata": {
+        "data_source": "knowledgebase",
+        "document_kind": "schedule",
+        "academy": "自动化科学与工程学院",
+        "major": "自动化",
+        "term": "2025-2026学年第2学期",
+        "course_count": 7,
+        "course_days": "一、二、三、四",
+        "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\files\\课表\\自动化科学与工程学院\\2025-2026-2_课表.json"
+      },
+      "excluded_embed_metadata_keys": [
+        "origin_source_path"
+      ],
+      "excluded_llm_metadata_keys": [
+        "origin_source_path"
+      ]
+    }
+  ]
+}

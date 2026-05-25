@@ -1,0 +1,18 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "学生工作部-心理咨询",
+    "source": "学生工作部-心理咨询",
+    "url": "https://www2.scut.edu.cn/student/2025/0427/c46254a622781/page.htm",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\学生工作部-心理咨询\\425e33e97ec5"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}

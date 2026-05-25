@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "图书馆-资源动态",
+    "title": "清华大学出版社-文泉学堂知识库开通使用",
+    "source": "图书馆-资源动态",
+    "url": "https://www.lib.scut.edu.cn/2023/1128/c7439a526730/page.htm",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\图书馆-资源动态\\bb30de3663a7"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}

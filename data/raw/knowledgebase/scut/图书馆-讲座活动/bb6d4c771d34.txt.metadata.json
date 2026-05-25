@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "图书馆-讲座活动",
+    "title": "Web of Science 线上培训：让SCI与InCites成为科研得力助手",
+    "source": "图书馆-讲座活动",
+    "url": "https://www.lib.scut.edu.cn/2025/1114/c7440a609501/page.htm",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\图书馆-讲座活动\\bb6d4c771d34"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}

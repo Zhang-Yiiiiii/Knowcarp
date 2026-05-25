@@ -32,7 +32,8 @@ KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 F
 - SSE 流式输出
 - 来源片段返回
 - 问题日志记录
-- 热点问题统计
+- 热点问题统计（字面计数）
+- 「问的最多」排行榜（语义聚类 + LLM 生成标题，后台预计算）
 - React 前端三板块：聊天、帖子、设置
 - 最小帖子信息流、帖子详情、帖子点赞、评论、回复和评论点赞
 - 推荐算法模块、合成数据、离线评估和基于最小帖子库的在线推荐流水线
@@ -43,18 +44,21 @@ KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 F
 - 官网网页抓取器
 - 多租户知识库隔离
 - 权限认证
-- 真实帖子发布 / 管理后台
+- 帖子管理后台
 - 更细粒度帖子行为埋点（停留时长、分享、评论发布等）
 - 基于大规模真实阅读行为训练的个性化推荐
 - 复杂工作流编排
+- 排行榜的 LLM 调用缓存 / 增量计算（已留扩展点，200 人规模时再做）
 
 ## 3. 技术架构
 
 ### 3.1 整体流程
 
 ```text
+knowledgeBase 原始输出
+  -> knowledgebase_sync.py 清洗并同步到 data/raw/knowledgebase
 原始文档(data/raw)
-    -> loaders.py 装载文档
+    -> loaders.py 扫描文件并委派 loader_strategy/
   -> index_service.py 配置切分器并建索引
     -> data/index 持久化索引
     -> 用户发送 chat message
@@ -79,7 +83,23 @@ KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 F
   负责读取 `.env`，统一管理模型参数、索引路径、分块参数等。
 
 - [backend/app/ingest/loaders.py](backend/app/ingest/loaders.py)
-  负责加载 FAQ JSON/CSV 和普通文档。
+  负责作为稳定入口扫描 `data/raw`，并把不同文件上下文委派给
+  `loader_strategy/` 下的具体策略实现。
+
+- [backend/app/ingest/loader_strategy/](backend/app/ingest/loader_strategy/)
+  负责文档导入阶段的策略路由与多态实现：`base.py` 定义
+  `LoaderContext` 与策略抽象基类，`registry.py` 按文件上下文选择策略，
+  `faq_json.py`、`normalized_json.py`、`faq_csv.py`、`raw_file.py`
+  负责各自类型的加载逻辑，`helpers.py` 承载共享 metadata / sidecar
+  处理辅助函数。
+
+- [backend/app/ingest/knowledgebase_sync.py](backend/app/ingest/knowledgebase_sync.py)
+  负责把 `knowledgeBase/scut`、课表、考试资料等原始抓取产物清洗为
+  `data/raw/knowledgebase` 下可直接被 loader 消费的标准化输入。
+
+- [scripts/sync_knowledgebase.py](scripts/sync_knowledgebase.py)
+  负责以命令行方式触发 knowledgeBase 同步流程，推荐与
+  `scripts/build_index.py` 组合为 `sync -> build -> ask` 的本地验证链路。
 
 - [backend/app/services/index_service.py](backend/app/services/index_service.py)
   负责初始化 LlamaIndex、构建索引以及加载持久化索引。
@@ -108,8 +128,17 @@ KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 F
   `GET /reco/recommendations` 使用最小帖子库提供信息流，并接入 SQLite 行为事件做已消费过滤和用户兴趣增强。
 
 - [backend/app/api/endpoints](backend/app/api/endpoints)
-  负责按 system、knowledge、chat、analytics 划分路由模块，
+  负责按 system、knowledge、chat、analytics、recommendations、leaderboard 划分路由模块，
   [backend/app/api/routes.py](backend/app/api/routes.py) 只负责聚合。
+
+- [backend/app/reco/](backend/app/reco/)（排行榜部分）
+  「问的最多」排行榜流水线：sanitizer（清洗去噪）→ pii（LLM 判定剔除隐私）→
+  tag_cluster（LLM 打 entity/event 标签聚类）→ aggregation（同人去重 / 时间衰减 /
+  动态阈值 / 排序）→ title（LLM 生成口语化标题，带粘性）→ pipeline_llm（串联）→
+  background（每 2 小时后台预计算）。所有 LLM 调用经
+  [backend/app/llm/llm_client.py](backend/app/llm/llm_client.py)。结果写入
+  [backend/app/persistence/snapshot_store.py](backend/app/persistence/snapshot_store.py)，
+  `GET /reco/leaderboard` 只读快照。
 
 - [backend/app/agent/runtime/agent_runtime_factory.py](backend/app/agent/runtime/agent_runtime_factory.py)
   负责装配 LangChain agent、模型和 checkpoint。
@@ -196,6 +225,60 @@ KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 F
 
 所有文档默认从 [data/raw](data/raw) 递归扫描。
 
+### 4.4 结构化 JSON 文档
+
+除 FAQ JSON 外，当前 ingest 还支持“normalized JSON document” 形态，
+用于把课表、公告、考试资料索引说明等结构化产物直接映射为
+`Document(text + metadata)`。
+
+支持的最小形态包括：
+
+```json
+{
+  "documents": [
+    {
+      "title": "计算机学院 2025-2026-2 课表",
+      "content": "周一 1-2 节 数据结构与算法，A3-301。",
+      "metadata": {
+        "document_kind": "schedule",
+        "term": "2025-2026-2"
+      },
+      "excluded_embed_metadata_keys": ["term"],
+      "excluded_llm_metadata_keys": ["source_path"]
+    }
+  ]
+}
+```
+
+约定如下：
+
+- `text` 存在时优先直接作为正文。
+- 若没有 `text`，则由 `title` 与 `content` 组合生成正文。
+- `metadata` 中的字段会并入最终 Document metadata。
+- `excluded_embed_metadata_keys` 与 `excluded_llm_metadata_keys`
+  用于声明哪些 metadata 字段不参与 embedding 或不传给 LLM。
+
+### 4.5 Raw 文件 sidecar metadata
+
+对 `.txt`、`.md`、`.pdf`、`.docx` 这类 raw 文件，当前支持同名
+`.metadata.json` sidecar 文件补充结构化 metadata。
+
+例如：
+
+```text
+notice.txt
+notice.txt.metadata.json
+```
+
+sidecar 可用于补充：
+
+- `data_source`
+- `document_kind`
+- `published_at`
+- 以及 exclusion 配置
+
+这样可以在不改原始文件正文的前提下，把结构化字段保留到索引与后续检索阶段。
+
 ## 5. 环境配置
 
 示例见 [/.env.example](.env.example)。
@@ -276,6 +359,7 @@ python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8011
 - `GET /chat/conversations/{conversation_id}/messages`
 - `GET /qa/hot-questions`
 - `GET /reco/recommendations`
+- `GET /reco/leaderboard`
 - `GET /posts/{post_id}`
 - `POST /posts/{post_id}/like`
 - `DELETE /posts/{post_id}/like`

@@ -244,6 +244,8 @@ data: {"detail":"错误信息"}
 
 `GET /qa/hot-questions?limit=10`
 
+基于查询日志（JSONL）的**精确文本**计数，相同字面的问题才会合并。
+
 响应体：
 
 ```json
@@ -480,6 +482,56 @@ data: {"detail":"错误信息"}
 
 说明：发表评论或回复时返回的评论对象会带 `post_comment_count`，表示该帖最新评论总数；评论列表中的已有评论该字段为 `null`。
 
+### 3.10 排行榜接口（"问的最多"）
+
+`GET /reco/leaderboard?window=daily&limit=10`
+
+把同学最近的提问按**语义**聚成榜单（区别于 3.7 的纯字面计数）：不同措辞、
+错别字、口语化前缀的同一问题会合并为一条，并生成口语化的热搜式标题。
+
+查询参数：
+
+- `window`：`daily` | `weekly` | `monthly`，默认 `daily`。分别回溯 1 / 7 / 30 天。
+- `limit`：返回条目数，`1..50`，默认 `10`。
+
+实现要点（详见 §6 与 `docs/recommendation-design.md`）：
+
+- 数据源是 SQLite `messages` 表里的真实用户提问（`role='user'`）。
+- 流水线：清洗去噪 → LLM 判定并剔除含 PII 的问题 → LLM 给每条打
+  `(entity, event)` 标签并据此聚类 → 同人去重 + 时间衰减 + 动态阈值排序 →
+  LLM 生成簇标题。
+- 计算在**后台任务**中每 2 小时跑一次，结果写入快照表；本接口只读最新快照，
+  因此响应是 O(1) 查表，不会在请求线程触发 LLM 调用。
+- 快照不存在（服务刚启动 / 后台任务尚未跑完 / LLM 全不可用）时返回
+  `items: []` 而非报错。
+
+响应体：
+
+```json
+{
+  "window": "daily",
+  "data_source": "real",
+  "computed_at": "2026-05-23T11:19:54.536291+00:00",
+  "items": [
+    {
+      "rank": 1,
+      "representative": "图书馆几点关门",
+      "count": 4,
+      "sample_question": "图书馆几点关门"
+    }
+  ]
+}
+```
+
+字段说明：
+
+- `data_source`：`real`（真实提问聚合）或 `synthetic`（兜底）；空快照标 `real`。
+- `computed_at`：快照计算时间（ISO 8601，UTC）；无快照时为 `null`。前端据此
+  显示"X 小时前更新"。
+- `representative`：榜单展示标题（口语化整句，非关键词堆叠）。
+- `count`：同人去重后的热度计数（同一用户重复问只计一次）。
+- `sample_question`：点击条目后填入聊天输入框的样例问题。
+
 ## 4. 错误响应约定
 
 同步接口失败时，服务遵循 FastAPI 默认错误格式：
@@ -618,6 +670,24 @@ data: {"detail":"错误信息"}
       "like_count": "integer",
       "comment_count": "integer",
       "liked_by_me": "boolean"
+    }
+  ]
+}
+```
+
+### 排行榜响应
+
+```json
+{
+  "window": "daily | weekly | monthly",
+  "data_source": "real | synthetic",
+  "computed_at": "datetime | null",
+  "items": [
+    {
+      "rank": "integer",
+      "representative": "string",
+      "count": "integer",
+      "sample_question": "string"
     }
   ]
 }

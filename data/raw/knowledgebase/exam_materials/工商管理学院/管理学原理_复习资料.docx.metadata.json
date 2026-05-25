@@ -1,0 +1,16 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "exam_material",
+    "academy": "工商管理学院",
+    "course_name": "管理学原理",
+    "material_type": "复习资料",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\files\\考试资料\\工商管理学院\\管理学原理_复习资料.docx"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}

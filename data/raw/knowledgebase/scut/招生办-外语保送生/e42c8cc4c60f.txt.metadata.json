@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "招生办-外语保送生",
+    "title": "关于华南理工大学自2024年起暂停外语类保送生招生的公告",
+    "source": "招生办-外语保送生",
+    "url": "https://admission.scut.edu.cn/2024/0119/c30837a533924/page.htm",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\招生办-外语保送生\\e42c8cc4c60f"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}

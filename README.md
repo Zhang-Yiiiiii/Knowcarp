@@ -6,9 +6,9 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 
 | 模块 | 位置 | 主要能力 |
 | --- | --- | --- |
-| **后端**（FastAPI） | [backend/app/](backend/app/) | 文档导入 → 索引构建 → 会话式聊天 API（同步 + SSE 流式）→ 来源片段返回 → 热点统计 → 最小帖子库与互动接口 |
-| **推荐系统** | [backend/app/reco/](backend/app/reco/) | 三段式流水线（召回 → 排序 → 重排过滤）；在线接口接入最小帖子库，支持本地 bge 向量召回并可降级到热度 / 新鲜度兜底；含合成数据生成器、双塔实验代码与离线评估 |
-| **前端**（React + Vite） | [frontend/](frontend/) | 聊天 / 帖子 / 设置 三板块，多主题（明暗 × 5 配色），完整对接后端契约 |
+| **后端**（FastAPI） | [backend/app/](backend/app/) | 文档导入 → 索引构建 → 会话式聊天 API（同步 + SSE 流式）→ 来源片段返回 → 热点统计 → 排行榜 → 最小帖子库与互动接口 |
+| **推荐系统** | [backend/app/reco/](backend/app/reco/) | 三段式流水线（召回 → 排序 → 重排过滤）；在线接口接入最小帖子库，支持本地 bge 向量召回并可降级到热度 / 新鲜度兜底；含「问的最多」排行榜（LLM 打标聚类 → PII 过滤 → 同人去重 / 时间衰减 → LLM 生成标题，后台预计算写快照）、合成数据生成器、双塔实验代码与离线评估 |
+| **前端**（React + Vite） | [frontend/](frontend/) | 聊天 / 帖子 / 设置 三板块；聊天页右侧「问的最多」排行榜（日 / 周 / 月，点击回填）；多主题（明暗 × 5 配色），完整对接后端契约 |
 
 后端双模式：配置在线大模型走 `rag+llm`（生成式回答），未配置则降级 `retrieval-only`（仅返回相关片段）。
 
@@ -25,7 +25,8 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 
 ## 功能概览
 
-- 支持导入 FAQ JSON/CSV、Markdown、TXT、PDF、DOCX 文档。
+- 支持导入 FAQ JSON/CSV、normalized JSON 文档、Markdown、TXT、PDF、DOCX 文档。
+- 支持通过 raw file sidecar metadata 为 TXT/MD/PDF/DOCX 补充结构化字段与 exclusion 配置。
 - 使用 LlamaIndex 构建本地持久化索引，不依赖额外向量数据库服务。
 - 内置中文系统提示词，明确 agent 身份为华南理工大学校园生活百事通。
 - 支持会话式聊天请求，使用 `conversation_id` 承载服务端线程状态。
@@ -45,19 +46,24 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 - [backend/app/config.py](backend/app/config.py)：环境变量与路径配置。
 - [backend/app/agent/campus_agent.py](backend/app/agent/campus_agent.py)：聊天入口编排，负责会话 ID、消息 ID、同步响应、流式事件以及 retrieval-only 回退路径。
 - [backend/app/api/routes.py](backend/app/api/routes.py)：HTTP 路由聚合入口。
-- [backend/app/api/endpoints](backend/app/api/endpoints)：按 system、knowledge、chat、analytics 划分的 HTTP 端点模块。
+- [backend/app/api/endpoints](backend/app/api/endpoints)：按 system、knowledge、chat、analytics、recommendations、leaderboard 划分的 HTTP 端点模块。
 - [backend/app/agent/runtime/agent_runtime_factory.py](backend/app/agent/runtime/agent_runtime_factory.py)：LangChain agent 运行时装配。
 - [backend/app/agent/tools/knowledge_retrieval_tool.py](backend/app/agent/tools/knowledge_retrieval_tool.py)：将现有 LlamaIndex 检索器包装为 agent 可调用工具。
 - [backend/app/persistence/conversation_store.py](backend/app/persistence/conversation_store.py)：会话与消息历史的 SQLite 持久化层。
-- [backend/app/ingest/loaders.py](backend/app/ingest/loaders.py)：原始文档装载逻辑。
+- [backend/app/ingest/loaders.py](backend/app/ingest/loaders.py)：稳定的 ingest 公开入口，负责扫描文件并委派给具体 loader 策略。
+- [backend/app/ingest/loader_strategy/](backend/app/ingest/loader_strategy/)：按文件上下文选择 FAQ JSON、normalized JSON、FAQ CSV、raw file 等不同加载策略，并共享 metadata sidecar helper。
+- [backend/app/ingest/knowledgebase_sync.py](backend/app/ingest/knowledgebase_sync.py)：将 knowledgeBase 原始输出清洗并同步到标准 raw 目录。
 - [backend/app/services/index_service.py](backend/app/services/index_service.py)：索引构建、加载与 LlamaIndex 运行时配置。
 - [backend/app/rag/answering.py](backend/app/rag/answering.py)：无 LLM 配置时的 retrieval-only 回退路径。
 - [backend/app/rag/source_nodes.py](backend/app/rag/source_nodes.py)：统一提取检索节点文本与元数据，隔离 LlamaIndex 细节。
 - [backend/app/services/query_log.py](backend/app/services/query_log.py)：查询日志与热点统计。
-- [backend/app/reco/](backend/app/reco/)：推荐系统模块（encoder / recall / two_tower / ranking / rerank / repository / pipeline / online / evaluation / learned_ranker），用于在线推荐、离线推荐流水线和后续真实个性化推荐接入。
+- [backend/app/reco/](backend/app/reco/)：推荐系统模块（encoder / recall / two_tower / ranking / rerank / repository / pipeline / online / evaluation / learned_ranker），用于在线推荐、离线推荐流水线和后续真实个性化推荐接入，对外接口 `GET /reco/recommendations`；以及「问的最多」排行榜模块（sanitizer / pii / tag_cluster / aggregation / title / pipeline_llm / background），对外接口 `GET /reco/leaderboard`。
+- [backend/app/llm/llm_client.py](backend/app/llm/llm_client.py)：统一的 JSON LLM 客户端（排行榜的 PII 判定 / 标签 / 标题都走它），支持装饰器叠加缓存 / 重试。
 - [backend/app/persistence/post_store.py](backend/app/persistence/post_store.py)：最小帖子库、帖子发布、作者删除、帖子点赞、评论、回复和评论点赞的 SQLite 持久化层。
-- [frontend/](frontend/)：React + Vite + TypeScript 前端（聊天 / 帖子 / 设置 三板块 + 多主题）。
+- [backend/app/persistence/snapshot_store.py](backend/app/persistence/snapshot_store.py)：排行榜快照持久化（后台预计算结果，接口只读快照）。
+- [frontend/](frontend/)：React + Vite + TypeScript 前端（聊天 / 帖子 / 设置 三板块 + 多主题；聊天页含「问的最多」排行榜面板）。
 - [scripts/build_index.py](scripts/build_index.py)：命令行索引构建脚本。
+- [scripts/sync_knowledgebase.py](scripts/sync_knowledgebase.py)：将 knowledgeBase/scut、课表、考试资料同步到 [data/raw/knowledgebase](data/raw/knowledgebase)。
 - [scripts/ask.py](scripts/ask.py)：命令行聊天脚本。
 - [data/raw](data/raw)：原始测试文档目录。
 - [data/seed](data/seed)：帖子页本地演示种子数据目录，不参与 RAG 知识库索引。
@@ -170,8 +176,11 @@ Hugging Face 网络请求。
 1. 准备环境并安装依赖。
 2. 配置 [/.env](.env)。
 3. 把校园 FAQ 或校园文档放入 [data/raw](data/raw)。
-4. 构建索引。
-5. 通过命令行或 HTTP API 发起聊天。
+4. 若需要导入 [knowledgeBase](knowledgeBase) 中的 scut、课表、考试资料，先运行同步脚本。
+5. 构建索引。
+6. 通过命令行或 HTTP API 发起聊天。
+
+当前推荐的 knowledgeBase 工作流是：`sync -> build -> ask`。
 
 建议同时混入一小部分“搜索引擎无法直接获得”的验证样本，例如宿舍内部信息或闭环测试数据。当前仓库已内置 [data/raw/private_verification_faq.json](data/raw/private_verification_faq.json) 用于验证 RAG 是否真正命中私有知识，而不是依赖模型常识作答。
 
@@ -180,6 +189,20 @@ Hugging Face 网络请求。
 以下路径示例均以仓库根目录为基准，使用相对路径表示。
 
 ### 1. 构建知识库索引
+
+若要把 [knowledgeBase](knowledgeBase) 中的 scut、课表、考试资料纳入索引，先执行：
+
+```powershell
+python scripts/sync_knowledgebase.py
+```
+
+该命令会把清洗后的标准化产物写入 [data/raw/knowledgebase](data/raw/knowledgebase)，随后再执行索引构建：
+
+其中：
+
+- scut 公告会同步为正文文件加 sidecar metadata。
+- 课表等结构化来源会同步为 normalized JSON document。
+- 考试资料可继续以原始文件形式进入 loader，并由 sidecar 补充 metadata。
 
 使用命令行脚本：
 
@@ -336,6 +359,16 @@ Invoke-RestMethod -Uri "http://127.0.0.1:8011/chat/conversations/conv-demo-001/m
 ```powershell
 Invoke-RestMethod -Uri "http://127.0.0.1:8011/qa/hot-questions?limit=10" -Method Get
 ```
+
+### 11. 查询「问的最多」排行榜
+
+```powershell
+Invoke-RestMethod -Uri "http://127.0.0.1:8011/reco/leaderboard?window=daily&limit=10" -Method Get
+```
+
+`window` 取 `daily` / `weekly` / `monthly`。与 `/qa/hot-questions` 的纯字面计数不同，
+本接口按**语义**聚类（不同措辞合并），结果由后台任务每 2 小时预计算写入快照，
+需配置 `LLM_API_KEY`。服务刚启动、后台尚未跑完时返回空列表。
 
 ## 支持的数据格式
 

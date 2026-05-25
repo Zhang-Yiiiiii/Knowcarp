@@ -1,0 +1,23 @@
+{
+  "documents": [
+    {
+      "text": "标题：工商管理学院工商管理2025-2026学年第2学期课表\n学院：工商管理学院\n专业：工商管理\n学期：2025-2026学年第2学期\n课程安排：\n- 周一 1-2 节：管理学原理。教师 钱峰，地点 B1-101，周次 1-16周。\n- 周一 3-4 节：市场营销学。教师 蒋红，地点 B1-102，周次 1-16周。\n- 周二 1-2 节：财务管理。教师 沈磊，地点 B1-201，周次 1-16周。\n- 周二 5-6 节：人力资源管理。教师 韩冰，地点 B1-202，周次 1-12周。\n- 周三 3-4 节：组织行为学。教师 杨柳，地点 B1-101，周次 1-16周。\n- 周四 1-2 节：运营管理。教师 曹刚，地点 B1-201，周次 1-16周。\n- 周五 1-2 节：体育(游泳)。教师 周涛，地点 东区游泳馆，周次 1-16周。",
+      "metadata": {
+        "data_source": "knowledgebase",
+        "document_kind": "schedule",
+        "academy": "工商管理学院",
+        "major": "工商管理",
+        "term": "2025-2026学年第2学期",
+        "course_count": 7,
+        "course_days": "一、二、三、四、五",
+        "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\files\\课表\\工商管理学院\\2025-2026-2_课表.json"
+      },
+      "excluded_embed_metadata_keys": [
+        "origin_source_path"
+      ],
+      "excluded_llm_metadata_keys": [
+        "origin_source_path"
+      ]
+    }
+  ]
+}

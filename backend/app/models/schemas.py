@@ -273,3 +273,21 @@ class PostCommentInteractionResponse(BaseModel):
     post_id: str
     like_count: int
     liked_by_me: bool
+
+
+class LeaderboardItemModel(BaseModel):
+    """聚类后的排行榜单条目（"问的最多"）。"""
+
+    rank: int
+    representative: str  # 簇代表：簇内频次最高的措辞
+    count: int  # 簇内成员总频次
+    sample_question: str  # 点击后填入聊天框的样例（MVP = representative）
+
+
+class LeaderboardResponse(BaseModel):
+    """排行榜响应：含时间窗、数据源、计算时间、条目列表。"""
+
+    window: Literal["daily", "weekly", "monthly"]
+    data_source: Literal["real", "synthetic"]
+    computed_at: datetime | None = None  # 快照计算时间；无快照时为 None
+    items: list[LeaderboardItemModel] = Field(default_factory=list)

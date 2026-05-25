@@ -5,6 +5,8 @@ import threading
 from fastapi import Depends
 
 from app.agent.campus_agent import CampusAgent, campus_agent
+from app.config import settings
+from app.persistence.conversation_store import conversation_store
 from app.persistence.post_store import PostStore, post_store
 from app.reco.pipeline import RecommendationPipeline
 from app.services.index_service import IndexService, index_service
@@ -31,6 +33,10 @@ def get_post_store() -> PostStore:
 _online_pipeline: RecommendationPipeline | None = None
 _online_pipeline_store_id: int | None = None
 _online_lock = threading.Lock()
+_llm_client = None
+_llm_client_lock = threading.Lock()
+_pipeline = None
+_pipeline_lock = threading.Lock()
 
 
 def get_reco_pipeline(store: PostStore = Depends(get_post_store)) -> RecommendationPipeline:
@@ -53,6 +59,58 @@ def invalidate_reco_pipeline() -> None:
     with _online_lock:
         _online_pipeline = None
         _online_pipeline_store_id = None
+
+
+def get_llm_client():
+    """返回应用级 LLMClient 单例（OpenAI-compat 实现）。
+
+    测试可通过 dependency_overrides 注入 FakeLLMClient。
+    未来要加缓存/重试时，包装一层装饰器返回即可（不动业务代码）。
+    """
+
+    from app.llm.llm_client import OpenAILLMClient
+
+    global _llm_client
+    if _llm_client is None:
+        with _llm_client_lock:
+            if _llm_client is None:
+                if not settings.llm_api_key:
+                    raise RuntimeError(
+                        "LLM_API_KEY 未配置；排行榜 LLM pipeline 需要 LLM 凭据。"
+                    )
+                _llm_client = OpenAILLMClient(
+                    api_key=settings.llm_api_key,
+                    base_url=settings.llm_base_url,
+                    model=settings.llm_model_name,
+                )
+    return _llm_client
+
+
+def get_snapshot_store():
+    """返回应用级 SnapshotStore 单例（懒导入避开循环依赖）。"""
+
+    from app.persistence.snapshot_store import snapshot_store
+
+    return snapshot_store
+
+
+def get_leaderboard_pipeline():
+    """返回应用级 LeaderboardPipeline 单例，供背景任务使用。"""
+
+    from app.reco.pipeline_llm import LeaderboardPipeline
+    from app.reco.tag_vocabulary import tag_vocabulary_store
+
+    global _pipeline
+    if _pipeline is None:
+        with _pipeline_lock:
+            if _pipeline is None:
+                _pipeline = LeaderboardPipeline(
+                    llm=get_llm_client(),
+                    conversation_store=conversation_store,
+                    snapshot_store=get_snapshot_store(),
+                    vocabulary_store=tag_vocabulary_store,
+                )
+    return _pipeline
 
 
 def _build_online_pipeline(store: PostStore) -> RecommendationPipeline:

@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "研究生院-通知公告",
+    "title": "华南理工大学接收国内访问学者简章（2026-2027学年）发布人：研究生院发布时间：2026.05.07",
+    "source": "研究生院-通知公告",
+    "url": "https://www2.scut.edu.cn/graduate/2026/0507/c14562a626246/page.htm",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\研究生院-通知公告\\e5adccda10f6"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}
