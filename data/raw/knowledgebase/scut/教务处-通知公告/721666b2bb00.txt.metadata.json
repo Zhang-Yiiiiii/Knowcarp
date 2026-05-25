@@ -1,0 +1,20 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "教务处-通知公告",
+    "title": "关于组织申报华南理工大学2023年度本科精品教材专项建设项目的通知",
+    "source": "教务处-通知公告",
+    "url": "https://jw.scut.edu.cn/zhinan/cms/article/view.do?type=posts&id=ff808081806462150184e15702e3020a",
+    "published_at": "2022-12-05",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\教务处-通知公告\\721666b2bb00"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}

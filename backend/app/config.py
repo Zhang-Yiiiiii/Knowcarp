@@ -39,6 +39,18 @@ class Settings(BaseSettings):
     )
 
     raw_data_dir: Path = Field(default=ROOT_DIR / "data" / "raw")
+    knowledgebase_dir: Path = Field(
+        default=ROOT_DIR / "knowledgeBase",
+        validation_alias="KNOWLEDGEBASE_DIR",
+    )
+    knowledgebase_sync_dir: Path = Field(
+        default=ROOT_DIR / "data" / "raw" / "knowledgebase",
+        validation_alias="KNOWLEDGEBASE_SYNC_DIR",
+    )
+    knowledgebase_min_text_length: int = Field(
+        default=100,
+        validation_alias="KNOWLEDGEBASE_MIN_TEXT_LENGTH",
+    )
     index_dir: Path = Field(default=ROOT_DIR / "data" / "index")
     eval_dir: Path = Field(default=ROOT_DIR / "eval")
     logs_dir: Path = Field(default=ROOT_DIR / "logs")

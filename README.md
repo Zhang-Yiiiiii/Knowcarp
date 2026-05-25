@@ -24,7 +24,8 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 
 ## 功能概览
 
-- 支持导入 FAQ JSON/CSV、Markdown、TXT、PDF、DOCX 文档。
+- 支持导入 FAQ JSON/CSV、normalized JSON 文档、Markdown、TXT、PDF、DOCX 文档。
+- 支持通过 raw file sidecar metadata 为 TXT/MD/PDF/DOCX 补充结构化字段与 exclusion 配置。
 - 使用 LlamaIndex 构建本地持久化索引，不依赖额外向量数据库服务。
 - 内置中文系统提示词，明确 agent 身份为华南理工大学校园生活百事通。
 - 支持会话式聊天请求，使用 `conversation_id` 承载服务端线程状态。
@@ -46,7 +47,9 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 - [backend/app/agent/runtime/agent_runtime_factory.py](backend/app/agent/runtime/agent_runtime_factory.py)：LangChain agent 运行时装配。
 - [backend/app/agent/tools/knowledge_retrieval_tool.py](backend/app/agent/tools/knowledge_retrieval_tool.py)：将现有 LlamaIndex 检索器包装为 agent 可调用工具。
 - [backend/app/persistence/conversation_store.py](backend/app/persistence/conversation_store.py)：会话与消息历史的 SQLite 持久化层。
-- [backend/app/ingest/loaders.py](backend/app/ingest/loaders.py)：原始文档装载逻辑。
+- [backend/app/ingest/loaders.py](backend/app/ingest/loaders.py)：稳定的 ingest 公开入口，负责扫描文件并委派给具体 loader 策略。
+- [backend/app/ingest/loader_strategy/](backend/app/ingest/loader_strategy/)：按文件上下文选择 FAQ JSON、normalized JSON、FAQ CSV、raw file 等不同加载策略，并共享 metadata sidecar helper。
+- [backend/app/ingest/knowledgebase_sync.py](backend/app/ingest/knowledgebase_sync.py)：将 knowledgeBase 原始输出清洗并同步到标准 raw 目录。
 - [backend/app/services/index_service.py](backend/app/services/index_service.py)：索引构建、加载与 LlamaIndex 运行时配置。
 - [backend/app/rag/answering.py](backend/app/rag/answering.py)：无 LLM 配置时的 retrieval-only 回退路径。
 - [backend/app/rag/source_nodes.py](backend/app/rag/source_nodes.py)：统一提取检索节点文本与元数据，隔离 LlamaIndex 细节。
@@ -56,6 +59,7 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 - [backend/app/persistence/snapshot_store.py](backend/app/persistence/snapshot_store.py)：排行榜快照持久化（后台预计算结果，接口只读快照）。
 - [frontend/](frontend/)：React + Vite + TypeScript 前端（聊天 / 帖子 / 设置 三板块 + 多主题；聊天页含「问的最多」排行榜面板）。
 - [scripts/build_index.py](scripts/build_index.py)：命令行索引构建脚本。
+- [scripts/sync_knowledgebase.py](scripts/sync_knowledgebase.py)：将 knowledgeBase/scut、课表、考试资料同步到 [data/raw/knowledgebase](data/raw/knowledgebase)。
 - [scripts/ask.py](scripts/ask.py)：命令行聊天脚本。
 - [data/raw](data/raw)：原始测试文档目录。
 - [data/index](data/index)：本地持久化索引目录。
@@ -124,8 +128,11 @@ AGENT_MAX_ITERATIONS=4
 1. 准备环境并安装依赖。
 2. 配置 [/.env](.env)。
 3. 把校园 FAQ 或校园文档放入 [data/raw](data/raw)。
-4. 构建索引。
-5. 通过命令行或 HTTP API 发起聊天。
+4. 若需要导入 [knowledgeBase](knowledgeBase) 中的 scut、课表、考试资料，先运行同步脚本。
+5. 构建索引。
+6. 通过命令行或 HTTP API 发起聊天。
+
+当前推荐的 knowledgeBase 工作流是：`sync -> build -> ask`。
 
 建议同时混入一小部分“搜索引擎无法直接获得”的验证样本，例如宿舍内部信息或闭环测试数据。当前仓库已内置 [data/raw/private_verification_faq.json](data/raw/private_verification_faq.json) 用于验证 RAG 是否真正命中私有知识，而不是依赖模型常识作答。
 
@@ -134,6 +141,20 @@ AGENT_MAX_ITERATIONS=4
 以下路径示例均以仓库根目录为基准，使用相对路径表示。
 
 ### 1. 构建知识库索引
+
+若要把 [knowledgeBase](knowledgeBase) 中的 scut、课表、考试资料纳入索引，先执行：
+
+```powershell
+python scripts/sync_knowledgebase.py
+```
+
+该命令会把清洗后的标准化产物写入 [data/raw/knowledgebase](data/raw/knowledgebase)，随后再执行索引构建：
+
+其中：
+
+- scut 公告会同步为正文文件加 sidecar metadata。
+- 课表等结构化来源会同步为 normalized JSON document。
+- 考试资料可继续以原始文件形式进入 loader，并由 sidecar 补充 metadata。
 
 使用命令行脚本：
 

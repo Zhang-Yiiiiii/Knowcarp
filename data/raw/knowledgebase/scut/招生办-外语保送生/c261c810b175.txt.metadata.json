@@ -1,0 +1,20 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "招生办-外语保送生",
+    "title": "华南理工大学2023年外语类保送生拟入围名单公示及成绩查询",
+    "source": "招生办-外语保送生",
+    "url": "https://admission.scut.edu.cn/2023/0302/c30837a492606/page.htm",
+    "published_at": "2023年3月2日",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\招生办-外语保送生\\c261c810b175"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}

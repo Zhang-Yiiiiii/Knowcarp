@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "图书馆-讲座活动",
+    "title": "电子资源线上培训再度来袭：ScienceDirect与Scopus双剑合璧，解锁高效科研新路径",
+    "source": "图书馆-讲座活动",
+    "url": "https://www.lib.scut.edu.cn/2025/1121/c7440a610756/page.htm",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\图书馆-讲座活动\\e7140e7a67c2"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "招生办-高校专项",
+    "title": "关于公示华南理工大学2025年高校专项“筑梦计划”报名材料初审结果的通知",
+    "source": "招生办-高校专项",
+    "url": "https://admission.scut.edu.cn/2025/0524/c31414a592206/page.htm",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\招生办-高校专项\\4ed316ce0e78"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}

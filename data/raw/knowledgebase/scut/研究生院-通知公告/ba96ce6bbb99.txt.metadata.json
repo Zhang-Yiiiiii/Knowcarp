@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "研究生院-通知公告",
+    "title": "关于开展2025-2026学年度第二学期行业专家上讲台资助计划申报的通知发布人：研究生院发布时间：2026.05.19",
+    "source": "研究生院-通知公告",
+    "url": "https://www2.scut.edu.cn/graduate/2025/0922/c14562a627221/page.htm",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\研究生院-通知公告\\ba96ce6bbb99"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}

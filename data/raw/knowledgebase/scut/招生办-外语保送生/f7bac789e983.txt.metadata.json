@@ -1,0 +1,20 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "招生办-外语保送生",
+    "title": "华南理工大学2021年本科外语类保送生招生简章",
+    "source": "招生办-外语保送生",
+    "url": "https://admission.scut.edu.cn/2020/1217/c30837a448579/page.htm",
+    "published_at": "2021年1月6日",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\招生办-外语保送生\\f7bac789e983"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}

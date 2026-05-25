@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "研究生院-新闻动态",
+    "title": "加快研究生教育高质量发展  国际校区博士资格考试工作推进会召开发布人：研究生院发布时间：2025.04.16",
+    "source": "研究生院-新闻动态",
+    "url": "https://www2.scut.edu.cn/graduate/2025/0416/c14563a586152/page.htm",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\研究生院-新闻动态\\92e28869fe8d"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "图书馆-资源动态",
+    "title": "外国教材中心新增De Gruyter、Elsevier、McGraw Hill出版社  电子图书开通使用通知",
+    "source": "图书馆-资源动态",
+    "url": "https://www.lib.scut.edu.cn/2025/0421/c7439a586979/page.htm",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\图书馆-资源动态\\0e0212dc6726"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}
