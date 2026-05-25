@@ -102,6 +102,17 @@ export function CheckIcon(props: SVGProps<SVGSVGElement>) {
   )
 }
 
+export function AdminIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <circle cx="10" cy="8" r="3.5" />
+      <path d="M5 21v-1.5a3.5 3.5 0 0 1 3.5-3.5h3a3.5 3.5 0 0 1 3.5 3.5V21" />
+      <rect x="15" y="14" width="8" height="8" rx="2.3" fill="currentColor" stroke="none" />
+      <path d="M17.8 18 19 19.2l2-2" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </Icon>
+  )
+}
+
 /** 品牌锦鲤标记，默认以 currentColor 填充。 */
 export function KoiMark(props: SVGProps<SVGSVGElement>) {
   return (
