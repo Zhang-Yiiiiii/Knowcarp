@@ -161,9 +161,7 @@ def test_build_index_updates_in_memory_cache(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(
         index_service_module,
         "VectorStoreIndex",
-        SimpleNamespace(
-            from_documents=lambda documents, show_progress: fake_index
-        ),
+        SimpleNamespace(from_documents=lambda documents, show_progress: fake_index),
     )
 
     service = IndexService()
