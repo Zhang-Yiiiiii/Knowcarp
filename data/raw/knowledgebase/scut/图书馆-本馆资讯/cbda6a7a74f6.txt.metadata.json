@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "图书馆-本馆资讯",
+    "title": "科技查新",
+    "source": "图书馆-本馆资讯",
+    "url": "http://www.lib.scut.edu.cn/2024/1202/c8738a569427/page.htm",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\图书馆-本馆资讯\\cbda6a7a74f6"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}

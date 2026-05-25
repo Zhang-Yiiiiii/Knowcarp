@@ -1,0 +1,20 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "教务处-通知公告",
+    "title": "关于发放2022-2023学年第一、第二学期全英语教学课程及评教前30%奖励酬金和2022-2023学年第二学期通识教育课程等专项课时津贴的通知",
+    "source": "教务处-通知公告",
+    "url": "https://jw.scut.edu.cn/zhinan/cms/article/view.do?type=posts&id=ff8080818bff61aa018c60ad92e6002b",
+    "published_at": "2023-12-13",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\教务处-通知公告\\20add76439e2"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}

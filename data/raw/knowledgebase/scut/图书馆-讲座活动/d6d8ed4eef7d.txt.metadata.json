@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "图书馆-讲座活动",
+    "title": "“您选书，图书馆买单”互联网借购服务“芸台购”上线试运行",
+    "source": "图书馆-讲座活动",
+    "url": "https://www.lib.scut.edu.cn/2024/1017/c7440a565075/page.htm",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\图书馆-讲座活动\\d6d8ed4eef7d"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}

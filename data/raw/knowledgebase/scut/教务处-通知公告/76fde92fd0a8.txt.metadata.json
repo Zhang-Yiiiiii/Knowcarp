@@ -1,0 +1,20 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "教务处-通知公告",
+    "title": "关于组织申报2026年校级本科教研教改项目的通知",
+    "source": "教务处-通知公告",
+    "url": "https://jw.scut.edu.cn/zhinan/cms/article/view.do?type=posts&id=eec18a7b9b43f62c019bb4e57b170037",
+    "published_at": "2026-01-13",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\教务处-通知公告\\76fde92fd0a8"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}

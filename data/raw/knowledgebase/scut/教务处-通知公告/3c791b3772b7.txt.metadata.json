@@ -1,0 +1,20 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "教务处-通知公告",
+    "title": "关于报送2023-2024学年第二学期跨学院选课开课计划的通知",
+    "source": "教务处-通知公告",
+    "url": "https://jw.scut.edu.cn/zhinan/cms/article/view.do?type=posts&id=ff8080818bff61aa018c3dd06ef5001b",
+    "published_at": "2023-12-06",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\教务处-通知公告\\3c791b3772b7"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}

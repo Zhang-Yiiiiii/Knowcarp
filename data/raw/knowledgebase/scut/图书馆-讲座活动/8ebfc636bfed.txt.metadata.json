@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "图书馆-讲座活动",
+    "title": "2026年图书馆电子资源推介系列之二：读秀百链培训讲座| AI时代读秀+百链助力高效学习科研",
+    "source": "图书馆-讲座活动",
+    "url": "https://www.lib.scut.edu.cn/2026/0417/c7440a624828/page.htm",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\图书馆-讲座活动\\8ebfc636bfed"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "教务处-新闻动态",
+    "title": "关于开展未来教师工作坊（第八期）——百步梯学堂“课程中心”平台智慧教学工具应用培训的通知",
+    "source": "教务处-新闻动态",
+    "url": "https://jw.scut.edu.cn/zhinan/cms/article/view.do?type=posts&id=eec18a7b9dfc61df019e42fc4837008e",
+    "published_at": "2026-05-20",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\教务处-新闻动态\\cb3d76e2310c"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}

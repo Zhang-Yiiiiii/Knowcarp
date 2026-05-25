@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "研究生院-通知公告",
+    "title": "关于2026年硕士、博士学位授予工作时间安排的通知发布人：研究生院发布时间：2026.01.04",
+    "source": "研究生院-通知公告",
+    "url": "https://www2.scut.edu.cn/graduate/2026/0104/c14562a616690/page.htm",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\研究生院-通知公告\\c2cd2efed59a"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}

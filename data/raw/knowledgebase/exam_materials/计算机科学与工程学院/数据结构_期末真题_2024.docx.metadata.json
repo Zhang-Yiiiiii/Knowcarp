@@ -1,0 +1,17 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "exam_material",
+    "academy": "计算机科学与工程学院",
+    "course_name": "数据结构",
+    "material_type": "期末真题",
+    "material_year": "2024",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\files\\考试资料\\计算机科学与工程学院\\数据结构_期末真题_2024.docx"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}

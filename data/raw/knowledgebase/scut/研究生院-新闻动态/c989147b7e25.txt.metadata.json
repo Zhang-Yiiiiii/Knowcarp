@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "研究生院-新闻动态",
+    "title": "浙江大学学科建设处来访调研发布人：研究生院发布时间：2025.09.22",
+    "source": "研究生院-新闻动态",
+    "url": "https://www2.scut.edu.cn/graduate/2025/0922/c14563a603303/page.htm",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\研究生院-新闻动态\\c989147b7e25"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}

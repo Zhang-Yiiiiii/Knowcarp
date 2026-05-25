@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "研究生院-新闻动态",
+    "title": "华南理工大学研究生院在2025年研究生学位论文与实践成果质量保障研讨会上分享建设经验发布人：研究生院发布时间：2025.11.05",
+    "source": "研究生院-新闻动态",
+    "url": "https://www2.scut.edu.cn/graduate/2025/1105/c14563a608050/page.htm",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\研究生院-新闻动态\\9f3e6bcb446f"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}

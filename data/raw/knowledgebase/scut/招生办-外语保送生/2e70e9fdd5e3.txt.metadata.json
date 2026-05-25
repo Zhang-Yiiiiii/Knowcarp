@@ -1,0 +1,20 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "招生办-外语保送生",
+    "title": "华南理工大学2021年外语保送生拟录取名单公示",
+    "source": "招生办-外语保送生",
+    "url": "https://admission.scut.edu.cn/2021/0407/c30837a448576/page.htm",
+    "published_at": "2021年4月7日",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\招生办-外语保送生\\2e70e9fdd5e3"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "研究生院-新闻动态",
+    "title": "研究生院组织开展网络安全意识教育发布人：研究生院发布时间：2024.12.28",
+    "source": "研究生院-新闻动态",
+    "url": "https://www2.scut.edu.cn/graduate/2024/1228/c14563a573839/page.htm",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\研究生院-新闻动态\\4fe696553366"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}

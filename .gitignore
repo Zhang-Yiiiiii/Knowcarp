@@ -37,7 +37,7 @@ data_sim/output/
 *.synthetic.jsonl
 
 # ===== 知识库产物 =====
-knowledgeBase/
+/knowledgeBase/
 
 # ===== 评估产物 =====
 # eval/reco/ 下的脚本入库；跑出来的大文件（向量、报告快照）不入库

@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "图书馆-讲座活动",
+    "title": "2026年图书馆电子资源推介系列之一：专利培训讲座| 专利数据的AI应用赋能科研与创新",
+    "source": "图书馆-讲座活动",
+    "url": "https://www.lib.scut.edu.cn/2026/0410/c7440a623681/page.htm",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\图书馆-讲座活动\\691f3e5d6441"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}

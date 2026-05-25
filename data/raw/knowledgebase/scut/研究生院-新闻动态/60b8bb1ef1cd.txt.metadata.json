@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "研究生院-新闻动态",
+    "title": "国家留学基金管理委员会党委书记、秘书长生建学 一行来校调研发布人：研究生院发布时间：2025.11.18",
+    "source": "研究生院-新闻动态",
+    "url": "https://www2.scut.edu.cn/graduate/2025/1118/c14563a610290/page.htm",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\研究生院-新闻动态\\60b8bb1ef1cd"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}

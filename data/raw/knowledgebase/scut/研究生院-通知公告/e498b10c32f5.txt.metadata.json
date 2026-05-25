@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "研究生院-通知公告",
+    "title": "关于中国国际大学生创新大赛（2026）校赛报名及选拔的通知发布人：研究生院发布时间：2026.05.21",
+    "source": "研究生院-通知公告",
+    "url": "https://www2.scut.edu.cn/graduate/2026/0521/c14562a627474/page.htm",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\研究生院-通知公告\\e498b10c32f5"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}

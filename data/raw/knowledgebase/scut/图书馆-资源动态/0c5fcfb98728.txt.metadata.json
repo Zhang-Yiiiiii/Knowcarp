@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "图书馆-资源动态",
+    "title": "外国教材中心新增圣智出版社（Cengage）电子图书开通使用",
+    "source": "图书馆-资源动态",
+    "url": "https://www.lib.scut.edu.cn/2025/0113/c7439a577785/page.htm",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\图书馆-资源动态\\0c5fcfb98728"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}

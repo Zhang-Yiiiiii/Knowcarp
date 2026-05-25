@@ -1,0 +1,20 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "招生办-外语保送生",
+    "title": "华南理工大学2022年外语保送生拟录取名单公示",
+    "source": "招生办-外语保送生",
+    "url": "https://admission.scut.edu.cn/2022/0322/c30837a464857/page.htm",
+    "published_at": "2022年3月22日",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\招生办-外语保送生\\030fe00ecb0f"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}

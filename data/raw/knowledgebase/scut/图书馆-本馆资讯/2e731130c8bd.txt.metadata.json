@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "data_source": "knowledgebase",
+    "document_kind": "scut_article",
+    "source_category": "图书馆-本馆资讯",
+    "title": "关于图书馆2026年寒假开放安排的通知",
+    "source": "图书馆-本馆资讯",
+    "url": "https://www.lib.scut.edu.cn/2026/0117/c7441a617597/page.htm",
+    "upstream_source_type": "official_website",
+    "origin_source_path": "D:\\Courses\\Knowcarp-knowledgebase-sync-stacked\\knowledgeBase\\scut\\图书馆-本馆资讯\\2e731130c8bd"
+  },
+  "excluded_embed_metadata_keys": [
+    "origin_source_path",
+    "url"
+  ],
+  "excluded_llm_metadata_keys": [
+    "origin_source_path"
+  ]
+}
