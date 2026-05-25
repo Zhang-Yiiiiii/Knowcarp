@@ -52,4 +52,8 @@ eval/reco/runs/
 .DS_Store
 Thumbs.db
 CLAUDE.md
+
+# ===== .claude =====
+.claude/
+CLAUDE.md
 AGENTS.md

@@ -2,6 +2,10 @@
 
 import threading
 
+from fastapi import Depends, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+from app.auth.jwt import decode_token
 from fastapi import Depends
 
 from app.agent.campus_agent import CampusAgent, campus_agent
@@ -12,10 +16,25 @@ from app.reco.pipeline import RecommendationPipeline
 from app.services.index_service import IndexService, index_service
 
 
+security = HTTPBearer()
+
+
 def get_campus_agent() -> CampusAgent:
     """Return the application-level campus agent singleton."""
 
     return campus_agent
+
+
+def get_current_admin(
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+) -> dict:
+    try:
+        payload = decode_token(credentials.credentials)
+    except Exception:
+        raise HTTPException(status_code=401, detail="无效的认证令牌")
+    if payload.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="需要管理员权限")
+    return payload
 
 
 def get_index_service() -> IndexService:

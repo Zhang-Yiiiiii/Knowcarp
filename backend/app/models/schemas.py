@@ -291,3 +291,75 @@ class LeaderboardResponse(BaseModel):
     data_source: Literal["real", "synthetic"]
     computed_at: datetime | None = None  # 快照计算时间；无快照时为 None
     items: list[LeaderboardItemModel] = Field(default_factory=list)
+
+
+class LoginRequest(BaseModel):
+    """Admin login payload."""
+
+    username: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=1, max_length=100)
+
+
+class LoginResponse(BaseModel):
+    """JWT token returned on successful login."""
+
+    access_token: str
+    token_type: str = "bearer"
+
+
+class UserInfoResponse(BaseModel):
+    """Current authenticated user info."""
+
+    username: str
+    role: str
+
+
+# ---------- admin / knowledge entry ----------
+
+class KnowledgeEntryCreate(BaseModel):
+    """Payload for creating a knowledge entry (admin direct add)."""
+
+    question: str = Field(min_length=1, max_length=2000)
+    answer: str = Field(min_length=1, max_length=8000)
+    keywords: list[str] = Field(default_factory=list)
+    source: Literal["admin", "user_contribution"] = "admin"
+
+
+class KnowledgeEntryUpdate(BaseModel):
+    """Payload for updating an existing knowledge entry."""
+
+    question: str | None = Field(default=None, min_length=1, max_length=2000)
+    answer: str | None = Field(default=None, min_length=1, max_length=8000)
+    keywords: list[str] | None = None
+
+
+class KnowledgeEntryItem(BaseModel):
+    """One knowledge entry returned to the client."""
+
+    id: str
+    question: str
+    answer: str
+    keywords: list[str]
+    source: str
+    status: str
+    reviewed_by: str | None = None
+    reviewed_at: datetime | None = None
+    reject_reason: str | None = None
+    created_by: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class KnowledgeEntryListResponse(BaseModel):
+    """Paginated list of knowledge entries."""
+
+    items: list[KnowledgeEntryItem]
+    total: int
+    page: int
+    page_size: int
+
+
+class ReviewAction(BaseModel):
+    """Payload for approve / reject actions."""
+
+    reason: str | None = Field(default=None, max_length=500)

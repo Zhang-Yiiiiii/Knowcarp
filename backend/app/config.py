@@ -93,6 +93,27 @@ class Settings(BaseSettings):
         validation_alias="AGENT_MAX_ITERATIONS",
     )
 
+    admin_username: str = Field(
+        default="admin",
+        validation_alias="ADMIN_USERNAME",
+    )
+    admin_password: str = Field(
+        default="",
+        validation_alias="ADMIN_PASSWORD",
+    )
+    jwt_secret: str = Field(
+        default="knowcarp-dev-secret",
+        validation_alias="JWT_SECRET",
+    )
+    jwt_algorithm: str = Field(
+        default="HS256",
+        validation_alias="JWT_ALGORITHM",
+    )
+    jwt_expire_minutes: int = Field(
+        default=480,
+        validation_alias="JWT_EXPIRE_MINUTES",
+    )
+
     chunk_size: int = 512
     chunk_overlap: int = 64
     similarity_top_k: int = 4
