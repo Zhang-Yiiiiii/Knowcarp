@@ -2,7 +2,7 @@
 
 ## 1. 项目目标
 
-KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 FAQ、指南类文档和通知类文本统一导入知识库，通过检索增强生成实现问答服务。
+KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 FAQ、指南类文档和通知类文本统一导入知识库，通过检索增强生成实现问答服务，并提供前端聊天、帖子信息流和设置页用于联调演示。
 
 一期重点不是复杂多 Agent 协作，而是先稳定跑通这条主链路：
 
@@ -34,7 +34,9 @@ KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 F
 - 问题日志记录
 - 热点问题统计（字面计数）
 - 「问的最多」排行榜（语义聚类 + LLM 生成标题，后台预计算）
-- 帖子推荐接口（合成数据 / 演示模式）
+- React 前端三板块：聊天、帖子、设置
+- 最小帖子信息流、帖子详情、帖子点赞、评论、回复和评论点赞
+- 推荐算法模块、合成数据、离线评估和基于最小帖子库的在线推荐流水线
 
 当前版本暂未实现：
 
@@ -42,6 +44,9 @@ KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 F
 - 官网网页抓取器
 - 多租户知识库隔离
 - 权限认证
+- 帖子管理后台
+- 更细粒度帖子行为埋点（停留时长、分享、评论发布等）
+- 基于大规模真实阅读行为训练的个性化推荐
 - 复杂工作流编排
 - 排行榜的 LLM 调用缓存 / 增量计算（已留扩展点，200 人规模时再做）
 
@@ -65,6 +70,11 @@ knowledgeBase 原始输出
     -> 返回同步消息或流式 SSE 事件
     -> (无 LLM 配置) answering.py retrieval-only 回退
     -> CLI 或 HTTP API 返回结果
+
+帖子页本地演示数据(data/seed/posts.json)
+    -> post_store.py 读取种子文件
+    -> SQLite 最小帖子库
+    -> 推荐信息流、帖子详情和互动接口
 ```
 
 ### 3.2 关键模块
@@ -110,6 +120,13 @@ knowledgeBase 原始输出
 - [backend/app/persistence/conversation_store.py](backend/app/persistence/conversation_store.py)
   负责将会话摘要和消息历史持久化到业务 SQLite，供前端会话列表和历史加载使用。
 
+- [backend/app/persistence/post_store.py](backend/app/persistence/post_store.py)
+  负责最小帖子库、帖子点赞、评论、回复、评论点赞和帖子行为事件的 SQLite 持久化，并从 `data/seed/posts.json` 读取本地演示帖子数据。
+
+- [backend/app/reco](backend/app/reco)
+  负责推荐算法模块、合成数据仓储、召回、排序、重排过滤和离线评估；当前
+  `GET /reco/recommendations` 使用最小帖子库提供信息流，并接入 SQLite 行为事件做已消费过滤和用户兴趣增强。
+
 - [backend/app/api/endpoints](backend/app/api/endpoints)
   负责按 system、knowledge、chat、analytics、recommendations、leaderboard 划分路由模块，
   [backend/app/api/routes.py](backend/app/api/routes.py) 只负责聚合。
@@ -134,6 +151,9 @@ knowledgeBase 原始输出
 
 - [backend/app/main.py](backend/app/main.py)
   负责对外暴露 FastAPI 接口。
+
+- [frontend](frontend)
+  负责 React + Vite 前端，包含聊天、帖子和设置三板块；帖子页对接推荐信息流、行为埋点和帖子互动接口。
 
 ### 3.3 Agent 角色与提示词策略
 
@@ -274,6 +294,7 @@ LLM_BASE_URL=https://api.ohmygpt.com/v1
 
 # RAG
 EMBEDDING_MODEL=BAAI/bge-small-zh-v1.5
+EMBEDDING_MODEL_PATH=
 
 # Storage
 CHECKPOINT_SQLITE_PATH=data/state/langgraph_checkpoint.sqlite3
@@ -285,6 +306,12 @@ APP_SQLITE_PATH=data/state/knowcarp.sqlite3
 
 系统提示词已经内置在代码里，默认是中文的“华南理工大学校园生活百事通”
 角色说明，不再通过环境变量注入。
+
+`EMBEDDING_MODEL` 是默认的 Hugging Face 模型名。若网络访问 Hugging Face
+不稳定，可先把 `BAAI/bge-small-zh-v1.5` 下载到本地，并设置
+`EMBEDDING_MODEL_PATH=/absolute/path/to/bge-small-zh-v1.5`；该本地路径会优先于
+`EMBEDDING_MODEL` 用于 RAG 索引构建。相对路径会按仓库根目录解析；路径不存在时
+程序会直接报出配置错误，避免在构建索引阶段继续触发远程下载和 SSL 重试。
 
 ## 6. 调用方式
 
@@ -333,6 +360,13 @@ python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8011
 - `GET /qa/hot-questions`
 - `GET /reco/recommendations`
 - `GET /reco/leaderboard`
+- `GET /posts/{post_id}`
+- `POST /posts/{post_id}/like`
+- `DELETE /posts/{post_id}/like`
+- `GET /posts/{post_id}/comments`
+- `POST /posts/{post_id}/comments`
+- `POST /posts/{post_id}/comments/{comment_id}/like`
+- `DELETE /posts/{post_id}/comments/{comment_id}/like`
 
 ## 7. 返回结构说明
 
@@ -372,6 +406,23 @@ python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8011
 - `file_name`：文件名
 - `snippet`：截断后的高相关内容
 - `score`：相似度分数，可能为空
+
+### 7.4 帖子与推荐接口返回
+
+帖子页左侧调用 `GET /reco/recommendations?user_id=<user_id>&limit=10&scene=feed&sort=recommended`。
+当前接口走在线推荐流水线，并返回 `items` 数组，每条包含 `post_id`、`title`、
+`board`、`reco_score`、`reason`、`content`、`author_name`、`like_count`、
+`comment_count`、`liked_by_me` 和 `created_at`。`sort=hot` 时按
+`like_count * 3 + read_count * 2 + comment_count * 4` 返回全局热门帖子；
+`sort=latest` 时按帖子发布时间倒序返回真实帖子库数据。本地 bge 模型可用时会使用同一 `user_id` 最近 20 条搜索日志做语义召回；
+不可用时自动降级到热度 / 新鲜度兜底。`POST /posts/events` 会记录曝光、阅读全文、
+评论展开和点赞成功事件；其中 `read`、`comment_open`、`like` 会用于过滤已消费帖子，
+并在向量召回可用时增强用户兴趣文本。聊天页新问题写入 `logs/query_log.jsonl` 后，
+下一次推荐请求即可使用新兴趣，不需要重启后端。
+
+帖子互动接口返回当前点赞、评论和用户态字段。评论列表支持 `sort=default|latest`，
+回复最多一层；`comment_count` 口径为主评论 + 一层回复总数。完整字段以
+[docs/api-contract.md](docs/api-contract.md) 为准。
 
 ## 8. 运行模式
 
@@ -444,11 +495,12 @@ python scripts/build_index.py
 6. 启动 FastAPI 服务。
 7. 用 Postman、PowerShell 或前端页面调用 `/chat/messages`。
 8. 如需模拟 ChatGPT 风格体验，再调用 `/chat/messages/stream`。
-9. 最后调用 `/qa/hot-questions` 展示查询统计。
+9. 调用 `/qa/hot-questions` 展示查询统计。
+10. 打开前端 `/posts` 页面，验证推荐 / 热门 / 最新信息流、曝光 / 阅读 / 评论展开 / 点赞埋点、点赞、评论、回复和评论点赞。
 
 ## 12. 当前结构整理说明
 
-本次整理后，项目结构按“启动层 / 接口层 / Agent 层 / RAG 层 / 数据接入层 / 服务层”划分，目的是降低直接耦合：
+本次整理后，项目结构按“启动层 / 接口层 / Agent 层 / RAG 层 / 推荐层 / 数据接入层 / 持久化层 / 前端层”划分，目的是降低直接耦合：
 
 - [backend/app/main.py](backend/app/main.py) 只负责创建应用并挂载路由。
 - [backend/app/api/routes.py](backend/app/api/routes.py) 只负责 HTTP 协议层和请求分发。
@@ -456,13 +508,16 @@ python scripts/build_index.py
 - [backend/app/agent/runtime](backend/app/agent/runtime) 负责 LangChain agent 的运行时装配与 checkpoint。
 - [backend/app/agent/tools](backend/app/agent/tools) 负责知识库工具适配。
 - [backend/app/rag](backend/app/rag) 负责检索能力与 `retrieval-only` 回退回答。
+- [backend/app/reco](backend/app/reco) 负责推荐算法、离线评估、在线行为过滤和可替换仓储抽象。
 - [backend/app/ingest](backend/app/ingest) 只负责数据导入和索引构建。
+- [backend/app/persistence](backend/app/persistence) 负责会话、消息、帖子互动状态和帖子行为事件落库。
+- [frontend](frontend) 负责浏览器侧聊天、帖子和设置体验。
 
 这样做的目标是：
 
 - 前端和外部系统只依赖接口契约，不依赖内部实现。
 - 路由层不直接实现问答逻辑。
-- 数据导入、问答、日志统计可以独立演进。
+- 数据导入、问答、日志统计、帖子互动、行为埋点和推荐流水线可以独立演进。
 
 ## 13. 后续迭代建议
 

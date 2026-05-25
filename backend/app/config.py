@@ -54,6 +54,10 @@ class Settings(BaseSettings):
     index_dir: Path = Field(default=ROOT_DIR / "data" / "index")
     eval_dir: Path = Field(default=ROOT_DIR / "eval")
     logs_dir: Path = Field(default=ROOT_DIR / "logs")
+    post_seed_data_path: Path = Field(
+        default=ROOT_DIR / "data" / "seed" / "posts.json",
+        validation_alias="POST_SEED_DATA_PATH",
+    )
     checkpoint_sqlite_path: Path = Field(
         default=ROOT_DIR / "data" / "state" / "langgraph_checkpoint.sqlite3",
         validation_alias="CHECKPOINT_SQLITE_PATH",
@@ -76,7 +80,14 @@ class Settings(BaseSettings):
         default=None,
         validation_alias=AliasChoices("LLM_BASE_URL", "API_BASE"),
     )
-    embedding_model: str = "BAAI/bge-small-zh-v1.5"
+    embedding_model: str = Field(
+        default="BAAI/bge-small-zh-v1.5",
+        validation_alias="EMBEDDING_MODEL",
+    )
+    embedding_model_path: Path | None = Field(
+        default=None,
+        validation_alias="EMBEDDING_MODEL_PATH",
+    )
     agent_max_iterations: int = Field(
         default=4,
         validation_alias="AGENT_MAX_ITERATIONS",
@@ -120,6 +131,17 @@ class Settings(BaseSettings):
         """Return the built-in system prompt for the campus agent."""
 
         return DEFAULT_AGENT_SYSTEM_PROMPT
+
+    @property
+    def embedding_model_source(self) -> str:
+        """Return the local embedding path when configured, otherwise model name."""
+
+        if self.embedding_model_path is not None:
+            model_path = self.embedding_model_path.expanduser()
+            if not model_path.is_absolute():
+                model_path = ROOT_DIR / model_path
+            return str(model_path)
+        return self.embedding_model
 
 
 settings = Settings()

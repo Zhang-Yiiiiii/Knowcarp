@@ -1,0 +1,426 @@
+// 帖子评论区：卡片内按需加载评论，支持排序、发表、回复和评论点赞。
+
+import { useEffect, useMemo, useState } from 'react'
+import type { FormEvent } from 'react'
+import { ApiError } from '../../api/client'
+import {
+  createPostComment,
+  fetchPostComments,
+  setPostCommentLiked,
+} from '../../api/postsApi'
+import type {
+  PostCommentListResponse,
+  PostCommentResponse,
+  PostCommentSort,
+} from '../../api/types'
+import type { PostViewModel } from './types'
+
+type CommentsState =
+  | { status: 'loading'; requestKey: string; items: PostCommentResponse[]; error: null }
+  | { status: 'success'; requestKey: string; items: PostCommentResponse[]; error: null }
+  | { status: 'error'; requestKey: string; items: PostCommentResponse[]; error: string }
+
+interface PostCommentsProps {
+  apiBaseUrl: string
+  userId: string
+  post: PostViewModel
+  onCollapse: () => void
+  onCommentCountChange: (postId: string, commentCount: number) => void
+}
+
+export function PostComments({
+  apiBaseUrl,
+  userId,
+  post,
+  onCollapse,
+  onCommentCountChange,
+}: PostCommentsProps) {
+  const [sort, setSort] = useState<PostCommentSort>('default')
+  const [state, setState] = useState<CommentsState>({
+    status: 'loading',
+    requestKey: '',
+    items: [],
+    error: null,
+  })
+  const [draft, setDraft] = useState('')
+  const [replyTarget, setReplyTarget] = useState<PostCommentResponse | null>(null)
+  const [replyDraft, setReplyDraft] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
+
+  const requestKey = buildRequestKey(apiBaseUrl, userId, post.postId, sort)
+
+  useEffect(() => {
+    let ignore = false
+
+    fetchPostComments(apiBaseUrl, post.postId, { userId, sort })
+      .then((response: PostCommentListResponse) => {
+        if (!ignore) {
+          setState({
+            status: 'success',
+            requestKey,
+            items: response.items,
+            error: null,
+          })
+        }
+      })
+      .catch((err: unknown) => {
+        if (!ignore) {
+          setState({
+            status: 'error',
+            requestKey,
+            items: [],
+            error: err instanceof ApiError ? err.message : '评论加载失败，请稍后重试。',
+          })
+        }
+      })
+
+    return () => {
+      ignore = true
+    }
+  }, [apiBaseUrl, post.postId, requestKey, sort, userId])
+
+  const renderState: CommentsState =
+    state.requestKey === requestKey
+      ? state
+      : { status: 'loading', requestKey, items: [], error: null }
+
+  const submitComment = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const content = draft.trim()
+    if (!content || isSubmitting) {
+      return
+    }
+    setIsSubmitting(true)
+    try {
+      const next = await createPostComment(apiBaseUrl, post.postId, userId, { content })
+      setState((current) => insertTopLevelComment(current, requestKey, next))
+      onCommentCountChange(post.postId, next.post_comment_count ?? post.commentCount + 1)
+      setDraft('')
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  const submitReply = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!replyTarget) {
+      return
+    }
+    const content = replyDraft.trim()
+    if (!content || isSubmitting) {
+      return
+    }
+    setIsSubmitting(true)
+    try {
+      const next = await createPostComment(apiBaseUrl, post.postId, userId, {
+        content,
+        parentCommentId: replyTarget.comment_id,
+      })
+      setState((current) => insertReply(current, requestKey, replyTarget.comment_id, next))
+      onCommentCountChange(post.postId, next.post_comment_count ?? post.commentCount + 1)
+      setReplyTarget(null)
+      setReplyDraft('')
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  const toggleCommentLike = async (comment: PostCommentResponse) => {
+    const next = await setPostCommentLiked(
+      apiBaseUrl,
+      post.postId,
+      comment.comment_id,
+      userId,
+      !comment.liked_by_me,
+    )
+    setState((current) => updateCommentLike(current, next.comment_id, next.like_count, next.liked_by_me))
+  }
+
+  const comments = useMemo(() => renderState.items, [renderState.items])
+
+  return (
+    <section className="post-comments" aria-label={`评论区：${post.title}`}>
+      <div className="post-comments-header">
+        <div className="post-comments-tabs" role="tablist" aria-label="评论排序">
+          <button
+            aria-selected={sort === 'default'}
+            className={`post-comments-tab${sort === 'default' ? ' post-comments-tab--active' : ''}`}
+            role="tab"
+            type="button"
+            onClick={() => setSort('default')}
+          >
+            默认
+          </button>
+          <button
+            aria-selected={sort === 'latest'}
+            className={`post-comments-tab${sort === 'latest' ? ' post-comments-tab--active' : ''}`}
+            role="tab"
+            type="button"
+            onClick={() => setSort('latest')}
+          >
+            最新
+          </button>
+        </div>
+        <button className="post-comments-collapse" type="button" onClick={onCollapse}>
+          收起评论
+        </button>
+      </div>
+
+      <form className="post-comment-form" onSubmit={submitComment}>
+        <span className="post-comment-avatar" aria-hidden="true">
+          我
+        </span>
+        <label className="sr-only" htmlFor={`comment-${post.postId}`}>
+          写下你的评论
+        </label>
+        <textarea
+          id={`comment-${post.postId}`}
+          className="post-comment-input"
+          rows={2}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          placeholder="写下你的评论..."
+        />
+        <button className="post-comment-submit" disabled={!draft.trim() || isSubmitting} type="submit">
+          发表评论
+        </button>
+      </form>
+
+      {renderState.status === 'loading' ? (
+        <p className="post-comments-status" role="status">
+          评论加载中...
+        </p>
+      ) : null}
+
+      {renderState.status === 'error' ? (
+        <p className="post-comments-status post-comments-status--error" role="alert">
+          {renderState.error}
+        </p>
+      ) : null}
+
+      {renderState.status === 'success' && comments.length === 0 ? (
+        <p className="post-comments-status">暂无评论</p>
+      ) : null}
+
+      {comments.length > 0 ? (
+        <div className="post-comment-list">
+          {comments.map((comment) => (
+            <CommentItem
+              comment={comment}
+              key={comment.comment_id}
+              onLike={toggleCommentLike}
+              onReply={(target) => {
+                setReplyTarget(target)
+                setReplyDraft('')
+              }}
+              replyDraft={replyTarget?.comment_id === comment.comment_id ? replyDraft : ''}
+              replyTarget={replyTarget}
+              setReplyDraft={setReplyDraft}
+              submitReply={submitReply}
+              isSubmitting={isSubmitting}
+            />
+          ))}
+        </div>
+      ) : null}
+    </section>
+  )
+}
+
+function CommentItem({
+  comment,
+  onLike,
+  onReply,
+  replyTarget,
+  replyDraft,
+  setReplyDraft,
+  submitReply,
+  isSubmitting,
+}: {
+  comment: PostCommentResponse
+  onLike: (comment: PostCommentResponse) => void
+  onReply: (comment: PostCommentResponse) => void
+  replyTarget: PostCommentResponse | null
+  replyDraft: string
+  setReplyDraft: (value: string) => void
+  submitReply: (event: FormEvent<HTMLFormElement>) => void
+  isSubmitting: boolean
+}) {
+  return (
+    <article className="post-comment-item" aria-label={`评论：${comment.author_name}`}>
+      <CommentBody comment={comment} onLike={onLike} onReply={onReply} />
+      {replyTarget?.comment_id === comment.comment_id ? (
+        <form className="post-comment-form post-comment-form--reply" onSubmit={submitReply}>
+          <span className="post-comment-avatar" aria-hidden="true">
+            我
+          </span>
+          <label className="sr-only" htmlFor={`reply-${comment.comment_id}`}>
+            回复{comment.author_name}
+          </label>
+          <textarea
+            id={`reply-${comment.comment_id}`}
+            className="post-comment-input"
+            rows={2}
+            value={replyDraft}
+            onChange={(event) => setReplyDraft(event.target.value)}
+            placeholder={`回复 ${comment.author_name}...`}
+          />
+          <button
+            className="post-comment-submit"
+            disabled={!replyDraft.trim() || isSubmitting}
+            type="submit"
+          >
+            发表回复
+          </button>
+        </form>
+      ) : null}
+      {comment.replies.length > 0 ? (
+        <div className="post-comment-replies">
+          {comment.replies.map((reply) => (
+            <article
+              className="post-comment-item post-comment-item--reply"
+              aria-label={`回复：${reply.author_name}`}
+              key={reply.comment_id}
+            >
+              <CommentBody
+                comment={reply}
+                onLike={onLike}
+                onReply={() => onReply(comment)}
+                replyToName={comment.author_name}
+              />
+            </article>
+          ))}
+        </div>
+      ) : null}
+    </article>
+  )
+}
+
+function CommentBody({
+  comment,
+  onLike,
+  onReply,
+  replyToName,
+}: {
+  comment: PostCommentResponse
+  onLike: (comment: PostCommentResponse) => void
+  onReply: (comment: PostCommentResponse) => void
+  replyToName?: string
+}) {
+  const likeLabel = comment.liked_by_me
+    ? `取消赞评论，当前 ${comment.like_count} 个赞`
+    : `赞评论，当前 ${comment.like_count} 个赞`
+  const replyName = replyToName ?? comment.author_name
+
+  return (
+    <div className="post-comment-row">
+      <span className="post-comment-avatar" aria-hidden="true">
+        {comment.author_name.slice(0, 1)}
+      </span>
+      <div className="post-comment-content">
+        <div className="post-comment-meta">
+          <span>{comment.author_name}</span>
+          {replyToName ? <span className="post-comment-reply-to">回复 {replyToName}</span> : null}
+        </div>
+        <p className="post-comment-text">{comment.content}</p>
+        <div className="post-comment-actions">
+          <button
+            aria-label={likeLabel}
+            aria-pressed={comment.liked_by_me}
+            className={`post-comment-action${comment.liked_by_me ? ' post-comment-action--active' : ''}`}
+            type="button"
+            onClick={() => onLike(comment)}
+          >
+            {comment.liked_by_me ? '♥' : '♡'} {comment.like_count}
+          </button>
+          <button
+            aria-label={`回复 ${replyName}`}
+            className="post-comment-action"
+            type="button"
+            onClick={() => onReply(comment)}
+          >
+            💬 {replyName}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function buildRequestKey(
+  apiBaseUrl: string,
+  userId: string,
+  postId: string,
+  sort: PostCommentSort,
+): string {
+  return `${apiBaseUrl}|${userId}|${postId}|${sort}`
+}
+
+function insertTopLevelComment(
+  state: CommentsState,
+  requestKey: string,
+  comment: PostCommentResponse,
+): CommentsState {
+  if (state.requestKey !== requestKey || state.status === 'error') {
+    return state
+  }
+  return { status: 'success', requestKey, items: [comment, ...state.items], error: null }
+}
+
+function insertReply(
+  state: CommentsState,
+  requestKey: string,
+  parentCommentId: string,
+  reply: PostCommentResponse,
+): CommentsState {
+  if (state.requestKey !== requestKey || state.status === 'error') {
+    return state
+  }
+  return {
+    status: 'success',
+    requestKey,
+    error: null,
+    items: state.items.map((comment) =>
+      comment.comment_id === parentCommentId
+        ? {
+            ...comment,
+            reply_count: comment.reply_count + 1,
+            replies: [reply, ...comment.replies],
+          }
+        : comment,
+    ),
+  }
+}
+
+function updateCommentLike(
+  state: CommentsState,
+  commentId: string,
+  likeCount: number,
+  likedByMe: boolean,
+): CommentsState {
+  if (state.status !== 'success') {
+    return state
+  }
+  return {
+    ...state,
+    items: state.items.map((comment) => updateCommentItemLike(comment, commentId, likeCount, likedByMe)),
+  }
+}
+
+function updateCommentItemLike(
+  comment: PostCommentResponse,
+  commentId: string,
+  likeCount: number,
+  likedByMe: boolean,
+): PostCommentResponse {
+  if (comment.comment_id === commentId) {
+    return { ...comment, like_count: likeCount, liked_by_me: likedByMe }
+  }
+  return {
+    ...comment,
+    replies: comment.replies.map((reply) =>
+      reply.comment_id === commentId
+        ? { ...reply, like_count: likeCount, liked_by_me: likedByMe }
+        : reply,
+    ),
+  }
+}

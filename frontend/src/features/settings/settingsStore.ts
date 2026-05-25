@@ -8,6 +8,41 @@ import { generateId } from '../../utils/id'
 export const SETTINGS_STORAGE_KEY = 'knowcarp.settings'
 const DEFAULT_API_BASE_URL = 'http://127.0.0.1:8011'
 
+/** 校验并规范化后端地址，避免把前端页面地址或相对路径当作 API 根地址。 */
+export function normalizeApiBaseUrl(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null
+  }
+
+  const trimmed = value.trim()
+  if (!trimmed) {
+    return null
+  }
+
+  try {
+    const url = new URL(trimmed)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      return null
+    }
+    if (isFrontendDevServerUrl(url)) {
+      return null
+    }
+    return url.toString().replace(/\/+$/, '')
+  } catch {
+    return null
+  }
+}
+
+/** 本地开发时 5173 是 Vite 前端服务，不包含后端 /posts 等接口。 */
+export function isFrontendDevServerUrl(url: URL): boolean {
+  return (
+    url.port === '5173' &&
+    (url.hostname === 'localhost' ||
+      url.hostname === '127.0.0.1' ||
+      url.hostname === '[::1]')
+  )
+}
+
 /** 生成一份默认设置，userId 仅在首次创建时随机生成一次。 */
 export function createDefaultSettings(): AppSettings {
   return {
@@ -40,10 +75,7 @@ export function loadSettings(): AppSettings {
   try {
     const parsed = JSON.parse(raw) as Partial<AppSettings>
     return {
-      apiBaseUrl:
-        typeof parsed.apiBaseUrl === 'string' && parsed.apiBaseUrl.trim()
-          ? parsed.apiBaseUrl
-          : defaults.apiBaseUrl,
+      apiBaseUrl: normalizeApiBaseUrl(parsed.apiBaseUrl) ?? defaults.apiBaseUrl,
       userId:
         typeof parsed.userId === 'string' && parsed.userId.trim()
           ? parsed.userId

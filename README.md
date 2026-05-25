@@ -6,8 +6,8 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 
 | 模块 | 位置 | 主要能力 |
 | --- | --- | --- |
-| **后端**（FastAPI） | [backend/app/](backend/app/) | 文档导入 → 索引构建 → 会话式聊天 API（同步 + SSE 流式）→ 来源片段返回 → 热点统计 → 排行榜 |
-| **推荐系统** | [backend/app/reco/](backend/app/reco/) | 三段式推荐流水线（召回 → 排序 → 重排过滤）+「问的最多」排行榜（LLM 打标聚类 → PII 过滤 → 同人去重 / 时间衰减 → LLM 生成标题，后台预计算写快照）；含合成数据生成器、双塔实验代码与离线评估 |
+| **后端**（FastAPI） | [backend/app/](backend/app/) | 文档导入 → 索引构建 → 会话式聊天 API（同步 + SSE 流式）→ 来源片段返回 → 热点统计 → 排行榜 → 最小帖子库与互动接口 |
+| **推荐系统** | [backend/app/reco/](backend/app/reco/) | 三段式流水线（召回 → 排序 → 重排过滤）；在线接口接入最小帖子库，支持本地 bge 向量召回并可降级到热度 / 新鲜度兜底；含「问的最多」排行榜（LLM 打标聚类 → PII 过滤 → 同人去重 / 时间衰减 → LLM 生成标题，后台预计算写快照）、合成数据生成器、双塔实验代码与离线评估 |
 | **前端**（React + Vite） | [frontend/](frontend/) | 聊天 / 帖子 / 设置 三板块；聊天页右侧「问的最多」排行榜（日 / 周 / 月，点击回填）；多主题（明暗 × 5 配色），完整对接后端契约 |
 
 后端双模式：配置在线大模型走 `rag+llm`（生成式回答），未配置则降级 `retrieval-only`（仅返回相关片段）。
@@ -16,6 +16,7 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 
 - [docs/project-guide.md](docs/project-guide.md) — 后端整体设计与开发指引
 - [docs/api-contract.md](docs/api-contract.md) — 冻结的对外接口契约（前后端联调以此为准）
+- [docs/post.md](docs/post.md) — 帖子 Post 模块实现说明（后端接口、SQLite、推荐适配、前端调用）
 - [docs/recommendation-design.md](docs/recommendation-design.md) — 推荐系统方案设计稿
 - [docs/reco-integration-contract.md](docs/reco-integration-contract.md) — 推荐与帖子后端 / 前端的集成契约
 - [frontend/README.md](frontend/README.md) — 前端独立说明
@@ -31,6 +32,8 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 - 支持会话式聊天请求，使用 `conversation_id` 承载服务端线程状态。
 - 支持会话列表与历史消息查询，便于前端还原聊天侧边栏和会话详情。
 - 支持同步聊天响应与 SSE 流式输出。
+- 支持在线推荐帖子流、帖子发布、作者删除、帖子详情、帖子点赞、评论、回复和评论点赞，供前端 `/posts` 板块联调。
+- 帖子信息流支持推荐、热门和最新三种排序；热门按点赞、阅读全文和评论的加权热度返回。
 - 支持两种回答模式：
     - `rag+llm`：配置在线大模型后，由 LangChain agent 负责回答；遇到校内事实型问题、模型不确定的问题或依赖外部知识的问题时，优先调用校园知识库检索工具。
     - `retrieval-only`：未配置在线模型时，回退到检索结果模式，返回高相关知识片段和来源。
@@ -54,24 +57,37 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 - [backend/app/rag/answering.py](backend/app/rag/answering.py)：无 LLM 配置时的 retrieval-only 回退路径。
 - [backend/app/rag/source_nodes.py](backend/app/rag/source_nodes.py)：统一提取检索节点文本与元数据，隔离 LlamaIndex 细节。
 - [backend/app/services/query_log.py](backend/app/services/query_log.py)：查询日志与热点统计。
-- [backend/app/reco/](backend/app/reco/)：推荐系统模块（encoder / recall / two_tower / ranking / rerank / repository / pipeline / evaluation / learned_ranker），对外接口 `GET /reco/recommendations`；以及「问的最多」排行榜模块（sanitizer / pii / tag_cluster / aggregation / title / pipeline_llm / background），对外接口 `GET /reco/leaderboard`。
+- [backend/app/reco/](backend/app/reco/)：推荐系统模块（encoder / recall / two_tower / ranking / rerank / repository / pipeline / online / evaluation / learned_ranker），用于在线推荐、离线推荐流水线和后续真实个性化推荐接入，对外接口 `GET /reco/recommendations`；以及「问的最多」排行榜模块（sanitizer / pii / tag_cluster / aggregation / title / pipeline_llm / background），对外接口 `GET /reco/leaderboard`。
 - [backend/app/llm/llm_client.py](backend/app/llm/llm_client.py)：统一的 JSON LLM 客户端（排行榜的 PII 判定 / 标签 / 标题都走它），支持装饰器叠加缓存 / 重试。
+- [backend/app/persistence/post_store.py](backend/app/persistence/post_store.py)：最小帖子库、帖子发布、作者删除、帖子点赞、评论、回复和评论点赞的 SQLite 持久化层。
 - [backend/app/persistence/snapshot_store.py](backend/app/persistence/snapshot_store.py)：排行榜快照持久化（后台预计算结果，接口只读快照）。
 - [frontend/](frontend/)：React + Vite + TypeScript 前端（聊天 / 帖子 / 设置 三板块 + 多主题；聊天页含「问的最多」排行榜面板）。
 - [scripts/build_index.py](scripts/build_index.py)：命令行索引构建脚本。
 - [scripts/sync_knowledgebase.py](scripts/sync_knowledgebase.py)：将 knowledgeBase/scut、课表、考试资料同步到 [data/raw/knowledgebase](data/raw/knowledgebase)。
 - [scripts/ask.py](scripts/ask.py)：命令行聊天脚本。
 - [data/raw](data/raw)：原始测试文档目录。
+- [data/seed](data/seed)：帖子页本地演示种子数据目录，不参与 RAG 知识库索引。
 - [data/index](data/index)：本地持久化索引目录。
 - [eval/questions.json](eval/questions.json)：样例评测问题。
 - [eval/reco/](eval/reco/)：推荐系统离线评估 driver 与结果报告。
 - [docs/api-contract.md](docs/api-contract.md)：冻结的一期接口契约文档。
+- [docs/post.md](docs/post.md)：帖子 Post 模块实现说明，按代码梳理接口、SQLite 表、推荐适配、前端调用和测试覆盖。
 - [docs/recommendation-design.md](docs/recommendation-design.md)：推荐系统方案设计稿。
 - [docs/reco-integration-contract.md](docs/reco-integration-contract.md)：推荐与帖子后端 / 前端集成契约。
 
 ## 环境准备
 
-推荐方式是使用虚拟环境，并通过激活 `.venv` 后再执行后续命令：
+推荐方式是使用虚拟环境，并通过激活 `.venv` 后再执行后续命令。
+
+### macOS / Linux
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+```
+
+### Windows
 
 ```powershell
 python -m venv .venv
@@ -106,6 +122,7 @@ LLM_BASE_URL=
 
 # RAG
 EMBEDDING_MODEL=BAAI/bge-small-zh-v1.5
+EMBEDDING_MODEL_PATH=
 CHUNK_SIZE=512
 CHUNK_OVERLAP=64
 SIMILARITY_TOP_K=4
@@ -122,6 +139,37 @@ AGENT_MAX_ITERATIONS=4
 仍保留兼容，但不建议继续作为主配置写法。
 
 系统提示词内置在 [backend/app/config.py](backend/app/config.py) 中，默认使用中文角色设定“华南理工大学校园生活百事通”，并要求在回答校内事实型问题、模型不确定的问题或依赖外部知识的问题时优先调用知识库检索工具。该提示词不再通过 [/.env](.env) 配置。
+
+### 本地 embedding 模型
+
+索引构建默认使用 `EMBEDDING_MODEL=BAAI/bge-small-zh-v1.5`，首次运行会由
+`sentence-transformers` 从 Hugging Face 下载模型。若本机网络访问 Hugging Face
+不稳定，可能在 `python scripts/build_index.py` 时出现 SSL EOF、连接重试或
+`Cannot send a request, as the client has been closed` 等底层错误。
+
+离线或校园网受限环境建议先把 `BAAI/bge-small-zh-v1.5` 下载到本地目录，然后在
+[/.env](.env) 中设置：
+
+```env
+EMBEDDING_MODEL_PATH=/absolute/path/to/bge-small-zh-v1.5
+```
+
+配置 `EMBEDDING_MODEL_PATH` 后，RAG 索引构建会优先从该本地目录加载模型；
+相对路径会按仓库根目录解析。路径不存在时会直接报出配置错误，避免继续触发
+Hugging Face 网络请求。
+
+### 本地 SQLite 数据库
+
+项目默认会在 [data/state](data/state) 下使用两个 SQLite 文件：
+
+| 环境变量 | 默认路径 | 主要用途 |
+| --- | --- | --- |
+| `APP_SQLITE_PATH` | `data/state/knowcarp.sqlite3` | 业务状态库，保存会话摘要、消息历史、最小帖子库、帖子作者、点赞、评论、回复和评论点赞等数据。 |
+| `CHECKPOINT_SQLITE_PATH` | `data/state/langgraph_checkpoint.sqlite3` | LangGraph checkpoint 库，用于保存 Agent 运行过程中的线程状态，支持按 `conversation_id` 延续上下文。 |
+
+`APP_SQLITE_PATH` 对应的是前端和 HTTP API 主要会看到的业务数据；例如首次访问帖子信息流时，后端会读取 [data/seed/posts.json](data/seed/posts.json)，并按 `post_id` 补齐或刷新校园示例帖子。若同一 `post_id` 的标题、正文、作者、发布时间、板块或计数字段发生变化，后端会用种子文件替换帖子基础数据；已有评论和点赞等互动数据不会因帖子字段刷新而重灌。种子文件路径可通过 `POST_SEED_DATA_PATH` 覆盖；文件缺失、JSON 解析失败或字段结构不合法时会直接报错。`CHECKPOINT_SQLITE_PATH` 主要服务 Agent 运行。
+
+两个路径都可以在 [/.env](.env) 中覆盖。若删除这些 SQLite 文件，项目会在下次启动或访问相关功能时重新创建表；但已有会话、消息、帖子互动状态和 checkpoint 会丢失。调试前建议先备份需要保留的数据库文件。
 
 ## 快速开始
 
@@ -372,7 +420,7 @@ python scripts/build_index.py
 
 ## 后续扩展方向
 
-- 帖子后端模型 + 阅读 / 点击埋点（推荐系统的真实信号源，目前依赖合成数据离线评估）
+- 真实帖子发布 / 管理模型 + 更细粒度阅读 / 点击埋点（当前帖子 MVP 已有曝光、阅读全文、评论展开、点赞成功事件，并接入推荐过滤、兴趣增强和热门排序）
 - 在真实阅读数据上重新训练双塔（当前合成数据上双塔过拟合，MVP 暂用冻结 bge；详见 [eval/reco/](eval/reco/) 评估报告）
 - 用户贡献问答与审核流程
 - 注册登录与用户标识（前端已预留 `user_id`，后端鉴权待补）

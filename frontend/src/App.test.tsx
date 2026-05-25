@@ -1,10 +1,10 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { App } from './App'
 
 beforeEach(() => {
-  localStorage.clear()
+  localStorage.clear?.()
 })
 
 function renderApp(path: string) {
@@ -21,9 +21,19 @@ describe('App 路由', () => {
     expect(screen.getByRole('heading', { name: '聊天' })).toBeInTheDocument()
   })
 
-  it('/posts 渲染帖子占位页', () => {
+  it('/posts 渲染帖子与推荐关注板块', () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ items: [] }),
+      }),
+    )
+
     renderApp('/posts')
-    expect(screen.getByText('帖子功能开发中')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '帖子' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '推荐关注' })).toBeInTheDocument()
   })
 
   it('/settings 渲染设置板块', () => {
@@ -33,6 +43,11 @@ describe('App 路由', () => {
 
   it('未知路径回退到聊天板块', () => {
     renderApp('/not-exist')
+    expect(screen.getByRole('heading', { name: '聊天' })).toBeInTheDocument()
+  })
+
+  it('帖子详情路径回退到聊天板块', () => {
+    renderApp('/posts/post-1')
     expect(screen.getByRole('heading', { name: '聊天' })).toBeInTheDocument()
   })
 })

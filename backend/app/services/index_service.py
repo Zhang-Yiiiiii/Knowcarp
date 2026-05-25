@@ -28,9 +28,27 @@ class IndexService:
         if self._is_configured:
             return
 
-        LlamaSettings.embed_model = HuggingFaceEmbedding(
-            model_name=settings.embedding_model
-        )
+        embedding_source = settings.embedding_model_source
+        if settings.embedding_model_path is not None:
+            embedding_path = Path(embedding_source)
+            if not embedding_path.exists():
+                raise RuntimeError(
+                    "EMBEDDING_MODEL_PATH 指向的本地 embedding 模型目录不存在："
+                    f"{embedding_path}。请先下载 BAAI/bge-small-zh-v1.5 到本地，"
+                    "或移除 EMBEDDING_MODEL_PATH 让程序按 EMBEDDING_MODEL 远程加载。"
+                )
+
+        try:
+            LlamaSettings.embed_model = HuggingFaceEmbedding(
+                model_name=embedding_source
+            )
+        except Exception as exc:
+            raise RuntimeError(
+                "加载 embedding 模型失败。当前模型来源为 "
+                f"{embedding_source!r}。如果网络无法访问 Hugging Face，请先把 "
+                "BAAI/bge-small-zh-v1.5 下载到本地，并在 .env 中设置 "
+                "EMBEDDING_MODEL_PATH=/path/to/bge-small-zh-v1.5。"
+            ) from exc
         LlamaSettings.node_parser = SentenceSplitter(
             chunk_size=settings.chunk_size,
             chunk_overlap=settings.chunk_overlap,
