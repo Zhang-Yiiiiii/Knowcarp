@@ -1243,4 +1243,52 @@ describe('PostsPage', () => {
       ).toBe(true)
     })
   })
+
+  it('带 highlight 查询参数时切到最新流并高亮目标帖', async () => {
+    useFixedUserId()
+    Element.prototype.scrollIntoView = vi.fn()
+    const fetchMock = fakeFetchByPath({
+      '/reco/recommendations': {
+        items: [
+          {
+            post_id: 'post-hl',
+            title: '今年体测是什么时间',
+            board: 'general',
+            reco_score: 0,
+            reason: '最新发布',
+            content: '在博学小鲤没查到，求知道的同学解答～',
+            author_name: '我',
+            author_user_id: 'frontend-demo-user',
+            like_count: 0,
+            comment_count: 0,
+            liked_by_me: false,
+            created_at: '2026-05-25T00:00:00Z',
+          },
+        ],
+      },
+      '/posts/events': { accepted_count: 1 },
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(
+      <MemoryRouter initialEntries={['/posts?highlight=post-hl']}>
+        <Routes>
+          <Route path="/posts" element={<PostsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    const article = await screen.findByRole('article', {
+      name: '帖子：今年体测是什么时间',
+    })
+    expect(article).toHaveClass('post-card--highlight')
+    expect(screen.getByRole('tab', { name: '最新' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    await waitFor(() => {
+      const urls = fetchMock.mock.calls.map(([url]) => String(url))
+      expect(urls.some((url) => url.includes('sort=latest'))).toBe(true)
+    })
+  })
 })

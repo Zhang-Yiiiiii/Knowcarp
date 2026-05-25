@@ -187,4 +187,52 @@ describe('useChat', () => {
     expect(result.current.messages).toHaveLength(0)
     expect(result.current.conversationId).toBeNull()
   })
+
+  it('把后端 grounding 映射为 camelCase 挂到 assistant 消息', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          conversation_id: 'conv-1',
+          message: {
+            message_id: 'a-1',
+            role: 'assistant',
+            content: '抱歉，知识库暂无今年体测时间。',
+            created_at: '2026-05-21T00:00:00Z',
+            parent_message_id: 'u-1',
+          },
+          mode: 'rag+llm',
+          knowledge_base_id: 'campus_knowledge',
+          sources: [],
+          finish_reason: 'stop',
+          grounding: {
+            answer_found: false,
+            top_score: 0.44,
+            contribution_suggestion: {
+              title: '今年体测是什么时间',
+              content: '求知道的同学解答～',
+              board: 'general',
+            },
+          },
+        }),
+      }),
+    )
+    const { result } = renderHook(() => useChat(options))
+
+    await act(async () => {
+      await result.current.send('今年体测是什么时间')
+    })
+
+    expect(result.current.messages[1].grounding).toEqual({
+      answerFound: false,
+      topScore: 0.44,
+      contributionSuggestion: {
+        title: '今年体测是什么时间',
+        content: '求知道的同学解答～',
+        board: 'general',
+      },
+    })
+  })
 })
