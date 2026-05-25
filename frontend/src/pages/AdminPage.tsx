@@ -67,10 +67,6 @@ export function AdminPage() {
       <main className="admin-main">
         {tab === 'entries' && (
           <>
-            <div className="admin-main-header">
-              <h3>知识条目</h3>
-            </div>
-
             <details className="admin-details">
               <summary className="admin-details-summary">+ 新增条目</summary>
               <EntryForm
@@ -110,42 +106,30 @@ export function AdminPage() {
         )}
 
         {tab === 'review' && (
-          <>
-            <div className="admin-main-header">
-              <h3>审核队列</h3>
-              <span className="admin-total">{reviewEntries.total} 条待审</span>
-            </div>
-
-            <ReviewQueue
-              entries={reviewEntries.entries}
-              total={reviewEntries.total}
-              page={reviewEntries.page}
-              pageSize={10}
-              loading={reviewEntries.loading}
-              error={reviewEntries.error}
-              onPageChange={reviewEntries.setPage}
-              onApprove={async (id) => {
-                await reviewEntries.approve(id)
-                toast('success', '已批准')
-              }}
-              onReject={async (id, reason) => {
-                await reviewEntries.reject(id, reason)
-                toast('info', '已驳回')
-              }}
-            />
-          </>
+          <ReviewQueue
+            entries={reviewEntries.entries}
+            total={reviewEntries.total}
+            page={reviewEntries.page}
+            pageSize={10}
+            loading={reviewEntries.loading}
+            error={reviewEntries.error}
+            onPageChange={reviewEntries.setPage}
+            onApprove={async (id) => {
+              await reviewEntries.approve(id)
+              toast('success', '已批准')
+            }}
+            onReject={async (id, reason) => {
+              await reviewEntries.reject(id, reason)
+              toast('info', '已驳回')
+            }}
+          />
         )}
 
         {tab === 'crawler' && (
-          <>
-            <div className="admin-main-header">
-              <h3>爬虫管理</h3>
-            </div>
-            <div className="admin-placeholder">
-              <h4>数据采集与更新</h4>
-              <p>爬虫增量更新、站点管理与采集日志功能即将上线</p>
-            </div>
-          </>
+          <div className="admin-placeholder">
+            <h4>数据采集与更新</h4>
+            <p>爬虫增量更新、站点管理与采集日志功能即将上线</p>
+          </div>
         )}
       </main>
     </div>
