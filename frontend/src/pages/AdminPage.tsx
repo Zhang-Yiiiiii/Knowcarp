@@ -1,7 +1,9 @@
 // 管理员后台 — LobeChat 风格侧边栏 + 内容区布局
 // Ref: lobehub/lobe-chat 侧边栏导航 + ant-design/pro-components ProTable actionRef 模式
 
+import type { ReactNode } from 'react'
 import { useState } from 'react'
+import { BookIcon, ClipboardIcon, ServerIcon } from '../components/icons'
 import { EntryForm } from '../features/admin/EntryForm'
 import { EntryTable } from '../features/admin/EntryTable'
 import { ReviewQueue } from '../features/admin/ReviewQueue'
@@ -14,6 +16,7 @@ type Tab = 'entries' | 'review' | 'crawler'
 interface SidebarItem {
   key: Tab
   label: string
+  icon: ReactNode
   count?: number
 }
 
@@ -26,14 +29,13 @@ export function AdminPage() {
   const reviewEntries = useAdminEntries({ pageSize: 10, status: 'pending' })
 
   const sidebar: SidebarItem[] = [
-    { key: 'entries', label: '知识条目', count: allEntries.total },
-    { key: 'review', label: '审核队列', count: reviewEntries.total },
-    { key: 'crawler', label: '爬虫管理' },
+    { key: 'entries', label: '知识条目', icon: <BookIcon /> },
+    { key: 'review', label: '审核队列', icon: <ClipboardIcon />, count: reviewEntries.total },
+    { key: 'crawler', label: '爬虫管理', icon: <ServerIcon /> },
   ]
 
   return (
     <div className="admin-layout">
-      {/* LobeChat 风格左侧垂直菜单 */}
       <aside className="admin-sidebar">
         <div className="admin-sidebar-header">
           <span className="admin-sidebar-title">管理后台</span>
@@ -48,11 +50,10 @@ export function AdminPage() {
                 if (item.key === 'review') reviewEntries.reload()
               }}
             >
+              <span className="admin-sidebar-icon">{item.icon}</span>
               <span>{item.label}</span>
               {item.count !== undefined && item.count > 0 && (
-                <span className="admin-sidebar-badge">
-                  {item.key === 'review' ? item.count : undefined}
-                </span>
+                <span className="admin-sidebar-count">{item.count}</span>
               )}
             </button>
           ))}
@@ -141,7 +142,6 @@ export function AdminPage() {
               <h3>爬虫管理</h3>
             </div>
             <div className="admin-placeholder">
-              <div className="admin-placeholder-icon">🕷️</div>
               <h4>数据采集与更新</h4>
               <p>爬虫增量更新、站点管理与采集日志功能即将上线</p>
             </div>
