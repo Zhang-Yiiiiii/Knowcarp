@@ -8,6 +8,7 @@ from app.api.endpoints.auth import router as auth_router
 from app.api.endpoints.chat import router as chat_router
 from app.api.endpoints.knowledge import router as knowledge_router
 from app.api.endpoints.leaderboard import router as leaderboard_router
+from app.api.endpoints.posts import router as posts_router
 from app.api.endpoints.recommendations import router as recommendations_router
 from app.api.endpoints.system import router as system_router
 
@@ -21,3 +22,4 @@ router.include_router(chat_router)
 router.include_router(analytics_router)
 router.include_router(recommendations_router)
 router.include_router(leaderboard_router)
+router.include_router(posts_router)

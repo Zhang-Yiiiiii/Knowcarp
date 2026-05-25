@@ -62,14 +62,20 @@ class RecommendationPipeline:
             (post.created_at for post in post_repo.all_posts()), default=0
         )
 
-    def recommend(self, user_id: str, top_k: int = 10) -> list[RecoItem]:
-        """对用户产出 top_k 条推荐。"""
+    def recommend(
+        self,
+        user_id: str,
+        top_k: int = 10,
+        *,
+        filter_consumed: bool = True,
+    ) -> list[RecoItem]:
+        """对用户产出 top_k 条推荐，可在本地调试时关闭已消费过滤。"""
 
         if top_k <= 0:
             return []
         candidates = self._collect_candidates(user_id)
         ranked = self._scorer.rank(candidates)
-        read = self._behavior_repo.read_post_ids(user_id)
+        read = self._behavior_repo.read_post_ids(user_id) if filter_consumed else set()
         final = rerank(
             ranked,
             exclude_post_ids=read,

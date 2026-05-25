@@ -81,6 +81,22 @@ def test_pipeline_filters_read_posts() -> None:
     assert set(ids) == {"p1", "p3"}
 
 
+def test_pipeline_can_disable_consumed_filter_for_debugging() -> None:
+    """本地调试时可关闭已消费过滤，保留已读帖子观察推荐排序。"""
+
+    pipe = _pipeline(
+        vector={"u1": ["p1", "p2", "p3"]},
+        read={"u1": {"p2"}},
+        weights={"vector": 1.0},
+    )
+    ids = [
+        item.post_id
+        for item in pipe.recommend("u1", top_k=5, filter_consumed=False)
+    ]
+
+    assert ids == ["p1", "p2", "p3"]
+
+
 def test_pipeline_respects_top_k() -> None:
     """top_k 限制返回数量。"""
 

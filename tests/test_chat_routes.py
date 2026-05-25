@@ -9,6 +9,7 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR / "backend"))
 
 from app.api.dependencies import get_campus_agent
+from app.config import settings
 from app.main import create_app
 from app.models.schemas import (
     ChatResponse,
@@ -212,21 +213,19 @@ def test_cors_preflight_allows_configured_frontend_origin() -> None:
     """Answer CORS preflight requests for the configured frontend origin."""
 
     client = _build_client()
+    origin = settings.cors_origins[0]
 
     response = client.options(
         "/chat/messages",
         headers={
-            "Origin": "http://localhost:5173",
+            "Origin": origin,
             "Access-Control-Request-Method": "POST",
             "Access-Control-Request-Headers": "content-type",
         },
     )
 
     assert response.status_code == 200
-    assert (
-        response.headers["access-control-allow-origin"]
-        == "http://localhost:5173"
-    )
+    assert response.headers["access-control-allow-origin"] == origin
 
 
 def test_stream_chat_sets_anti_buffering_headers() -> None:

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class BuildIndexRequest(BaseModel):
@@ -157,12 +157,122 @@ class RecoItemModel(BaseModel):
     board: str
     reco_score: float
     reason: str | None = None
+    content: str | None = None
+    author_name: str | None = None
+    author_user_id: str | None = None
+    like_count: int = 0
+    comment_count: int = 0
+    liked_by_me: bool = False
+    created_at: str | None = None
 
 
 class RecommendationResponse(BaseModel):
     """Collection of recommendation items."""
 
     items: list[RecoItemModel] = Field(default_factory=list)
+
+
+class PostEventItem(BaseModel):
+    """One frontend post behavior event used by recommendation."""
+
+    post_id: str = Field(min_length=1, max_length=100)
+    event_type: Literal["impression", "read", "comment_open", "like"]
+    scene: str = Field(default="feed", min_length=1, max_length=50)
+    dwell_ms: int | None = Field(default=None, ge=0)
+
+
+class PostEventBatchRequest(BaseModel):
+    """Batch payload for post behavior tracking."""
+
+    events: list[PostEventItem] = Field(min_length=1, max_length=50)
+
+
+class PostEventBatchResponse(BaseModel):
+    """Accepted post behavior event count."""
+
+    accepted_count: int
+
+
+class PostDetailResponse(BaseModel):
+    """Single post detail returned to the frontend placeholder page."""
+
+    post_id: str
+    title: str
+    board: str
+    content: str
+    author_name: str
+    author_user_id: str | None = None
+    created_at: str
+    like_count: int = 0
+    comment_count: int = 0
+    liked_by_me: bool = False
+
+
+class PostCreateRequest(BaseModel):
+    """Payload for publishing a user-created post."""
+
+    title: str = Field(min_length=1, max_length=40)
+    content: str = Field(min_length=1, max_length=1500)
+    board: str = Field(min_length=1, max_length=50)
+
+    @field_validator("title", "content", "board")
+    @classmethod
+    def strip_required_text(cls, value: str) -> str:
+        """发布字段按去除首尾空白后的内容做非空校验。"""
+
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("字段不能为空。")
+        return stripped
+
+
+class PostInteractionResponse(BaseModel):
+    """Latest interaction state after a post action."""
+
+    post_id: str
+    like_count: int
+    comment_count: int
+    liked_by_me: bool
+
+
+class PostCommentCreateRequest(BaseModel):
+    """Payload for creating a top-level comment or one-level reply."""
+
+    content: str = Field(min_length=1, max_length=1000)
+    parent_comment_id: str | None = Field(default=None, max_length=100)
+
+
+class PostCommentResponse(BaseModel):
+    """One post comment, optionally containing one-level replies."""
+
+    comment_id: str
+    post_id: str
+    parent_comment_id: str | None = None
+    author_name: str
+    content: str
+    created_at: str
+    like_count: int = 0
+    liked_by_me: bool = False
+    reply_count: int = 0
+    replies: list["PostCommentResponse"] = Field(default_factory=list)
+    post_comment_count: int | None = None
+
+
+class PostCommentListResponse(BaseModel):
+    """Collection of comments for one post."""
+
+    post_id: str
+    sort: Literal["default", "latest"]
+    items: list[PostCommentResponse] = Field(default_factory=list)
+
+
+class PostCommentInteractionResponse(BaseModel):
+    """Latest interaction state after a comment action."""
+
+    comment_id: str
+    post_id: str
+    like_count: int
+    liked_by_me: bool
 
 
 class LeaderboardItemModel(BaseModel):

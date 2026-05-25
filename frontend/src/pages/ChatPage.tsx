@@ -2,6 +2,7 @@
 // 布局：主聊天（左）+ 排行榜面板（右），窄屏堆叠为单列。
 
 import { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { ChatInput } from '../features/chat/ChatInput'
 import { MessageList } from '../features/chat/MessageList'
 import { useChat } from '../features/chat/useChat'
@@ -9,16 +10,25 @@ import { LeaderboardPanel } from '../features/leaderboard/LeaderboardPanel'
 import { useSettings } from '../features/settings/useSettings'
 
 export function ChatPage() {
+  const [searchParams] = useSearchParams()
+  const draft = searchParams.get('draft') ?? ''
   const { settings } = useSettings()
   const { messages, isSending, error, send, reset } = useChat({
     apiBaseUrl: settings.apiBaseUrl,
     userId: settings.userId,
   })
   const bodyRef = useRef<HTMLDivElement>(null)
-  // 排行榜点击时灌给 ChatInput 的预填文本；nonce 让同一文本多次触发也能重灌。
+  // 排行榜点击 / URL ?draft= 时灌给 ChatInput 的预填文本；nonce 让同一文本多次触发也能重灌。
   const [prefill, setPrefill] = useState<{ value: string; nonce: number } | null>(
     null,
   )
+
+  // URL 带 ?draft= 时把问题预填进输入框（不自动发送）。
+  useEffect(() => {
+    if (draft) {
+      setPrefill((prev) => ({ value: draft, nonce: (prev?.nonce ?? 0) + 1 }))
+    }
+  }, [draft])
 
   // 新消息到达时把对话区滚动到底部。
   useEffect(() => {

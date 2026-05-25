@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fetchHealth, sendMessage } from './chatApi'
+import {
+  fetchHealth,
+  fetchHotQuestions,
+  fetchRecommendations,
+  sendMessage,
+} from './chatApi'
 import { ApiError } from './client'
 
 interface FakeResponseInit {
@@ -112,5 +117,155 @@ describe('fetchHealth', () => {
 
     expect(health.status).toBe('ok')
     expect(fetchMock.mock.calls[0][0]).toBe('http://api.test/health')
+  })
+})
+
+describe('fetchHotQuestions', () => {
+  it('请求热点问题接口并返回列表', async () => {
+    const fetchMock = fakeFetch({
+      items: [
+        { question: '食堂几点关门？', count: 3 },
+        { question: '宿舍报修怎么申请？', count: 2 },
+      ],
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await fetchHotQuestions('http://api.test/', 10)
+
+    expect(result.items).toHaveLength(2)
+    expect(result.items[0]).toEqual({ question: '食堂几点关门？', count: 3 })
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'http://api.test/qa/hot-questions?limit=10',
+    )
+  })
+
+  it('热点问题接口错误时透传 ApiError', async () => {
+    vi.stubGlobal(
+      'fetch',
+      fakeFetch({ detail: '热点统计暂不可用' }, { ok: false, status: 503 }),
+    )
+
+    await expect(fetchHotQuestions('http://api.test', 5)).rejects.toMatchObject({
+      status: 503,
+      message: '热点统计暂不可用',
+    })
+  })
+})
+
+
+describe('fetchRecommendations', () => {
+  it('按推荐契约组装请求并返回列表', async () => {
+    const fetchMock = fakeFetch({
+      items: [
+        {
+          post_id: 'post-1',
+          title: '宿舍报修怎么申请？',
+          board: 'dorm',
+          reco_score: 0.87,
+          reason: '根据你的搜索与阅读兴趣推荐',
+          content: '宿舍报修正文',
+          author_name: '宿舍互助员',
+          like_count: 73,
+          comment_count: 12,
+          liked_by_me: true,
+          created_at: '2026-05-23T00:00:00Z',
+        },
+      ],
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await fetchRecommendations('http://api.test/', {
+      userId: 'web-1',
+      limit: 10,
+      scene: 'feed',
+    })
+
+    expect(result.items).toHaveLength(1)
+    expect(result.items[0]).toEqual({
+      post_id: 'post-1',
+      title: '宿舍报修怎么申请？',
+      board: 'dorm',
+      reco_score: 0.87,
+      reason: '根据你的搜索与阅读兴趣推荐',
+      content: '宿舍报修正文',
+      author_name: '宿舍互助员',
+      like_count: 73,
+      comment_count: 12,
+      liked_by_me: true,
+      created_at: '2026-05-23T00:00:00Z',
+    })
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'http://api.test/reco/recommendations?user_id=web-1&limit=10&scene=feed&sort=recommended',
+    )
+  })
+
+  it('未传参数时使用默认 limit 和 scene', async () => {
+    const fetchMock = fakeFetch({ items: [] })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await fetchRecommendations('http://api.test', { userId: '' })
+
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'http://api.test/reco/recommendations?limit=10&scene=feed&sort=recommended',
+    )
+  })
+
+  it('传入 hot 排序时拼接 sort 参数', async () => {
+    const fetchMock = fakeFetch({ items: [] })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await fetchRecommendations('http://api.test', {
+      userId: 'web-1',
+      sort: 'hot',
+    })
+
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'http://api.test/reco/recommendations?user_id=web-1&limit=10&scene=feed&sort=hot',
+    )
+  })
+
+  it('传入 latest 排序时拼接 sort 参数', async () => {
+    const fetchMock = fakeFetch({ items: [] })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await fetchRecommendations('http://api.test', {
+      userId: 'web-1',
+      sort: 'latest',
+    })
+
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'http://api.test/reco/recommendations?user_id=web-1&limit=10&scene=feed&sort=latest',
+    )
+  })
+
+  it('开启已消费过滤调试参数时拼接 disable_consumed_filter', async () => {
+    const fetchMock = fakeFetch({ items: [] })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await fetchRecommendations('http://api.test', {
+      userId: 'web-1',
+      disableConsumedFilter: true,
+    })
+
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'http://api.test/reco/recommendations?user_id=web-1&limit=10&scene=feed&sort=recommended&disable_consumed_filter=true',
+    )
+  })
+
+  it('推荐接口错误时透传 ApiError', async () => {
+    vi.stubGlobal(
+      'fetch',
+      fakeFetch(
+        { detail: '推荐服务尚未接入真实数据，请稍后再试。' },
+        { ok: false, status: 503 },
+      ),
+    )
+
+    await expect(
+      fetchRecommendations('http://api.test', { userId: 'web-1' }),
+    ).rejects.toMatchObject({
+      status: 503,
+      message: '推荐服务尚未接入真实数据，请稍后再试。',
+    })
   })
 })

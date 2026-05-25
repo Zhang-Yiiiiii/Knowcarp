@@ -32,3 +32,103 @@ export interface HealthResponse {
   status: string
   environment: string
 }
+
+/** GET /qa/hot-questions 的单条热点问题。 */
+export interface HotQuestionItem {
+  question: string
+  count: number
+}
+
+/** GET /qa/hot-questions 的响应体。 */
+export interface HotQuestionResponse {
+  items: HotQuestionItem[]
+}
+
+/** GET /reco/recommendations 的单条推荐帖子。 */
+export interface RecommendationItem {
+  post_id: string
+  title: string
+  board: string
+  reco_score: number
+  reason: string | null
+  content?: string | null
+  author_name?: string | null
+  author_user_id?: string | null
+  like_count?: number
+  comment_count?: number
+  liked_by_me?: boolean
+  created_at?: string | null
+}
+
+/** GET /reco/recommendations 的响应体。 */
+export interface RecommendationResponse {
+  items: RecommendationItem[]
+}
+
+/** 点赞 / 取消点赞后的最新互动状态。 */
+export interface PostInteractionResponse {
+  post_id: string
+  like_count: number
+  comment_count: number
+  liked_by_me: boolean
+}
+
+/** POST /posts 的请求体。 */
+export interface PostCreatePayload {
+  title: string
+  content: string
+  board: string
+}
+
+/** 单帖详情和发布成功后的响应体。 */
+export interface PostDetailResponse {
+  post_id: string
+  title: string
+  board: string
+  content: string
+  author_name: string
+  author_user_id?: string | null
+  created_at: string
+  like_count: number
+  comment_count: number
+  liked_by_me: boolean
+}
+
+export type PostEventType = 'impression' | 'read' | 'comment_open' | 'like'
+
+/** POST /posts/events 的响应体。 */
+export interface PostEventBatchResponse {
+  accepted_count: number
+}
+
+export type PostCommentSort = 'default' | 'latest'
+
+/** 帖子评论或一层回复。 */
+export interface PostCommentResponse {
+  comment_id: string
+  post_id: string
+  parent_comment_id: string | null
+  author_name: string
+  content: string
+  created_at: string
+  like_count: number
+  liked_by_me: boolean
+  reply_count: number
+  replies: PostCommentResponse[]
+  post_comment_count?: number | null
+}
+
+/** GET /posts/{post_id}/comments 的响应体。 */
+export interface PostCommentListResponse {
+  post_id: string
+  sort: PostCommentSort
+  items: PostCommentResponse[]
+}
+
+/** 评论点赞 / 取消点赞后的最新状态。 */
+export interface PostCommentInteractionResponse {
+  comment_id: string
+  post_id: string
+  like_count: number
+  liked_by_me: boolean
+}

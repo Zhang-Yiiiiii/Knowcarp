@@ -1,0 +1,1109 @@
+"""SQLite persistence for minimal post feed and post interactions."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import UTC, datetime
+import json
+from pathlib import Path
+from sqlite3 import Connection, Row, connect
+from uuid import uuid4
+
+from app.config import Settings, settings
+
+
+@dataclass(frozen=True)
+class PostRecord:
+    """A post row with user-specific interaction state."""
+
+    post_id: str
+    board: str
+    title: str
+    content: str
+    author_name: str
+    author_user_id: str | None
+    created_at: str
+    like_count: int
+    comment_count: int
+    liked_by_me: bool
+
+
+@dataclass(frozen=True)
+class PostInteractionState:
+    """Latest counters after a post interaction."""
+
+    post_id: str
+    like_count: int
+    comment_count: int
+    liked_by_me: bool
+
+
+@dataclass(frozen=True)
+class PostCommentRecord:
+    """A post comment row with user-specific liked state and replies."""
+
+    comment_id: str
+    post_id: str
+    parent_comment_id: str | None
+    author_name: str
+    content: str
+    created_at: str
+    like_count: int
+    liked_by_me: bool
+    reply_count: int
+    replies: list["PostCommentRecord"]
+    post_comment_count: int | None = None
+
+
+@dataclass(frozen=True)
+class PostCommentInteractionState:
+    """Latest counters after a comment interaction."""
+
+    comment_id: str
+    post_id: str
+    like_count: int
+    liked_by_me: bool
+
+
+@dataclass(frozen=True)
+class PostEventRecord:
+    """A tracked post behavior event used by online recommendation."""
+
+    post_id: str
+    user_id: str
+    event_type: str
+    scene: str
+    dwell_ms: int | None
+    created_at: str
+
+
+@dataclass(frozen=True)
+class SeedData:
+    """Post and comment seed rows loaded from the configured JSON file."""
+
+    posts: list[tuple[str, str, str, str, str, str, int, int]]
+    comments: list[tuple[str, str, str | None, str, str, str, int]]
+
+
+class PostStore:
+    """Persist the MVP post list, detail records, and likes in SQLite."""
+
+    def __init__(self, config: Settings = settings) -> None:
+        """Store runtime configuration for database connections."""
+
+        self._config = config
+        self._schema_ready = False
+
+    def list_posts(self, *, user_id: str | None = None, limit: int = 10) -> list[PostRecord]:
+        """Return posts ordered for the feed with per-user liked state."""
+
+        self._ensure_schema()
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT posts.post_id, posts.board, posts.title, posts.content,
+                       posts.author_name, posts.author_user_id,
+                       posts.created_at, posts.like_count,
+                       (
+                           SELECT COUNT(*)
+                           FROM post_comments AS comments
+                           WHERE comments.post_id = posts.post_id
+                       ) AS comment_count,
+                       CASE
+                           WHEN ? IS NOT NULL AND likes.user_id IS NOT NULL THEN 1
+                           ELSE 0
+                       END AS liked_by_me
+                FROM posts
+                LEFT JOIN post_likes AS likes
+                    ON likes.post_id = posts.post_id
+                   AND likes.user_id = ?
+                ORDER BY posts.created_at DESC, posts.like_count DESC, posts.post_id ASC
+                LIMIT ?
+                """,
+                (user_id, user_id, max(1, int(limit))),
+            ).fetchall()
+        return [self._row_to_post(row) for row in rows]
+
+    def list_hot_posts(
+        self, *, user_id: str | None = None, limit: int = 10
+    ) -> list[tuple[PostRecord, int]]:
+        """按点赞、阅读全文和评论的加权热度返回帖子。"""
+
+        self._ensure_schema()
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT posts.post_id, posts.board, posts.title, posts.content,
+                       posts.author_name, posts.author_user_id,
+                       posts.created_at, posts.like_count,
+                       (
+                           SELECT COUNT(*)
+                           FROM post_comments AS comments
+                           WHERE comments.post_id = posts.post_id
+                       ) AS comment_count,
+                       CASE
+                           WHEN ? IS NOT NULL AND likes.user_id IS NOT NULL THEN 1
+                           ELSE 0
+                       END AS liked_by_me,
+                       (
+                           posts.like_count * 3
+                           + (
+                               SELECT COUNT(*)
+                               FROM post_events AS events
+                               WHERE events.post_id = posts.post_id
+                                 AND events.event_type = 'read'
+                           ) * 2
+                           + (
+                               SELECT COUNT(*)
+                               FROM post_comments AS comments
+                               WHERE comments.post_id = posts.post_id
+                           ) * 4
+                       ) AS hot_score
+                FROM posts
+                LEFT JOIN post_likes AS likes
+                    ON likes.post_id = posts.post_id
+                   AND likes.user_id = ?
+                ORDER BY hot_score DESC, posts.like_count DESC,
+                         comment_count DESC, posts.created_at DESC,
+                         posts.post_id ASC
+                LIMIT ?
+                """,
+                (user_id, user_id, max(1, int(limit))),
+            ).fetchall()
+        return [(self._row_to_post(row), int(row["hot_score"])) for row in rows]
+
+    def get_post(self, post_id: str, *, user_id: str | None = None) -> PostRecord | None:
+        """Return one post with per-user liked state, or None when missing."""
+
+        self._ensure_schema()
+        with self._connect() as connection:
+            row = connection.execute(
+                """
+                SELECT posts.post_id, posts.board, posts.title, posts.content,
+                       posts.author_name, posts.author_user_id,
+                       posts.created_at, posts.like_count,
+                       (
+                           SELECT COUNT(*)
+                           FROM post_comments AS comments
+                           WHERE comments.post_id = posts.post_id
+                       ) AS comment_count,
+                       CASE
+                           WHEN ? IS NOT NULL AND likes.user_id IS NOT NULL THEN 1
+                           ELSE 0
+                       END AS liked_by_me
+                FROM posts
+                LEFT JOIN post_likes AS likes
+                    ON likes.post_id = posts.post_id
+                   AND likes.user_id = ?
+                WHERE posts.post_id = ?
+                """,
+                (user_id, user_id, post_id),
+            ).fetchone()
+        return self._row_to_post(row) if row is not None else None
+
+    def create_post(
+        self,
+        *,
+        user_id: str,
+        board: str,
+        title: str,
+        content: str,
+    ) -> PostRecord:
+        """创建用户发布的帖子，并返回可直接给接口层使用的记录。"""
+
+        self._ensure_schema()
+        safe_user_id = user_id.strip()
+        post_id = f"post-{uuid4().hex[:16]}"
+        now = datetime.now(UTC).isoformat()
+        with self._connect() as connection:
+            connection.execute(
+                """
+                INSERT INTO posts (
+                    post_id, board, title, content, author_name,
+                    author_user_id, created_at, like_count, comment_count
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0)
+                """,
+                (
+                    post_id,
+                    board.strip(),
+                    title.strip(),
+                    content.strip(),
+                    self._author_name_for_user(safe_user_id),
+                    safe_user_id,
+                    now,
+                ),
+            )
+
+        post = self.get_post(post_id, user_id=safe_user_id)
+        if post is None:
+            raise RuntimeError("Created post could not be loaded.")
+        return post
+
+    def delete_post(self, post_id: str, *, user_id: str) -> str:
+        """仅允许作者删除帖子；返回 deleted / forbidden / missing。"""
+
+        self._ensure_schema()
+        safe_user_id = user_id.strip()
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT author_user_id FROM posts WHERE post_id = ?",
+                (post_id,),
+            ).fetchone()
+            if row is None:
+                return "missing"
+            author_user_id = row["author_user_id"]
+            if author_user_id is None or str(author_user_id) != safe_user_id:
+                return "forbidden"
+            connection.execute("DELETE FROM posts WHERE post_id = ?", (post_id,))
+        return "deleted"
+
+    def like_post(self, post_id: str, *, user_id: str) -> PostInteractionState | None:
+        """Like one post for a user and return the latest counters."""
+
+        self._ensure_schema()
+        now = datetime.now(UTC).isoformat()
+        with self._connect() as connection:
+            if not self._post_exists(connection, post_id):
+                return None
+            cursor = connection.execute(
+                """
+                INSERT OR IGNORE INTO post_likes (post_id, user_id, created_at)
+                VALUES (?, ?, ?)
+                """,
+                (post_id, user_id, now),
+            )
+            if cursor.rowcount:
+                connection.execute(
+                    """
+                    UPDATE posts
+                    SET like_count = like_count + 1
+                    WHERE post_id = ?
+                    """,
+                    (post_id,),
+                )
+            return self._interaction_state(connection, post_id, user_id)
+
+    def unlike_post(self, post_id: str, *, user_id: str) -> PostInteractionState | None:
+        """Remove one user's like and return the latest counters."""
+
+        self._ensure_schema()
+        with self._connect() as connection:
+            if not self._post_exists(connection, post_id):
+                return None
+            cursor = connection.execute(
+                """
+                DELETE FROM post_likes
+                WHERE post_id = ? AND user_id = ?
+                """,
+                (post_id, user_id),
+            )
+            if cursor.rowcount:
+                connection.execute(
+                    """
+                    UPDATE posts
+                    SET like_count = MAX(0, like_count - 1)
+                    WHERE post_id = ?
+                    """,
+                    (post_id,),
+                )
+            return self._interaction_state(connection, post_id, user_id)
+
+    def list_comments(
+        self,
+        post_id: str,
+        *,
+        user_id: str | None = None,
+        sort: str = "default",
+    ) -> list[PostCommentRecord] | None:
+        """Return top-level comments with one-level replies for a post."""
+
+        self._ensure_schema()
+        with self._connect() as connection:
+            if not self._post_exists(connection, post_id):
+                return None
+            top_rows = connection.execute(
+                self._comment_select_sql(where="comments.post_id = ? AND comments.parent_comment_id IS NULL")
+                + self._comment_order_sql(sort),
+                (user_id, user_id, post_id),
+            ).fetchall()
+            comments: list[PostCommentRecord] = []
+            for row in top_rows:
+                replies = connection.execute(
+                    self._comment_select_sql(where="comments.parent_comment_id = ?")
+                    + self._comment_order_sql(sort),
+                    (user_id, user_id, str(row["comment_id"])),
+                ).fetchall()
+                comments.append(
+                    self._row_to_comment(
+                        row,
+                        replies=[self._row_to_comment(reply, replies=[]) for reply in replies],
+                    )
+                )
+        return comments
+
+    def create_comment(
+        self,
+        post_id: str,
+        *,
+        user_id: str,
+        content: str,
+        parent_comment_id: str | None = None,
+    ) -> PostCommentRecord | None:
+        """Create a top-level comment or one-level reply."""
+
+        self._ensure_schema()
+        now = datetime.now(UTC).isoformat()
+        safe_content = content.strip()
+        comment_id = f"comment-{uuid4().hex[:16]}"
+        with self._connect() as connection:
+            if not self._post_exists(connection, post_id):
+                return None
+            if parent_comment_id is not None:
+                parent = self._comment_row(connection, parent_comment_id)
+                if parent is None or str(parent["post_id"]) != post_id:
+                    return None
+                if parent["parent_comment_id"] is not None:
+                    raise ValueError("回复只能挂在主评论下。")
+            connection.execute(
+                """
+                INSERT INTO post_comments (
+                    comment_id, post_id, parent_comment_id, author_name,
+                    content, created_at, like_count
+                ) VALUES (?, ?, ?, ?, ?, ?, 0)
+                """,
+                (
+                    comment_id,
+                    post_id,
+                    parent_comment_id,
+                    self._author_name_for_user(user_id),
+                    safe_content,
+                    now,
+                ),
+            )
+            connection.execute(
+                """
+                UPDATE posts
+                SET comment_count = comment_count + 1
+                WHERE post_id = ?
+                """,
+                (post_id,),
+            )
+            row = self._comment_row(connection, comment_id, user_id=user_id)
+            return self._row_to_comment(
+                row,
+                replies=[],
+                post_comment_count=self._actual_comment_count(connection, post_id),
+            )
+
+    def like_comment(
+        self, post_id: str, comment_id: str, *, user_id: str
+    ) -> PostCommentInteractionState | None:
+        """Like one comment for a user and return latest counters."""
+
+        self._ensure_schema()
+        now = datetime.now(UTC).isoformat()
+        with self._connect() as connection:
+            if self._comment_row(connection, comment_id, post_id=post_id) is None:
+                return None
+            cursor = connection.execute(
+                """
+                INSERT OR IGNORE INTO post_comment_likes (comment_id, user_id, created_at)
+                VALUES (?, ?, ?)
+                """,
+                (comment_id, user_id, now),
+            )
+            if cursor.rowcount:
+                connection.execute(
+                    """
+                    UPDATE post_comments
+                    SET like_count = like_count + 1
+                    WHERE comment_id = ?
+                    """,
+                    (comment_id,),
+                )
+            return self._comment_interaction_state(connection, comment_id, user_id)
+
+    def unlike_comment(
+        self, post_id: str, comment_id: str, *, user_id: str
+    ) -> PostCommentInteractionState | None:
+        """Remove one user's comment like and return latest counters."""
+
+        self._ensure_schema()
+        with self._connect() as connection:
+            if self._comment_row(connection, comment_id, post_id=post_id) is None:
+                return None
+            cursor = connection.execute(
+                """
+                DELETE FROM post_comment_likes
+                WHERE comment_id = ? AND user_id = ?
+                """,
+                (comment_id, user_id),
+            )
+            if cursor.rowcount:
+                connection.execute(
+                    """
+                    UPDATE post_comments
+                    SET like_count = MAX(0, like_count - 1)
+                    WHERE comment_id = ?
+                    """,
+                    (comment_id,),
+                )
+            return self._comment_interaction_state(connection, comment_id, user_id)
+
+    def record_post_events(self, user_id: str, events: list[dict]) -> int | None:
+        """Persist frontend post behavior events for a stable user.
+
+        返回 None 表示至少一个帖子不存在；调用方可转为 404，避免推荐数据里
+        出现孤立行为记录。
+        """
+
+        self._ensure_schema()
+        safe_user_id = user_id.strip()
+        now = datetime.now(UTC).isoformat()
+        with self._connect() as connection:
+            for event in events:
+                if not self._post_exists(connection, str(event["post_id"])):
+                    return None
+            for event in events:
+                connection.execute(
+                    """
+                    INSERT INTO post_events (
+                        event_id, post_id, user_id, event_type, scene,
+                        dwell_ms, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        f"post-event-{uuid4().hex[:16]}",
+                        str(event["post_id"]),
+                        safe_user_id,
+                        str(event["event_type"]),
+                        str(event.get("scene") or "feed"),
+                        event.get("dwell_ms"),
+                        now,
+                    ),
+                )
+        return len(events)
+
+    def consumed_post_ids(self, user_id: str) -> set[str]:
+        """Return posts consumed enough to filter from recommendations."""
+
+        self._ensure_schema()
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT DISTINCT post_id
+                FROM post_events
+                WHERE user_id = ?
+                  AND event_type IN ('read', 'comment_open', 'like')
+                """,
+                (user_id,),
+            ).fetchall()
+        return {str(row["post_id"]) for row in rows}
+
+    def behavior_events(self, user_id: str) -> list[PostEventRecord]:
+        """Return tracked behavior events for one user in write order."""
+
+        self._ensure_schema()
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT post_id, user_id, event_type, scene, dwell_ms, created_at
+                FROM post_events
+                WHERE user_id = ?
+                ORDER BY created_at ASC, event_id ASC
+                """,
+                (user_id,),
+            ).fetchall()
+        return [
+            PostEventRecord(
+                post_id=str(row["post_id"]),
+                user_id=str(row["user_id"]),
+                event_type=str(row["event_type"]),
+                scene=str(row["scene"]),
+                dwell_ms=row["dwell_ms"],
+                created_at=str(row["created_at"]),
+            )
+            for row in rows
+        ]
+
+    def event_user_ids(self) -> set[str]:
+        """Return users that have tracked post behavior events."""
+
+        self._ensure_schema()
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT DISTINCT user_id FROM post_events"
+            ).fetchall()
+        return {str(row["user_id"]) for row in rows}
+
+    def _ensure_schema(self) -> None:
+        """Create post tables and seed demo campus posts once per process."""
+
+        if self._schema_ready:
+            return
+
+        with self._connect() as connection:
+            connection.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS posts (
+                    post_id TEXT PRIMARY KEY,
+                    board TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    author_name TEXT NOT NULL,
+                    author_user_id TEXT,
+                    created_at TEXT NOT NULL,
+                    like_count INTEGER NOT NULL DEFAULT 0,
+                    comment_count INTEGER NOT NULL DEFAULT 0
+                );
+
+                CREATE TABLE IF NOT EXISTS post_likes (
+                    post_id TEXT NOT NULL,
+                    user_id TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY (post_id, user_id),
+                    FOREIGN KEY(post_id)
+                        REFERENCES posts(post_id)
+                        ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS post_comments (
+                    comment_id TEXT PRIMARY KEY,
+                    post_id TEXT NOT NULL,
+                    parent_comment_id TEXT,
+                    author_name TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    like_count INTEGER NOT NULL DEFAULT 0,
+                    FOREIGN KEY(post_id)
+                        REFERENCES posts(post_id)
+                        ON DELETE CASCADE,
+                    FOREIGN KEY(parent_comment_id)
+                        REFERENCES post_comments(comment_id)
+                        ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS post_comment_likes (
+                    comment_id TEXT NOT NULL,
+                    user_id TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY (comment_id, user_id),
+                    FOREIGN KEY(comment_id)
+                        REFERENCES post_comments(comment_id)
+                        ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS post_events (
+                    event_id TEXT PRIMARY KEY,
+                    post_id TEXT NOT NULL,
+                    user_id TEXT NOT NULL,
+                    event_type TEXT NOT NULL,
+                    scene TEXT NOT NULL,
+                    dwell_ms INTEGER,
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY(post_id)
+                        REFERENCES posts(post_id)
+                        ON DELETE CASCADE
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_posts_feed_order
+                ON posts(created_at DESC, like_count DESC);
+
+                CREATE INDEX IF NOT EXISTS idx_post_comments_post_parent
+                ON post_comments(post_id, parent_comment_id, like_count DESC, created_at DESC);
+
+                CREATE INDEX IF NOT EXISTS idx_post_events_user_type_post
+                ON post_events(user_id, event_type, post_id);
+
+                CREATE INDEX IF NOT EXISTS idx_post_events_type_post
+                ON post_events(event_type, post_id);
+                """
+            )
+            self._ensure_post_author_user_id_column(connection)
+            seed_data = self._load_seed_data()
+            inserted_post_ids = self._seed_posts(connection, seed_data.posts)
+            self._seed_comments_for_posts(connection, inserted_post_ids, seed_data.comments)
+
+        self._schema_ready = True
+
+    def _seed_posts(
+        self,
+        connection: Connection,
+        seed_rows: list[tuple[str, str, str, str, str, str, int, int]],
+    ) -> dict[str, str]:
+        """按 post_id 写入新种子帖，并刷新字段已变化的旧种子帖。"""
+
+        inserted_post_ids: dict[str, str] = {}
+        for row in seed_rows:
+            post_id, board, title, content, author_name, created_at, like_count, comment_count = row
+            existing = self._post_seed_row(connection, post_id)
+            if existing is not None:
+                if self._seed_post_changed(existing, row):
+                    connection.execute(
+                        """
+                        UPDATE posts
+                        SET board = ?,
+                            title = ?,
+                            content = ?,
+                            author_name = ?,
+                            author_user_id = NULL,
+                            created_at = ?,
+                            like_count = ?,
+                            comment_count = ?
+                        WHERE post_id = ?
+                        """,
+                        (
+                            board,
+                            title,
+                            content,
+                            author_name,
+                            created_at,
+                            like_count,
+                            comment_count,
+                            post_id,
+                        ),
+                    )
+                continue
+            connection.execute(
+                """
+                INSERT INTO posts (
+                    post_id, board, title, content, author_name,
+                    author_user_id, created_at, like_count, comment_count
+                ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)
+                """,
+                (
+                    post_id,
+                    board,
+                    title,
+                    content,
+                    author_name,
+                    created_at,
+                    like_count,
+                    comment_count,
+                ),
+            )
+            inserted_post_ids[post_id] = post_id
+        return inserted_post_ids
+
+    def _seed_comments_for_posts(
+        self,
+        connection: Connection,
+        inserted_post_ids: dict[str, str],
+        seed_rows: list[tuple[str, str, str | None, str, str, str, int]],
+    ) -> None:
+        """Insert demo comments only for posts inserted during this schema pass."""
+
+        if not inserted_post_ids:
+            return
+
+        comment_id_map: dict[str, str] = {}
+        for row in seed_rows:
+            comment_id, post_id, parent_comment_id, author_name, content, created_at, like_count = row
+            actual_post_id = inserted_post_ids.get(post_id)
+            if actual_post_id is None:
+                continue
+            actual_comment_id = self._available_seed_id(
+                connection,
+                comment_id,
+                table="post_comments",
+                column="comment_id",
+            )
+            comment_id_map[comment_id] = actual_comment_id
+            connection.execute(
+                """
+                INSERT INTO post_comments (
+                    comment_id, post_id, parent_comment_id, author_name,
+                    content, created_at, like_count
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    actual_comment_id,
+                    actual_post_id,
+                    comment_id_map.get(parent_comment_id) if parent_comment_id is not None else None,
+                    author_name,
+                    content,
+                    created_at,
+                    like_count,
+                ),
+            )
+
+    def _post_seed_row(self, connection: Connection, post_id: str) -> Row | None:
+        """读取已有帖子行，用于和种子文件里的字段逐项比较。"""
+
+        return connection.execute(
+            """
+            SELECT post_id, board, title, content, author_name,
+                   author_user_id, created_at, like_count, comment_count
+            FROM posts
+            WHERE post_id = ?
+            """,
+            (post_id,),
+        ).fetchone()
+
+    def _ensure_post_author_user_id_column(self, connection: Connection) -> None:
+        """为旧 SQLite 库补齐帖子作者用户 ID 列。"""
+
+        columns = {
+            str(row["name"])
+            for row in connection.execute("PRAGMA table_info(posts)").fetchall()
+        }
+        if "author_user_id" not in columns:
+            connection.execute("ALTER TABLE posts ADD COLUMN author_user_id TEXT")
+
+    def _seed_post_changed(
+        self,
+        existing: Row,
+        seed_row: tuple[str, str, str, str, str, str, int, int],
+    ) -> bool:
+        """比较所有由种子文件托管的帖子基础字段。"""
+
+        post_id, board, title, content, author_name, created_at, like_count, comment_count = seed_row
+        return (
+            str(existing["post_id"]) != post_id
+            or str(existing["board"]) != board
+            or str(existing["title"]) != title
+            or str(existing["content"]) != content
+            or str(existing["author_name"]) != author_name
+            or str(existing["created_at"]) != created_at
+            or int(existing["like_count"]) != like_count
+            or int(existing["comment_count"]) != comment_count
+        )
+
+    def _available_seed_id(
+        self,
+        connection: Connection,
+        preferred_id: str,
+        *,
+        table: str,
+        column: str,
+    ) -> str:
+        """Return preferred ID or a deterministic suffixed ID when occupied."""
+
+        candidate = preferred_id
+        suffix = 2
+        while self._id_exists(connection, table=table, column=column, value=candidate):
+            candidate = f"{preferred_id}-seed-{suffix}"
+            suffix += 1
+        return candidate
+
+    def _id_exists(self, connection: Connection, *, table: str, column: str, value: str) -> bool:
+        """Return whether a known seed table already contains the given ID."""
+
+        if (table, column) not in {
+            ("posts", "post_id"),
+            ("post_comments", "comment_id"),
+        }:
+            raise ValueError("Unsupported seed ID lookup.")
+        row = connection.execute(
+            f"SELECT 1 FROM {table} WHERE {column} = ?",
+            (value,),
+        ).fetchone()
+        return row is not None
+
+    def _connect(self) -> Connection:
+        """Create one SQLite connection with row access enabled."""
+
+        database_path = self._config.app_sqlite_path
+        database_path.parent.mkdir(parents=True, exist_ok=True)
+        connection = connect(database_path)
+        connection.row_factory = Row
+        connection.execute("PRAGMA foreign_keys = ON")
+        return connection
+
+    def _load_seed_data(self) -> SeedData:
+        """Load demo posts and comments from the configured JSON seed file."""
+
+        path = self._config.post_seed_data_path
+        payload = self._read_seed_payload(path)
+        posts = self._parse_seed_posts(path, payload.get("posts"))
+        comments = self._parse_seed_comments(path, payload.get("comments"))
+        return SeedData(posts=posts, comments=comments)
+
+    def _read_seed_payload(self, path: Path) -> dict:
+        """Read and decode the JSON seed file with a path-rich error."""
+
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError as exc:
+            raise FileNotFoundError(f"Post seed data file not found: {path}") from exc
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"Invalid post seed JSON at {path}: {exc.msg}") from exc
+        if not isinstance(payload, dict):
+            raise ValueError(f"Post seed data at {path} must be a JSON object.")
+        return payload
+
+    def _parse_seed_posts(
+        self,
+        path: Path,
+        raw_posts: object,
+    ) -> list[tuple[str, str, str, str, str, str, int, int]]:
+        """Validate seed post objects and convert them to insert tuples."""
+
+        if not isinstance(raw_posts, list):
+            raise ValueError(f"Post seed data at {path} must contain a posts list.")
+        return [
+            (
+                self._seed_text(row, "posts", index, "post_id", path),
+                self._seed_text(row, "posts", index, "board", path),
+                self._seed_text(row, "posts", index, "title", path),
+                self._seed_text(row, "posts", index, "content", path),
+                self._seed_text(row, "posts", index, "author_name", path),
+                self._seed_text(row, "posts", index, "created_at", path),
+                self._seed_int(row, "posts", index, "like_count", path),
+                self._seed_int(row, "posts", index, "comment_count", path),
+            )
+            for index, row in enumerate(raw_posts)
+        ]
+
+    def _parse_seed_comments(
+        self,
+        path: Path,
+        raw_comments: object,
+    ) -> list[tuple[str, str, str | None, str, str, str, int]]:
+        """Validate seed comment objects and convert them to insert tuples."""
+
+        if not isinstance(raw_comments, list):
+            raise ValueError(f"Post seed data at {path} must contain a comments list.")
+        return [
+            (
+                self._seed_text(row, "comments", index, "comment_id", path),
+                self._seed_text(row, "comments", index, "post_id", path),
+                self._seed_optional_text(row, "comments", index, "parent_comment_id", path),
+                self._seed_text(row, "comments", index, "author_name", path),
+                self._seed_text(row, "comments", index, "content", path),
+                self._seed_text(row, "comments", index, "created_at", path),
+                self._seed_int(row, "comments", index, "like_count", path),
+            )
+            for index, row in enumerate(raw_comments)
+        ]
+
+    def _seed_text(
+        self,
+        row: object,
+        section: str,
+        index: int,
+        key: str,
+        path: Path,
+    ) -> str:
+        """Read a required string field from one seed object."""
+
+        mapping = self._seed_mapping(row, section, index, path)
+        value = mapping.get(key)
+        if not isinstance(value, str) or not value:
+            raise ValueError(f"Post seed {section}[{index}].{key} at {path} must be a non-empty string.")
+        return value
+
+    def _seed_optional_text(
+        self,
+        row: object,
+        section: str,
+        index: int,
+        key: str,
+        path: Path,
+    ) -> str | None:
+        """Read an optional string field from one seed object."""
+
+        mapping = self._seed_mapping(row, section, index, path)
+        value = mapping.get(key)
+        if value is None:
+            return None
+        if not isinstance(value, str) or not value:
+            raise ValueError(f"Post seed {section}[{index}].{key} at {path} must be null or a non-empty string.")
+        return value
+
+    def _seed_int(
+        self,
+        row: object,
+        section: str,
+        index: int,
+        key: str,
+        path: Path,
+    ) -> int:
+        """Read a non-negative integer field from one seed object."""
+
+        mapping = self._seed_mapping(row, section, index, path)
+        value = mapping.get(key)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ValueError(f"Post seed {section}[{index}].{key} at {path} must be a non-negative integer.")
+        return value
+
+    def _seed_mapping(self, row: object, section: str, index: int, path: Path) -> dict:
+        """Return one seed item as a mapping or raise a targeted error."""
+
+        if not isinstance(row, dict):
+            raise ValueError(f"Post seed {section}[{index}] at {path} must be an object.")
+        return row
+
+    def _post_exists(self, connection: Connection, post_id: str) -> bool:
+        """Return whether the post exists."""
+
+        row = connection.execute(
+            "SELECT 1 FROM posts WHERE post_id = ?",
+            (post_id,),
+        ).fetchone()
+        return row is not None
+
+    def _interaction_state(
+        self, connection: Connection, post_id: str, user_id: str
+    ) -> PostInteractionState:
+        """Read counters and liked state for one post/user pair."""
+
+        row = connection.execute(
+            """
+            SELECT posts.post_id, posts.like_count, posts.comment_count,
+                   (
+                       SELECT COUNT(*)
+                       FROM post_comments AS comments
+                       WHERE comments.post_id = posts.post_id
+                   ) AS actual_comment_count,
+                   CASE WHEN likes.user_id IS NOT NULL THEN 1 ELSE 0 END AS liked_by_me
+            FROM posts
+            LEFT JOIN post_likes AS likes
+                ON likes.post_id = posts.post_id
+               AND likes.user_id = ?
+            WHERE posts.post_id = ?
+            """,
+            (user_id, post_id),
+        ).fetchone()
+        return PostInteractionState(
+            post_id=str(row["post_id"]),
+            like_count=int(row["like_count"]),
+            comment_count=int(row["actual_comment_count"]),
+            liked_by_me=bool(row["liked_by_me"]),
+        )
+
+    def _comment_select_sql(self, *, where: str) -> str:
+        """Build the shared comment select with per-user liked state."""
+
+        return f"""
+            SELECT comments.comment_id, comments.post_id, comments.parent_comment_id,
+                   comments.author_name, comments.content, comments.created_at,
+                   comments.like_count,
+                   CASE
+                       WHEN ? IS NOT NULL AND likes.user_id IS NOT NULL THEN 1
+                       ELSE 0
+                   END AS liked_by_me,
+                   (
+                       SELECT COUNT(*)
+                       FROM post_comments AS replies
+                       WHERE replies.parent_comment_id = comments.comment_id
+                   ) AS reply_count
+            FROM post_comments AS comments
+            LEFT JOIN post_comment_likes AS likes
+                ON likes.comment_id = comments.comment_id
+               AND likes.user_id = ?
+            WHERE {where}
+        """
+
+    def _comment_order_sql(self, sort: str) -> str:
+        """Return comment ordering SQL for the public sort option."""
+
+        if sort == "latest":
+            return " ORDER BY comments.created_at DESC, comments.comment_id ASC"
+        return (
+            " ORDER BY comments.like_count DESC, comments.created_at DESC,"
+            " comments.comment_id ASC"
+        )
+
+    def _comment_row(
+        self,
+        connection: Connection,
+        comment_id: str,
+        *,
+        post_id: str | None = None,
+        user_id: str | None = None,
+    ) -> Row | None:
+        """Return one comment row with optional post and user filters."""
+
+        where = "comments.comment_id = ?"
+        params: list[str | None] = [user_id, user_id, comment_id]
+        if post_id is not None:
+            where += " AND comments.post_id = ?"
+            params.append(post_id)
+        return connection.execute(self._comment_select_sql(where=where), params).fetchone()
+
+    def _comment_interaction_state(
+        self, connection: Connection, comment_id: str, user_id: str
+    ) -> PostCommentInteractionState:
+        """Read counters and liked state for one comment/user pair."""
+
+        row = connection.execute(
+            """
+            SELECT comments.comment_id, comments.post_id, comments.like_count,
+                   CASE WHEN likes.user_id IS NOT NULL THEN 1 ELSE 0 END AS liked_by_me
+            FROM post_comments AS comments
+            LEFT JOIN post_comment_likes AS likes
+                ON likes.comment_id = comments.comment_id
+               AND likes.user_id = ?
+            WHERE comments.comment_id = ?
+            """,
+            (user_id, comment_id),
+        ).fetchone()
+        return PostCommentInteractionState(
+            comment_id=str(row["comment_id"]),
+            post_id=str(row["post_id"]),
+            like_count=int(row["like_count"]),
+            liked_by_me=bool(row["liked_by_me"]),
+        )
+
+    def _actual_comment_count(self, connection: Connection, post_id: str) -> int:
+        """Return the source-of-truth comment count for one post."""
+
+        row = connection.execute(
+            """
+            SELECT COUNT(*) AS count
+            FROM post_comments
+            WHERE post_id = ?
+            """,
+            (post_id,),
+        ).fetchone()
+        return int(row["count"])
+
+    def _row_to_comment(
+        self,
+        row: Row,
+        *,
+        replies: list[PostCommentRecord],
+        post_comment_count: int | None = None,
+    ) -> PostCommentRecord:
+        """Convert one database row into a comment record."""
+
+        parent = row["parent_comment_id"]
+        return PostCommentRecord(
+            comment_id=str(row["comment_id"]),
+            post_id=str(row["post_id"]),
+            parent_comment_id=str(parent) if parent is not None else None,
+            author_name=str(row["author_name"]),
+            content=str(row["content"]),
+            created_at=str(row["created_at"]),
+            like_count=int(row["like_count"]),
+            liked_by_me=bool(row["liked_by_me"]),
+            reply_count=int(row["reply_count"]),
+            replies=replies,
+            post_comment_count=post_comment_count,
+        )
+
+    def _author_name_for_user(self, user_id: str) -> str:
+        """Derive a stable display name until real user profiles exist."""
+
+        normalized = user_id.strip()
+        return normalized if normalized else "校园同学"
+
+    def _row_to_post(self, row: Row) -> PostRecord:
+        """Convert one database row into a post record."""
+
+        return PostRecord(
+            post_id=str(row["post_id"]),
+            board=str(row["board"]),
+            title=str(row["title"]),
+            content=str(row["content"]),
+            author_name=str(row["author_name"]),
+            author_user_id=str(row["author_user_id"]) if row["author_user_id"] is not None else None,
+            created_at=str(row["created_at"]),
+            like_count=int(row["like_count"]),
+            comment_count=int(row["comment_count"]),
+            liked_by_me=bool(row["liked_by_me"]),
+        )
+
+
+post_store = PostStore()

@@ -259,7 +259,230 @@ data: {"detail":"错误信息"}
 }
 ```
 
-### 3.8 排行榜接口（"问的最多"）
+### 3.8 帖子信息流接口
+
+`GET /reco/recommendations?user_id=frontend-demo-user&limit=10&scene=feed&sort=recommended`
+
+查询参数：
+
+- `user_id`：可选，调用方用户标识；传入后返回当前用户是否已点赞
+- `limit`：可选，返回数量上限，默认 `10`，范围 `1` 到 `50`
+- `scene`：当前仅支持 `feed`
+- `sort`：可选，默认 `recommended`；`recommended` 走在线推荐流水线，`hot` 按全局热度倒序返回，`latest` 按帖子发布时间倒序返回
+- `disable_consumed_filter`：可选，默认 `false`；仅用于本地调试推荐效果，设为 `true` 时 `read`、`comment_open`、`like` 不再从 `recommended` 结果中过滤已消费帖子
+
+当前接口走在线推荐流水线：优先使用本地可用的 bge 向量召回（由 `RECO_BGE_MODEL_PATH` 指向本地模型目录），不可用时自动降级到热度 / 新鲜度兜底。帖子数据来自 SQLite 最小帖子库；后端会按 `post_id` 补齐内置校园示例帖子，并在同一 `post_id` 的标题、正文、作者、发布时间、板块或计数字段变化时用种子文件刷新帖子基础数据。帖子字段刷新不会重灌已有评论或点赞等互动数据。向量召回会在每次推荐时读取当前 `user_id` 最近 20 条搜索日志，因此聊天页新问题写入 `logs/query_log.jsonl` 后，下一次推荐请求即可使用新兴趣，不需要重启后端。
+当 `sort=hot` 时，接口直接读取帖子库并按 `like_count * 3 + read_count * 2 + comment_count * 4` 返回全局热门帖子，推荐理由统一为“热门互动”。其中 `read_count` 来自 `POST /posts/events` 记录的 `read` 行为，`comment_count` 使用评论表实时派生；`disable_consumed_filter` 不影响热门排序。
+当 `sort=latest` 时，接口直接读取帖子库并按 `created_at DESC, like_count DESC, post_id ASC` 返回，推荐理由统一为“最新发布”。
+`comment_count` 使用评论表实时派生，口径为主评论 + 一层回复总数，必须与展开评论区可见条目数量一致。
+推荐会消费帖子行为埋点：`read`、`comment_open`、`like` 默认会作为已消费帖子过滤，并在向量召回可用时把对应帖子文本并入用户兴趣；`impression` 只记录曝光，不过滤。`disable_consumed_filter=true` 只关闭已消费结果过滤，不关闭去重、板块配额或用户兴趣画像。
+用户发布或删除帖子成功后，后端会清空在线推荐流水线缓存；下一次 `recommended` 请求会重新读取帖子库，因此新帖和删除结果会同步进入推荐流。
+
+响应体：
+
+```json
+{
+  "items": [
+    {
+      "post_id": "post-library-seat",
+      "title": "华工帮室友对象（女生）",
+      "board": "social",
+      "reco_score": 1.0,
+      "reason": "近期热门",
+      "content": "【关于我室友#处对象 #华南理工大学 #恋爱#大学生交友 #硕士研究生 #分配对象  】...",
+      "author_name": "帮室友把关",
+      "author_user_id": null,
+      "like_count": 105,
+      "comment_count": 9,
+      "liked_by_me": false,
+      "created_at": "2026-05-23T08:00:00+00:00"
+    }
+  ]
+}
+```
+
+### 3.9 帖子详情与互动接口
+
+`POST /posts?user_id=frontend-demo-user`
+
+发布一条当前用户的新帖子。`user_id` 必填，长度为 `1` 到 `100`；服务端会把它保存为作者用户标识 `author_user_id`，并派生展示名 `author_name`。
+
+请求体：
+
+```json
+{
+  "title": "西区今晚有没有还能借用的自习室？",
+  "content": "想找 20:00 后能安静讨论项目的教室，最好离宿舍区近一点。",
+  "board": "library"
+}
+```
+
+字段限制：
+
+- `title`：必填，长度 `1` 到 `40`。
+- `content`：必填，长度 `1` 到 `1500`。
+- `board`：必填，长度 `1` 到 `50`，当前前端使用 `general`、`social`、`dorm`、`service`、`library`。
+
+成功时返回 `201` 和帖子详情响应体。
+
+`GET /posts/{post_id}?user_id=frontend-demo-user`
+
+返回单帖详情。`user_id` 可选，传入后返回当前用户是否已点赞。
+
+`DELETE /posts/{post_id}?user_id=frontend-demo-user`
+
+删除当前用户自己发布的帖子。`user_id` 必填；只有 `author_user_id` 与当前 `user_id` 一致时允许删除。成功返回 `204 No Content`；帖子不存在返回 `404`；非作者删除返回 `403`。删除采用物理删除，相关点赞、评论和行为事件由 SQLite 外键级联清理。
+
+`POST /posts/{post_id}/like?user_id=frontend-demo-user`
+
+为当前用户点赞帖子。重复点赞保持幂等，不重复增加点赞数。
+
+`DELETE /posts/{post_id}/like?user_id=frontend-demo-user`
+
+取消当前用户点赞。未点赞时保持幂等。
+
+`GET /posts/{post_id}/comments?user_id=frontend-demo-user&sort=default`
+
+按需读取帖子评论区。`sort` 支持：
+
+- `default`：默认排序，按点赞数优先，再按发布时间倒序。
+- `latest`：按发布时间倒序。
+
+`POST /posts/{post_id}/comments?user_id=frontend-demo-user`
+
+发表主评论或回复主评论。请求体：
+
+```json
+{
+  "content": "这个提醒很实用。",
+  "parent_comment_id": null
+}
+```
+
+`parent_comment_id` 为空时发表主评论；传主评论 ID 时发表一层回复。当前不支持回复一条回复形成三级嵌套。
+
+`POST /posts/{post_id}/comments/{comment_id}/like?user_id=frontend-demo-user`
+
+为当前用户点赞评论或回复。重复点赞保持幂等，不重复增加点赞数。
+
+`DELETE /posts/{post_id}/comments/{comment_id}/like?user_id=frontend-demo-user`
+
+取消当前用户对评论或回复的点赞。未点赞时保持幂等。
+
+`POST /posts/events?user_id=frontend-demo-user`
+
+批量记录帖子行为埋点。`user_id` 必填；任一 `post_id` 不存在时返回 `404`，不写入孤立行为。
+
+请求体：
+
+```json
+{
+  "events": [
+    {
+      "post_id": "post-library-seat",
+      "event_type": "impression",
+      "scene": "feed",
+      "dwell_ms": null
+    }
+  ]
+}
+```
+
+`event_type` 支持：
+
+- `impression`：推荐流曝光，只用于漏斗记录。
+- `read`：点击阅读全文，用于推荐过滤和兴趣画像。
+- `comment_open`：展开评论区，用于推荐过滤和兴趣画像。
+- `like`：点赞成功，用于推荐过滤和兴趣画像。
+
+响应体：
+
+```json
+{
+  "accepted_count": 1
+}
+```
+
+详情响应体：
+
+```json
+{
+  "post_id": "post-library-seat",
+  "title": "华工帮室友对象（女生）",
+  "board": "social",
+  "content": "【关于我室友#处对象 #华南理工大学 #恋爱#大学生交友 #硕士研究生 #分配对象  】...",
+  "author_name": "帮室友把关",
+  "author_user_id": null,
+  "created_at": "2026-05-22T12:00:00+00:00",
+  "like_count": 105,
+  "comment_count": 9,
+  "liked_by_me": false
+}
+```
+
+互动响应体：
+
+```json
+{
+  "post_id": "post-library-seat",
+  "like_count": 106,
+  "comment_count": 9,
+  "liked_by_me": true
+}
+```
+
+评论列表响应体：
+
+```json
+{
+  "post_id": "post-library-seat",
+  "sort": "default",
+  "items": [
+    {
+      "comment_id": "comment-matchmaking-1",
+      "post_id": "post-library-seat",
+      "parent_comment_id": null,
+      "author_name": "研一吃瓜群众",
+      "content": "这条件写得好认真哈哈哈，感觉室友本人应该挺靠谱，蹲一个后续。",
+      "created_at": "2026-05-22T13:11:00+00:00",
+      "like_count": 18,
+      "liked_by_me": false,
+      "reply_count": 1,
+      "post_comment_count": null,
+      "replies": [
+        {
+          "comment_id": "comment-matchmaking-1-reply-1",
+          "post_id": "post-library-seat",
+          "parent_comment_id": "comment-matchmaking-1",
+          "author_name": "楼主",
+          "content": "是真的靠谱，我只是负责把关，不包分配成功哈哈。",
+          "created_at": "2026-05-22T13:12:00+00:00",
+          "like_count": 9,
+          "liked_by_me": false,
+          "reply_count": 0,
+          "post_comment_count": null,
+          "replies": []
+        }
+      ]
+    }
+  ]
+}
+```
+
+评论点赞响应体：
+
+```json
+{
+  "comment_id": "comment-library-seat-1",
+  "post_id": "post-library-seat",
+  "like_count": 6,
+  "liked_by_me": true
+}
+```
+
+说明：发表评论或回复时返回的评论对象会带 `post_comment_count`，表示该帖最新评论总数；评论列表中的已有评论该字段为 `null`。
+
+### 3.10 排行榜接口（"问的最多"）
 
 `GET /reco/leaderboard?window=daily&limit=10`
 
@@ -322,7 +545,8 @@ data: {"detail":"错误信息"}
 常见错误：
 
 - `400`：请求参数不合法、知识库 ID 不支持、或同步接口错误传入 `stream=true`
-- `404`：数据目录不存在，或会话 ID 不存在
+- `404`：数据目录不存在、会话 ID 不存在，或帖子 / 评论不存在
+- `422`：查询参数或请求体不符合约束，例如点赞缺少 `user_id`，或回复一条回复形成三级嵌套
 
 ## 5. 当前冻结的数据结构
 
@@ -430,6 +654,27 @@ data: {"detail":"错误信息"}
 }
 ```
 
+### 推荐帖子响应
+
+```json
+{
+  "items": [
+    {
+      "post_id": "string",
+      "title": "string",
+      "board": "string",
+      "reco_score": "number",
+      "reason": "string | null",
+      "content": "string | null",
+      "author_name": "string | null",
+      "like_count": "integer",
+      "comment_count": "integer",
+      "liked_by_me": "boolean"
+    }
+  ]
+}
+```
+
 ### 排行榜响应
 
 ```json
@@ -445,6 +690,45 @@ data: {"detail":"错误信息"}
       "sample_question": "string"
     }
   ]
+}
+```
+
+### 帖子行为埋点请求
+
+```json
+{
+  "events": [
+    {
+      "post_id": "string",
+      "event_type": "impression | read | comment_open | like",
+      "scene": "feed",
+      "dwell_ms": "integer | null"
+    }
+  ]
+}
+```
+
+### 帖子行为埋点响应
+
+```json
+{
+  "accepted_count": "integer"
+}
+```
+
+### 帖子详情响应
+
+```json
+{
+  "post_id": "string",
+  "title": "string",
+  "board": "string",
+  "content": "string",
+  "author_name": "string",
+  "created_at": "datetime",
+  "like_count": "integer",
+  "comment_count": "integer",
+  "liked_by_me": "boolean"
 }
 ```
 
