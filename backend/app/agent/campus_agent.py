@@ -204,15 +204,14 @@ class CampusAgent:
         for state in self._get_agent_runtime().stream(
             self._build_agent_input_state(request, retrieved_documents),
             config=self._build_agent_config(context),
-            stream_mode="values",
+            stream_mode="messages",
         ):
-            latest_sources = self._extract_sources(state) or latest_sources
-            current_answer = self._extract_answer_text(state)
-            delta = self._extract_delta_text(full_answer, current_answer)
+            latest_sources = self._extract_stream_sources(state) or latest_sources
+            delta = self._extract_stream_delta(state, full_answer)
             if not delta:
                 continue
 
-            full_answer = current_answer
+            full_answer += delta
             yield ChatStreamEvent(
                 event="message.delta",
                 data={
@@ -511,6 +510,31 @@ class CampusAgent:
             return current[len(previous) :]
         return current
 
+    def _extract_stream_sources(self, stream_item: Any) -> list[SourceSnippet]:
+        """Collect source snippets when one streamed item carries state data."""
+
+        if isinstance(stream_item, dict):
+            return self._extract_sources(stream_item)
+        return []
+
+    def _extract_stream_delta(self, stream_item: Any, previous: str) -> str:
+        """Extract delta text from either message chunks or state snapshots."""
+
+        if isinstance(stream_item, tuple) and stream_item:
+            message = stream_item[0]
+            message_type = str(self._get_message_value(message, "type") or "")
+            if "ai" not in message_type.lower():
+                return ""
+
+            content = self._get_message_value(message, "content")
+            return self._flatten_stream_chunk_content(content)
+
+        if isinstance(stream_item, dict):
+            current_answer = self._extract_answer_text(stream_item)
+            return self._extract_delta_text(previous, current_answer)
+
+        return ""
+
     def _get_message_value(self, message: Any, key: str) -> Any:
         """Read a field from either a LangChain message object or a dict."""
 
@@ -543,6 +567,30 @@ class CampusAgent:
             return ""
 
         return str(content).strip()
+
+    def _flatten_stream_chunk_content(self, content: Any) -> str:
+        """Flatten one streamed message chunk while preserving whitespace."""
+
+        if isinstance(content, str):
+            return content
+
+        if isinstance(content, list):
+            parts: list[str] = []
+            for item in content:
+                if isinstance(item, str):
+                    parts.append(item)
+                elif isinstance(item, dict):
+                    text = item.get("text")
+                    if text is not None:
+                        parts.append(str(text))
+                elif item is not None:
+                    parts.append(str(item))
+            return "".join(parts)
+
+        if content is None:
+            return ""
+
+        return str(content)
 
 
 campus_agent = CampusAgent()
