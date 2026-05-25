@@ -64,12 +64,9 @@ export function MainLayout() {
 
           {isAdmin && (
             <button
-              className="theme-toggle"
+              className="logout-btn"
               type="button"
-              aria-label="退出登录"
-              title="退出登录"
               onClick={() => { logout(); navigate('/chat', { replace: true }) }}
-              style={{ fontSize: '0.75rem', width: 'auto', padding: '0 12px' }}
             >
               退出
             </button>

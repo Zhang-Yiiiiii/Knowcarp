@@ -16,6 +16,24 @@ interface ToastContextValue {
 
 const ToastContext = createContext<ToastContextValue | null>(null)
 
+const iconMap: Record<Toast['type'], React.ReactNode> = {
+  success: (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M20 6 9 17l-5-5" />
+    </svg>
+  ),
+  error: (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M18 6 6 18M6 6l12 12" />
+    </svg>
+  ),
+  info: (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" />
+    </svg>
+  ),
+}
+
 let nextId = 0
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
@@ -50,6 +68,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             className={`toast toast-${t.type}${t.leaving ? ' toast-leaving' : ''}`}
             onClick={() => remove(t.id)}
           >
+            <span className="toast-icon">{iconMap[t.type]}</span>
             {t.message}
           </div>
         ))}

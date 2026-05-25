@@ -48,6 +48,7 @@ export function AdminPage() {
               onClick={() => {
                 setTab(item.key)
                 if (item.key === 'review') reviewEntries.reload()
+                if (item.key === 'entries') allEntries.reload()
               }}
             >
               <span className="admin-sidebar-icon">{item.icon}</span>
@@ -127,6 +128,7 @@ export function AdminPage() {
 
         {tab === 'crawler' && (
           <div className="admin-placeholder">
+            <ServerIcon width={48} height={48} strokeWidth={1.2} />
             <h4>数据采集与更新</h4>
             <p>爬虫增量更新、站点管理与采集日志功能即将上线</p>
           </div>
