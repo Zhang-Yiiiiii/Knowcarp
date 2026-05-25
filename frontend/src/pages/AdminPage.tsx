@@ -1,4 +1,5 @@
-// 管理员后台：条目管理 + 审核队列（Tab 切换）
+// 管理员后台 — ProTable 风格：search toolbar + 表格 + 审核队列
+// Ref: ant-design/pro-components ProTable 页面布局模式
 
 import { useState } from 'react'
 import { EntryForm } from '../features/admin/EntryForm'
@@ -14,9 +15,7 @@ export function AdminPage() {
   const { username } = useAuth()
 
   const allEntries = useAdminEntries({ pageSize: 10 })
-  const reviewEntries = useAdminEntries({ pageSize: 10 })
-
-  const queueCount = reviewEntries.total
+  const reviewEntries = useAdminEntries({ pageSize: 10, status: 'pending' })
 
   return (
     <div className="admin-page">
@@ -36,12 +35,12 @@ export function AdminPage() {
           className={`admin-tab ${tab === 'review' ? 'admin-tab--active' : ''}`}
           onClick={() => {
             setTab('review')
-            reviewEntries.load()
+            reviewEntries.reload()
           }}
         >
           审核队列
-          {queueCount > 0 && (
-            <span className="admin-tab-badge">{queueCount}</span>
+          {reviewEntries.total > 0 && (
+            <span className="admin-tab-badge">{reviewEntries.total}</span>
           )}
         </button>
       </div>
@@ -51,7 +50,13 @@ export function AdminPage() {
           <details className="admin-details">
             <summary className="admin-details-summary">+ 新增条目</summary>
             <EntryForm
-              onSubmit={async (data) => { await allEntries.add(data) }}
+              onSubmit={async (data) => {
+                const keywords = data.keywords
+                  .split(/[,，]/)
+                  .map((s) => s.trim())
+                  .filter(Boolean)
+                await allEntries.add(data.question, data.answer, keywords)
+              }}
               onCancel={() => {}}
               loading={allEntries.loading}
             />
@@ -64,8 +69,12 @@ export function AdminPage() {
             pageSize={10}
             loading={allEntries.loading}
             error={allEntries.error}
+            search={allEntries.search}
+            onSearch={allEntries.onSearch}
             onPageChange={allEntries.setPage}
-            onEdit={allEntries.edit}
+            onEdit={async (id, question, answer, keywords) => {
+              await allEntries.edit(id, { question, answer, keywords })
+            }}
             onDelete={allEntries.remove}
           />
         </div>
