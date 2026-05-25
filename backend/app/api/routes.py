@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 
 from app.api.endpoints.analytics import router as analytics_router
+from app.api.endpoints.auth import router as auth_router
 from app.api.endpoints.chat import router as chat_router
 from app.api.endpoints.knowledge import router as knowledge_router
 from app.api.endpoints.leaderboard import router as leaderboard_router
@@ -11,6 +12,7 @@ from app.api.endpoints.system import router as system_router
 
 router = APIRouter()
 
+router.include_router(auth_router)
 router.include_router(system_router)
 router.include_router(knowledge_router)
 router.include_router(chat_router)

@@ -1,0 +1,26 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm run *)",
+      "Bash(\"d:\\\\Documents\\\\Desktop\\\\实训\\\\Knowcarp\\\\.venv\\\\Scripts\\\\python.exe\" -m uvicorn app.main:app --app-dir \"d:\\\\Documents\\\\Desktop\\\\实训\\\\Knowcarp\\\\backend\" --host 127.0.0.1 --port 8011)",
+      "Bash(.venv/Scripts/python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8011)",
+      "Bash(python -c \"import sys; print\\(sys.executable\\)\")",
+      "Read(//c/Users/wwl/AppData/Local/Programs/**)",
+      "Read(//c/Users/wwl/AppData/Local/Microsoft/WindowsApps//**)",
+      "Bash(/c/Users/wwl/AppData/Local/Microsoft/WindowsApps/python3 --version)",
+      "Bash(cmd.exe //c \"where python\")",
+      "Bash(whereis python *)",
+      "Bash(py -0)",
+      "Bash(cmd.exe //c \"py -0\")",
+      "Bash(/c/msys64/ucrt64/bin/python.exe --version)",
+      "Bash(/c/msys64/ucrt64/bin/python.exe -m venv .venv)",
+      "Bash(python -m venv .venv)",
+      "Bash(.venv/Scripts/pip install *)",
+      "Bash(.venv/Scripts/python -m pip install --upgrade pip)",
+      "Bash(unset PYTHONHOME)",
+      "Bash(unset PYTHONPATH)",
+      "Bash(.venv/bin/pip install *)",
+      "Bash(.venv/bin/python -m pip install -e \".[dev,reco]\")"
+    ]
+  }
+}

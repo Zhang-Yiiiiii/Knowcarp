@@ -181,3 +181,24 @@ class LeaderboardResponse(BaseModel):
     data_source: Literal["real", "synthetic"]
     computed_at: datetime | None = None  # 快照计算时间；无快照时为 None
     items: list[LeaderboardItemModel] = Field(default_factory=list)
+
+
+class LoginRequest(BaseModel):
+    """Admin login payload."""
+
+    username: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=1, max_length=100)
+
+
+class LoginResponse(BaseModel):
+    """JWT token returned on successful login."""
+
+    access_token: str
+    token_type: str = "bearer"
+
+
+class UserInfoResponse(BaseModel):
+    """Current authenticated user info."""
+
+    username: str
+    role: str
