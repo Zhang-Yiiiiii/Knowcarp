@@ -2,11 +2,10 @@
 
 import threading
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Query
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.auth.jwt import decode_token
-from fastapi import Depends
 
 from app.agent.campus_agent import CampusAgent, campus_agent
 from app.config import settings
@@ -14,6 +13,19 @@ from app.persistence.conversation_store import conversation_store
 from app.persistence.post_store import PostStore, post_store
 from app.reco.pipeline import RecommendationPipeline
 from app.services.index_service import IndexService, index_service
+
+
+class PaginationParams:
+    """Reusable pagination dependency (ref: fastapi/full-stack-fastapi-template)."""
+
+    def __init__(
+        self,
+        page: int = Query(1, ge=1, description="页码"),
+        page_size: int = Query(20, ge=1, le=100, alias="page_size", description="每页条数"),
+    ):
+        self.page = page
+        self.page_size = page_size
+        self.offset = (page - 1) * page_size
 
 
 security = HTTPBearer()

@@ -1,78 +1,112 @@
-// 管理员后台：条目管理 + 审核队列（Tab 切换）
+// 管理员后台 — LobeChat 风格侧边栏 + 内容区布局
+// Ref: lobehub/lobe-chat 侧边栏导航 + ant-design/pro-components ProTable actionRef 模式
 
+import type { ReactNode } from 'react'
 import { useState } from 'react'
+import { BookIcon, ClipboardIcon, ServerIcon } from '../components/icons'
 import { EntryForm } from '../features/admin/EntryForm'
 import { EntryTable } from '../features/admin/EntryTable'
 import { ReviewQueue } from '../features/admin/ReviewQueue'
 import { useAdminEntries } from '../features/admin/useAdminEntries'
 import { useAuth } from '../features/auth/useAuth'
+import { useToast } from '../components/toast'
 
-type Tab = 'entries' | 'review'
+type Tab = 'entries' | 'review' | 'crawler'
+
+interface SidebarItem {
+  key: Tab
+  label: string
+  icon: ReactNode
+  count?: number
+}
 
 export function AdminPage() {
   const [tab, setTab] = useState<Tab>('entries')
   const { username } = useAuth()
+  const { toast } = useToast()
 
   const allEntries = useAdminEntries({ pageSize: 10 })
-  const reviewEntries = useAdminEntries({ pageSize: 10 })
+  const reviewEntries = useAdminEntries({ pageSize: 10, status: 'pending' })
 
-  const queueCount = reviewEntries.total
+  const sidebar: SidebarItem[] = [
+    { key: 'entries', label: '知识条目', icon: <BookIcon /> },
+    { key: 'review', label: '审核队列', icon: <ClipboardIcon />, count: reviewEntries.total },
+    { key: 'crawler', label: '爬虫管理', icon: <ServerIcon /> },
+  ]
 
   return (
-    <div className="admin-page">
-      <div className="admin-header">
-        <h2>管理员后台</h2>
-        <span className="admin-user">当前用户：{username}</span>
-      </div>
-
-      <div className="admin-tabs">
-        <button
-          className={`admin-tab ${tab === 'entries' ? 'admin-tab--active' : ''}`}
-          onClick={() => setTab('entries')}
-        >
-          条目管理
-        </button>
-        <button
-          className={`admin-tab ${tab === 'review' ? 'admin-tab--active' : ''}`}
-          onClick={() => {
-            setTab('review')
-            reviewEntries.load()
-          }}
-        >
-          审核队列
-          {queueCount > 0 && (
-            <span className="admin-tab-badge">{queueCount}</span>
-          )}
-        </button>
-      </div>
-
-      {tab === 'entries' && (
-        <div className="admin-section">
-          <details className="admin-details">
-            <summary className="admin-details-summary">+ 新增条目</summary>
-            <EntryForm
-              onSubmit={async (data) => { await allEntries.add(data) }}
-              onCancel={() => {}}
-              loading={allEntries.loading}
-            />
-          </details>
-
-          <EntryTable
-            entries={allEntries.entries}
-            total={allEntries.total}
-            page={allEntries.page}
-            pageSize={10}
-            loading={allEntries.loading}
-            error={allEntries.error}
-            onPageChange={allEntries.setPage}
-            onEdit={allEntries.edit}
-            onDelete={allEntries.remove}
-          />
+    <div className="admin-layout">
+      <aside className="admin-sidebar">
+        <div className="admin-sidebar-header">
+          <span className="admin-sidebar-title">管理后台</span>
         </div>
-      )}
+        <nav className="admin-sidebar-nav">
+          {sidebar.map((item) => (
+            <button
+              key={item.key}
+              className={`admin-sidebar-item ${tab === item.key ? 'admin-sidebar-item--active' : ''}`}
+              onClick={() => {
+                setTab(item.key)
+                if (item.key === 'review') reviewEntries.reload()
+                if (item.key === 'entries') allEntries.reload()
+              }}
+            >
+              <span className="admin-sidebar-icon">{item.icon}</span>
+              <span>{item.label}</span>
+              {item.count !== undefined && item.count > 0 && (
+                <span className="admin-sidebar-count">{item.count}</span>
+              )}
+            </button>
+          ))}
+        </nav>
+        <div className="admin-sidebar-footer">
+          <span className="admin-sidebar-user">{username}</span>
+        </div>
+      </aside>
 
-      {tab === 'review' && (
-        <div className="admin-section">
+      {/* 右侧内容区 */}
+      <main className="admin-main">
+        {tab === 'entries' && (
+          <>
+            <details className="admin-details">
+              <summary className="admin-details-summary">+ 新增条目</summary>
+              <EntryForm
+                onSubmit={async (data) => {
+                  const keywords = data.keywords
+                    .split(/[,，]/)
+                    .map((s) => s.trim())
+                    .filter(Boolean)
+                  await allEntries.add(data.question, data.answer, keywords)
+                  toast('success', '条目已添加')
+                }}
+                onCancel={() => {}}
+                loading={allEntries.loading}
+              />
+            </details>
+
+            <EntryTable
+              entries={allEntries.entries}
+              total={allEntries.total}
+              page={allEntries.page}
+              pageSize={10}
+              loading={allEntries.loading}
+              error={allEntries.error}
+              search={allEntries.search}
+              onSearch={allEntries.onSearch}
+              onPageChange={allEntries.setPage}
+              onEdit={async (id, question, answer, keywords) => {
+                await allEntries.edit(id, { question, answer, keywords })
+                toast('success', '条目已更新')
+              }}
+              onDelete={async (id) => {
+                await allEntries.remove(id)
+                toast('success', '条目已删除')
+              }}
+            />
+          </>
+        )}
+
+        {tab === 'review' && (
           <ReviewQueue
             entries={reviewEntries.entries}
             total={reviewEntries.total}
@@ -81,11 +115,25 @@ export function AdminPage() {
             loading={reviewEntries.loading}
             error={reviewEntries.error}
             onPageChange={reviewEntries.setPage}
-            onApprove={reviewEntries.approve}
-            onReject={reviewEntries.reject}
+            onApprove={async (id) => {
+              await reviewEntries.approve(id)
+              toast('success', '已批准')
+            }}
+            onReject={async (id, reason) => {
+              await reviewEntries.reject(id, reason)
+              toast('info', '已驳回')
+            }}
           />
-        </div>
-      )}
+        )}
+
+        {tab === 'crawler' && (
+          <div className="admin-placeholder">
+            <ServerIcon width={48} height={48} strokeWidth={1.2} />
+            <h4>数据采集与更新</h4>
+            <p>爬虫增量更新、站点管理与采集日志功能即将上线</p>
+          </div>
+        )}
+      </main>
     </div>
   )
 }

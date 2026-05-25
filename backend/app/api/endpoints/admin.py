@@ -1,10 +1,14 @@
-"""Admin endpoints: knowledge entry CRUD + review queue."""
+"""Admin endpoints: knowledge entry CRUD + review queue.
+
+Ref: fastapi/full-stack-fastapi-template — pagination as reusable dependency,
+service-layer separation between endpoint and persistence.
+"""
 
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException
 
-from app.api.dependencies import get_current_admin
+from app.api.dependencies import PaginationParams, get_current_admin
 from app.models.schemas import (
     KnowledgeEntryCreate,
     KnowledgeEntryItem,
@@ -13,7 +17,6 @@ from app.models.schemas import (
     ReviewAction,
 )
 from app.persistence.knowledge_store import knowledge_entry_store
-from app.utils.text_utils import truncate_text
 
 router = APIRouter(prefix="/admin")
 
@@ -62,20 +65,22 @@ def create_entry(
 
 @router.get("/entries", response_model=KnowledgeEntryListResponse)
 def list_entries(
-    status: str | None = Query(default=None),
-    source: str | None = Query(default=None),
-    page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=20, ge=1, le=100),
+    pagination: PaginationParams = Depends(),
+    status: str | None = None,
+    source: str | None = None,
     admin: dict = Depends(get_current_admin),
 ) -> KnowledgeEntryListResponse:
     result = knowledge_entry_store.list(
-        status=status, source=source, page=page, page_size=page_size
+        status=status,
+        source=source,
+        page=pagination.page,
+        page_size=pagination.page_size,
     )
     return KnowledgeEntryListResponse(
         items=[_to_item(e) for e in result.items],
         total=result.total,
-        page=page,
-        page_size=page_size,
+        page=pagination.page,
+        page_size=pagination.page_size,
     )
 
 
@@ -96,7 +101,7 @@ def update_entry(
     body: KnowledgeEntryUpdate,
     admin: dict = Depends(get_current_admin),
 ) -> KnowledgeEntryItem:
-    fields = {}
+    fields: dict[str, object] = {}
     if body.question is not None:
         fields["question"] = body.question.strip()
     if body.answer is not None:
@@ -124,18 +129,19 @@ def delete_entry(
 
 @router.get("/review-queue", response_model=KnowledgeEntryListResponse)
 def list_review_queue(
-    page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=20, ge=1, le=100),
+    pagination: PaginationParams = Depends(),
     admin: dict = Depends(get_current_admin),
 ) -> KnowledgeEntryListResponse:
     result = knowledge_entry_store.list(
-        status="pending", page=page, page_size=page_size
+        status="pending",
+        page=pagination.page,
+        page_size=pagination.page_size,
     )
     return KnowledgeEntryListResponse(
         items=[_to_item(e) for e in result.items],
         total=result.total,
-        page=page,
-        page_size=page_size,
+        page=pagination.page,
+        page_size=pagination.page_size,
     )
 
 

@@ -1,7 +1,8 @@
-// 条目列表表格：查看、编辑、删除
+// 条目列表表格 — ProTable 风格 action 列 + loading/empty 态
+// Ref: ant-design/pro-components ProTable columns.render + actionRef 模式
 
 import { useState } from 'react'
-import type { EntryFormData, KnowledgeEntry } from './types'
+import type { KnowledgeEntry } from './types'
 import { EntryForm } from './EntryForm'
 
 interface EntryTableProps {
@@ -11,8 +12,10 @@ interface EntryTableProps {
   pageSize: number
   loading: boolean
   error: string
+  search: string
+  onSearch: (value: string) => void
   onPageChange: (page: number) => void
-  onEdit: (id: string, data: Partial<EntryFormData>) => Promise<unknown>
+  onEdit: (id: string, question: string, answer: string, keywords: string[]) => Promise<void>
   onDelete: (id: string) => Promise<void>
 }
 
@@ -23,6 +26,8 @@ export function EntryTable({
   pageSize,
   loading,
   error,
+  search,
+  onSearch,
   onPageChange,
   onEdit,
   onDelete,
@@ -34,6 +39,18 @@ export function EntryTable({
 
   return (
     <div className="admin-table-wrapper">
+      {/* ProTable 风格 toolbar: 搜索框 */}
+      <div className="admin-toolbar">
+        <input
+          type="text"
+          className="admin-search"
+          placeholder="搜索问题或回答…"
+          value={search}
+          onChange={(e) => onSearch(e.target.value)}
+        />
+        <span className="admin-total">共 {total} 条</span>
+      </div>
+
       {error && <div className="admin-error">{error}</div>}
 
       <table className="admin-table">
@@ -47,10 +64,23 @@ export function EntryTable({
           </tr>
         </thead>
         <tbody>
-          {loading && entries.length === 0 ? (
-            <tr><td colSpan={5} className="admin-empty">加载中…</td></tr>
+          {loading ? (
+            Array.from({ length: 4 }).map((_, i) => (
+              <tr key={`skeleton-${i}`}>
+                <td><div className="admin-skeleton" style={{ width: '90%' }} /></td>
+                <td><div className="admin-skeleton" style={{ width: '85%' }} /></td>
+                <td><div className="admin-skeleton" style={{ width: '50px' }} /></td>
+                <td><div className="admin-skeleton" style={{ width: '50px' }} /></td>
+                <td><div className="admin-skeleton" style={{ width: '80px' }} /></td>
+              </tr>
+            ))
           ) : entries.length === 0 ? (
-            <tr><td colSpan={5} className="admin-empty">暂无条目</td></tr>
+            <tr>
+              <td colSpan={5} className="admin-empty">
+                <div className="admin-empty-icon">📋</div>
+                <p>{search ? '没有匹配的条目' : '暂无条目，点击上方「+ 新增条目」开始'}</p>
+              </td>
+            </tr>
           ) : (
             entries.map((entry) =>
               editingId === entry.id ? (
@@ -65,7 +95,12 @@ export function EntryTable({
                       loading={editLoading}
                       onSubmit={async (data) => {
                         setEditLoading(true)
-                        await onEdit(entry.id, data)
+                        await onEdit(
+                          entry.id,
+                          data.question,
+                          data.answer,
+                          data.keywords.split(/[,，]/).map((s) => s.trim()).filter(Boolean),
+                        )
                         setEditLoading(false)
                         setEditingId(null)
                       }}

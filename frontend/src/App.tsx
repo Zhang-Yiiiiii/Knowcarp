@@ -7,30 +7,29 @@ import { boards } from './boards'
 import { LoginPage } from './pages/LoginPage'
 import { AdminPage } from './pages/AdminPage'
 import { AuthGuard } from './features/auth/AuthGuard'
+import { ToastProvider } from './components/toast'
 
 export function App() {
   return (
-    <Routes>
-      {/* 登录页：独立路由，不套 MainLayout */}
-      <Route path="/login" element={<LoginPage />} />
-
-      {/* 主界面：带顶栏导航 */}
-      <Route element={<MainLayout />}>
-        <Route index element={<Navigate to="/chat" replace />} />
-        {boards.map((board) => (
-          <Route key={board.id} path={board.path} element={board.element} />
-        ))}
-        {/* 管理员页面：需登录且 role=admin */}
-        <Route
-          path="/admin"
-          element={
-            <AuthGuard>
-              <AdminPage />
-            </AuthGuard>
-          }
-        />
-        <Route path="*" element={<Navigate to="/chat" replace />} />
-      </Route>
-    </Routes>
+    <ToastProvider>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route element={<MainLayout />}>
+          <Route index element={<Navigate to="/chat" replace />} />
+          {boards.map((board) => (
+            <Route key={board.id} path={board.path} element={board.element} />
+          ))}
+          <Route
+            path="/admin"
+            element={
+              <AuthGuard>
+                <AdminPage />
+              </AuthGuard>
+            }
+          />
+          <Route path="*" element={<Navigate to="/chat" replace />} />
+        </Route>
+      </Routes>
+    </ToastProvider>
   )
 }

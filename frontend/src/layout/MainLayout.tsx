@@ -2,7 +2,7 @@
 
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { boards } from '../boards'
-import { KoiMark, MoonIcon, SunIcon, SettingsIcon } from '../components/icons'
+import { AdminIcon, KoiMark, MoonIcon, SunIcon } from '../components/icons'
 import { useAuth } from '../features/auth/useAuth'
 import { useSettings } from '../features/settings/useSettings'
 
@@ -49,7 +49,7 @@ export function MainLayout() {
               title="管理员后台"
               onClick={() => navigate('/admin')}
             >
-              <SettingsIcon />
+              <AdminIcon />
             </button>
           )}
 
@@ -64,12 +64,9 @@ export function MainLayout() {
 
           {isAdmin && (
             <button
-              className="theme-toggle"
+              className="logout-btn"
               type="button"
-              aria-label="退出登录"
-              title="退出登录"
               onClick={() => { logout(); navigate('/chat', { replace: true }) }}
-              style={{ fontSize: '0.75rem', width: 'auto', padding: '0 12px' }}
             >
               退出
             </button>
