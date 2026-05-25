@@ -48,6 +48,7 @@ export function createDefaultSettings(): AppSettings {
   return {
     apiBaseUrl: DEFAULT_API_BASE_URL,
     userId: generateId('web'),
+    chatStreamEnabled: false,
     theme: 'light',
     accent: 'koi',
   }
@@ -80,6 +81,7 @@ export function loadSettings(): AppSettings {
         typeof parsed.userId === 'string' && parsed.userId.trim()
           ? parsed.userId
           : defaults.userId,
+      chatStreamEnabled: parsed.chatStreamEnabled === true,
       theme: parsed.theme === 'dark' ? 'dark' : 'light',
       accent: isAccentTheme(parsed.accent) ? parsed.accent : defaults.accent,
     }

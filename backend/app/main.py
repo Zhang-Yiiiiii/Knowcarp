@@ -5,20 +5,23 @@ from __future__ import annotations
 import asyncio
 import logging
 from contextlib import asynccontextmanager
+from time import perf_counter
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import router as api_router
 from app.config import settings
+from app.services.index_service import index_service
 
 LOGGER = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):  # noqa: ARG001
-    """启动时拉起排行榜背景计算任务，关闭时优雅取消。"""
+    """启动时预热知识库并拉起排行榜背景任务。"""
 
+    await asyncio.to_thread(_warm_up_knowledge_index)
     task = _start_leaderboard_background_task()
     try:
         yield
@@ -29,6 +32,28 @@ async def lifespan(app: FastAPI):  # noqa: ARG001
                 await task
             except (asyncio.CancelledError, BaseException):  # noqa: BLE001
                 pass
+
+
+def _warm_up_knowledge_index() -> None:
+    """Load embedding settings and the persisted index during startup.
+
+    Startup warmup shifts the first-request index load cost to process boot.
+    Failures are logged and requests can still fall back to lazy loading later.
+    """
+
+    started_at = perf_counter()
+    try:
+        index_service.load_index()
+    except Exception:  # noqa: BLE001
+        LOGGER.exception(
+            "knowledge index warmup failed; chat requests will load lazily"
+        )
+        return
+
+    LOGGER.info(
+        "knowledge index warmup completed in %.3fs",
+        perf_counter() - started_at,
+    )
 
 
 def _start_leaderboard_background_task() -> asyncio.Task | None:

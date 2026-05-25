@@ -2,13 +2,15 @@
 
 import { useCallback, useState } from 'react'
 import type { ChatMessage } from './types'
-import { sendMessage } from '../../api/chatApi'
+import { sendMessage, sendMessageStream } from '../../api/chatApi'
+import type { ChatResponse, SourceSnippet } from '../../api/types'
 import { ApiError } from '../../api/client'
 import { generateId } from '../../utils/id'
 
 export interface UseChatOptions {
   apiBaseUrl: string
   userId: string
+  enableStreaming?: boolean
 }
 
 export interface UseChatResult {
@@ -20,7 +22,11 @@ export interface UseChatResult {
   reset: () => void
 }
 
-export function useChat({ apiBaseUrl, userId }: UseChatOptions): UseChatResult {
+export function useChat({
+  apiBaseUrl,
+  userId,
+  enableStreaming = false,
+}: UseChatOptions): UseChatResult {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [conversationId, setConversationId] = useState<string | null>(null)
   const [isSending, setIsSending] = useState(false)
@@ -45,6 +51,49 @@ export function useChat({ apiBaseUrl, userId }: UseChatOptions): UseChatResult {
       setError(null)
 
       try {
+        if (enableStreaming) {
+          await sendMessageStream({
+            baseUrl: apiBaseUrl,
+            content,
+            conversationId,
+            userId,
+            messageId: userMessage.id,
+            onEvent: (event) => {
+              if (event.event === 'conversation.started') {
+                setConversationId(event.data.conversation_id)
+                setMessages((prev) =>
+                  ensurePendingAssistantMessage(
+                    prev,
+                    event.data.assistant_message_id,
+                    event.data.mode,
+                  ),
+                )
+                return
+              }
+
+              if (event.event === 'message.delta') {
+                setConversationId(event.data.conversation_id)
+                setMessages((prev) =>
+                  appendAssistantDelta(
+                    prev,
+                    event.data.message_id,
+                    event.data.delta,
+                  ),
+                )
+                return
+              }
+
+              if (event.event === 'message.completed') {
+                setConversationId(event.data.conversation_id)
+                setMessages((prev) =>
+                  finalizeAssistantMessage(prev, event.data),
+                )
+              }
+            },
+          })
+          return
+        }
+
         const response = await sendMessage({
           baseUrl: apiBaseUrl,
           content,
@@ -62,11 +111,7 @@ export function useChat({ apiBaseUrl, userId }: UseChatOptions): UseChatResult {
             status: 'sent',
             createdAt: response.message.created_at,
             mode: response.mode,
-            sources: response.sources.map((source) => ({
-              fileName: source.file_name,
-              snippet: source.snippet,
-              score: source.score,
-            })),
+            sources: mapSources(response.sources),
           },
         ])
       } catch (err) {
@@ -74,15 +119,13 @@ export function useChat({ apiBaseUrl, userId }: UseChatOptions): UseChatResult {
           err instanceof ApiError ? err.message : '发送失败，请稍后重试。'
         setError(message)
         setMessages((prev) =>
-          prev.map((item) =>
-            item.id === userMessage.id ? { ...item, status: 'error' } : item,
-          ),
+          markFailedMessage(prev, userMessage.id),
         )
       } finally {
         setIsSending(false)
       }
     },
-    [apiBaseUrl, userId, conversationId, isSending],
+    [apiBaseUrl, userId, conversationId, enableStreaming, isSending],
   )
 
   const reset = useCallback(() => {
@@ -92,4 +135,140 @@ export function useChat({ apiBaseUrl, userId }: UseChatOptions): UseChatResult {
   }, [])
 
   return { messages, conversationId, isSending, error, send, reset }
+}
+
+function mapSources(sources: SourceSnippet[]): ChatMessage['sources'] {
+  return sources.map((source) => ({
+    fileName: source.file_name,
+    snippet: source.snippet,
+    score: source.score,
+  }))
+}
+
+function ensurePendingAssistantMessage(
+  messages: ChatMessage[],
+  assistantMessageId: string,
+  mode?: string,
+): ChatMessage[] {
+  let found = false
+  const nextMessages = messages.map((message) => {
+    if (message.id !== assistantMessageId) {
+      return message
+    }
+
+    found = true
+    return {
+      ...message,
+      status: 'pending' as const,
+      mode: mode ?? message.mode,
+    }
+  })
+
+  if (found) {
+    return nextMessages
+  }
+
+  return [
+    ...messages,
+    {
+      id: assistantMessageId,
+      role: 'assistant',
+      content: '',
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+      mode,
+      sources: [],
+    },
+  ]
+}
+
+function appendAssistantDelta(
+  messages: ChatMessage[],
+  assistantMessageId: string,
+  delta: string,
+): ChatMessage[] {
+  let found = false
+  const nextMessages = messages.map((message) => {
+    if (message.id !== assistantMessageId) {
+      return message
+    }
+
+    found = true
+    return {
+      ...message,
+      content: `${message.content}${delta}`,
+      status: 'pending' as const,
+    }
+  })
+
+  if (found) {
+    return nextMessages
+  }
+
+  return [
+    ...messages,
+    {
+      id: assistantMessageId,
+      role: 'assistant',
+      content: delta,
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+      sources: [],
+    },
+  ]
+}
+
+function finalizeAssistantMessage(
+  messages: ChatMessage[],
+  response: ChatResponse,
+): ChatMessage[] {
+  let found = false
+  const nextMessages = messages.map((message) => {
+    if (message.id !== response.message.message_id) {
+      return message
+    }
+
+    found = true
+    return {
+      ...message,
+      content: response.message.content,
+      status: 'sent' as const,
+      createdAt: response.message.created_at,
+      mode: response.mode,
+      sources: mapSources(response.sources),
+    }
+  })
+
+  if (found) {
+    return nextMessages
+  }
+
+  return [
+    ...messages,
+    {
+      id: response.message.message_id,
+      role: 'assistant',
+      content: response.message.content,
+      status: 'sent',
+      createdAt: response.message.created_at,
+      mode: response.mode,
+      sources: mapSources(response.sources),
+    },
+  ]
+}
+
+function markFailedMessage(
+  messages: ChatMessage[],
+  userMessageId: string,
+): ChatMessage[] {
+  const pendingAssistant = [...messages]
+    .reverse()
+    .find((message) => message.role === 'assistant' && message.status === 'pending')
+
+  const failedMessageId = pendingAssistant?.id ?? userMessageId
+  return messages.map((message) =>
+    message.id === failedMessageId
+      ? { ...message, status: 'error' as const }
+      : message,
+  )
 }

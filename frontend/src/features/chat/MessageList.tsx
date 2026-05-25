@@ -56,6 +56,10 @@ export function MessageList({
   isSending,
   onSuggestionClick,
 }: MessageListProps) {
+  const hasPendingAssistant = messages.some(
+    (message) => message.role === 'assistant' && message.status === 'pending',
+  )
+
   if (messages.length === 0 && !isSending) {
     return (
       <div className="chat-empty">
@@ -104,7 +108,15 @@ export function MessageList({
           <div className="chat-stack">
             {message.role === 'assistant' && <ModeBadge mode={message.mode} />}
             <div className="chat-bubble" data-status={message.status}>
-              {message.content}
+              {message.status === 'pending' && !message.content ? (
+                <span role="status" aria-label="正在思考">
+                  <span className="typing-dot" />
+                  <span className="typing-dot" />
+                  <span className="typing-dot" />
+                </span>
+              ) : (
+                message.content
+              )}
               {message.status === 'error' && (
                 <span className="chat-bubble-flag"> · 发送失败</span>
               )}
@@ -115,7 +127,7 @@ export function MessageList({
           </div>
         </li>
       ))}
-      {isSending && (
+      {isSending && !hasPendingAssistant && (
         <li className="chat-message chat-message--assistant">
           <span className="chat-avatar chat-avatar--assistant" aria-hidden="true">
             <KoiMark width={18} height={18} />

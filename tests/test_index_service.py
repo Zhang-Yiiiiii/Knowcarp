@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -27,6 +28,24 @@ class _FakeLlamaSettings:
 
     embed_model = None
     node_parser = None
+
+
+class _FakeStorageContext:
+    """Minimal storage context double used by load-index tests."""
+
+    def __init__(self, persist_dir: str) -> None:
+        self.persist_dir = persist_dir
+
+
+class _FakePersistedIndex:
+    """Minimal vector index double used by build-index tests."""
+
+    def __init__(self) -> None:
+        self.persist_calls: list[str] = []
+        self.storage_context = SimpleNamespace(persist=self.persist)
+
+    def persist(self, persist_dir: str) -> None:
+        self.persist_calls.append(persist_dir)
 
 
 def test_settings_prefer_local_embedding_model_path(monkeypatch, tmp_path) -> None:
@@ -77,3 +96,87 @@ def test_index_service_rejects_missing_local_embedding_model(monkeypatch) -> Non
 
     with pytest.raises(RuntimeError, match="EMBEDDING_MODEL_PATH"):
         IndexService().configure()
+
+
+def test_load_index_reuses_cached_index(monkeypatch, tmp_path) -> None:
+    """同一进程内重复读取索引时复用已加载的内存对象。"""
+
+    index_dir = tmp_path / "index"
+    index_dir.mkdir()
+    (index_dir / "docstore.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(
+        index_service_module,
+        "settings",
+        SimpleNamespace(index_dir=index_dir),
+    )
+
+    service = IndexService()
+    monkeypatch.setattr(service, "configure", lambda: None)
+    monkeypatch.setattr(
+        index_service_module,
+        "StorageContext",
+        SimpleNamespace(
+            from_defaults=lambda persist_dir: _FakeStorageContext(persist_dir)
+        ),
+    )
+
+    loaded_contexts: list[str] = []
+    fake_index = object()
+
+    def _fake_load_index_from_storage(storage_context) -> object:
+        loaded_contexts.append(storage_context.persist_dir)
+        return fake_index
+
+    monkeypatch.setattr(
+        index_service_module,
+        "load_index_from_storage",
+        _fake_load_index_from_storage,
+    )
+
+    first_index = service.load_index()
+    second_index = service.load_index()
+
+    assert first_index is fake_index
+    assert second_index is fake_index
+    assert loaded_contexts == [str(index_dir)]
+
+
+def test_build_index_updates_in_memory_cache(monkeypatch, tmp_path) -> None:
+    """重建索引后更新进程内缓存，后续读取无需再次走磁盘加载。"""
+
+    index_dir = tmp_path / "index"
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    monkeypatch.setattr(
+        index_service_module,
+        "settings",
+        SimpleNamespace(
+            index_dir=index_dir,
+            collection_name="campus_knowledge",
+        ),
+    )
+    monkeypatch.setattr(index_service_module, "load_documents", lambda _: [object()])
+
+    fake_index = _FakePersistedIndex()
+    monkeypatch.setattr(
+        index_service_module,
+        "VectorStoreIndex",
+        SimpleNamespace(from_documents=lambda documents, show_progress: fake_index),
+    )
+
+    service = IndexService()
+    service._cached_index = object()
+    monkeypatch.setattr(service, "configure", lambda: None)
+    monkeypatch.setattr(
+        index_service_module,
+        "load_index_from_storage",
+        lambda _: (_ for _ in ()).throw(
+            AssertionError("load_index should reuse the freshly built cache")
+        ),
+    )
+
+    response = service.build_index_from_directory(raw_dir)
+
+    assert response.collection_name == "campus_knowledge"
+    assert fake_index.persist_calls == [str(index_dir)]
+    assert service.load_index() is fake_index

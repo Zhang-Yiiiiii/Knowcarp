@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 
 from langchain_core.documents import Document
+from langchain_core.messages import AIMessageChunk
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR / "backend"))
@@ -39,7 +40,7 @@ class _FakeMessage:
 class _FakeRuntime:
     """Minimal fake runtime that records invocations."""
 
-    def __init__(self, state: dict, stream_states: list[dict] | None = None) -> None:
+    def __init__(self, state: dict, stream_states: list[object] | None = None) -> None:
         self._state = state
         self._stream_states = stream_states or [state]
         self.invocations: list[tuple[dict, dict | None]] = []
@@ -319,30 +320,26 @@ def test_campus_agent_streams_chat_events_when_llm_is_configured(
         )
     ]
     retrieval_tool = _FakeRetrievalTool(retrieved_documents)
+    final_state = {
+        "messages": [
+            _FakeMessage(
+                message_type="tool",
+                artifact=retrieved_documents,
+            ),
+            _FakeMessage(
+                message_type="ai",
+                content="图书馆借阅区工作日开放到 22:00。",
+            ),
+        ]
+    }
     stream_states = [
-        {
-            "messages": [
-                _FakeMessage(
-                    message_type="tool",
-                    artifact=retrieved_documents,
-                ),
-                _FakeMessage(message_type="ai", content="图书馆"),
-            ]
-        },
-        {
-            "messages": [
-                _FakeMessage(
-                    message_type="tool",
-                    artifact=retrieved_documents,
-                ),
-                _FakeMessage(
-                    message_type="ai",
-                    content="图书馆借阅区工作日开放到 22:00。",
-                ),
-            ]
-        },
+        (AIMessageChunk(content="图书馆"), {"langgraph_node": "model"}),
+        (
+            AIMessageChunk(content="借阅区工作日开放到 22:00。"),
+            {"langgraph_node": "model"},
+        ),
     ]
-    runtime = _FakeRuntime(stream_states[-1], stream_states=stream_states)
+    runtime = _FakeRuntime(final_state, stream_states=stream_states)
 
     def _legacy_answerer(_: str) -> RetrievedAnswer:
         raise AssertionError("Legacy answerer should not run when LLM is configured.")
@@ -378,7 +375,7 @@ def test_campus_agent_streams_chat_events_when_llm_is_configured(
     assert events[3].data["conversation_id"] == "conv-42"
     assert events[3].data["message"]["content"] == "图书馆借阅区工作日开放到 22:00。"
     assert events[3].data["sources"][0]["file_name"] == "campus_guide.md"
-    assert runtime.stream_invocations[0][2] == "values"
+    assert runtime.stream_invocations[0][2] == "messages"
     assert retrieval_tool.questions == ["图书馆几点关门？"]
     assert (
         "用户问题：图书馆几点关门？"

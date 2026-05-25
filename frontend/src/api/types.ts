@@ -27,6 +27,50 @@ export interface ChatResponse {
   finish_reason: string
 }
 
+export interface ChatConversationStartedData {
+  conversation_id: string
+  user_message_id: string
+  assistant_message_id: string
+  knowledge_base_id: string
+  mode: string
+}
+
+export interface ChatMessageDeltaData {
+  conversation_id: string
+  message_id: string
+  delta: string
+}
+
+export interface ChatStreamErrorData {
+  detail: string
+}
+
+export interface ChatConversationStartedEvent {
+  event: 'conversation.started'
+  data: ChatConversationStartedData
+}
+
+export interface ChatMessageDeltaEvent {
+  event: 'message.delta'
+  data: ChatMessageDeltaData
+}
+
+export interface ChatMessageCompletedEvent {
+  event: 'message.completed'
+  data: ChatResponse
+}
+
+export interface ChatStreamErrorEvent {
+  event: 'error'
+  data: ChatStreamErrorData
+}
+
+export type ChatStreamEvent =
+  | ChatConversationStartedEvent
+  | ChatMessageDeltaEvent
+  | ChatMessageCompletedEvent
+  | ChatStreamErrorEvent
+
 /** GET /health 的响应体。 */
 export interface HealthResponse {
   status: string

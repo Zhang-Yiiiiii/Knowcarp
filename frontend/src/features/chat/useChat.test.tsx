@@ -30,6 +30,30 @@ function stubChatSuccess(content: string) {
   )
 }
 
+function createTextStream(chunks: string[]): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder()
+
+  return new ReadableStream({
+    start(controller) {
+      for (const chunk of chunks) {
+        controller.enqueue(encoder.encode(chunk))
+      }
+      controller.close()
+    },
+  })
+}
+
+function stubChatStream(chunks: string[]) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      body: createTextStream(chunks),
+    }),
+  )
+}
+
 const options = { apiBaseUrl: 'http://api.test', userId: 'web-1' }
 
 describe('useChat', () => {
@@ -83,6 +107,70 @@ describe('useChat', () => {
 
     expect(result.current.error).toBe('Agent 调用失败')
     expect(result.current.messages[0].status).toBe('error')
+  })
+
+  it('启用流式后按增量事件拼接 assistant 回复', async () => {
+    stubChatStream([
+      'event: conversation.started\n',
+      'data: {"conversation_id":"conv-1","user_message_id":"msg-user-1",',
+      '"assistant_message_id":"a-1","knowledge_base_id":"campus_knowledge","mode":"rag+llm"}\n\n',
+      'event: message.delta\n',
+      'data: {"conversation_id":"conv-1","message_id":"a-1",',
+      '"delta":"图书馆借阅区"}\n\n',
+      'event: message.delta\n',
+      'data: {"conversation_id":"conv-1","message_id":"a-1",',
+      '"delta":"开放到 22:00。"}\n\n',
+      'event: message.completed\n',
+      'data: {"conversation_id":"conv-1","message":{"message_id":"a-1",',
+      '"role":"assistant","content":"图书馆借阅区开放到 22:00。",',
+      '"created_at":"2026-05-21T00:00:00Z","parent_message_id":"msg-user-1"},',
+      '"mode":"rag+llm","knowledge_base_id":"campus_knowledge",',
+      '"sources":[],"finish_reason":"stop"}\n\n',
+    ])
+    const { result } = renderHook(() =>
+      useChat({ ...options, enableStreaming: true }),
+    )
+
+    await act(async () => {
+      await result.current.send('图书馆几点关门？')
+    })
+
+    expect(result.current.messages).toHaveLength(2)
+    expect(result.current.messages[1]).toMatchObject({
+      id: 'a-1',
+      role: 'assistant',
+      content: '图书馆借阅区开放到 22:00。',
+      status: 'sent',
+      mode: 'rag+llm',
+    })
+    expect(result.current.conversationId).toBe('conv-1')
+  })
+
+  it('流式失败时把未完成的 assistant 标记为 error', async () => {
+    stubChatStream([
+      'event: conversation.started\n',
+      'data: {"conversation_id":"conv-1","user_message_id":"msg-user-1",',
+      '"assistant_message_id":"a-1","knowledge_base_id":"campus_knowledge","mode":"rag+llm"}\n\n',
+      'event: message.delta\n',
+      'data: {"conversation_id":"conv-1","message_id":"a-1",',
+      '"delta":"图书馆借阅区"}\n\n',
+      'event: error\n',
+      'data: {"detail":"流式生成失败"}\n\n',
+    ])
+    const { result } = renderHook(() =>
+      useChat({ ...options, enableStreaming: true }),
+    )
+
+    await act(async () => {
+      await result.current.send('图书馆几点关门？')
+    })
+
+    expect(result.current.error).toBe('流式生成失败')
+    expect(result.current.messages[1]).toMatchObject({
+      id: 'a-1',
+      content: '图书馆借阅区',
+      status: 'error',
+    })
   })
 
   it('reset 清空消息与会话 ID', async () => {

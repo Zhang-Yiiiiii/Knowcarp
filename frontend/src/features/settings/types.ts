@@ -33,6 +33,8 @@ export interface AppSettings {
   apiBaseUrl: string
   /** 当前浏览器的用户标识，用于后端日志与会话归属（一期无登录）。 */
   userId: string
+  /** 是否启用聊天流式输出。 */
+  chatStreamEnabled: boolean
   /** 明暗模式。 */
   theme: ThemeMode
   /** 强调色主题。 */
