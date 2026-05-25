@@ -2,11 +2,12 @@
 
 import type {
   ChatResponse,
+  ChatStreamEvent,
   HealthResponse,
   HotQuestionResponse,
   RecommendationResponse,
 } from './types'
-import { apiFetch } from './client'
+import { ApiError, apiFetch, streamApiFetch } from './client'
 
 export type RecommendationSort = 'recommended' | 'hot' | 'latest'
 
@@ -19,22 +20,41 @@ export interface SendMessageParams {
   messageId?: string | null
 }
 
+export interface SendMessageStreamParams extends SendMessageParams {
+  onEvent: (event: ChatStreamEvent) => void | Promise<void>
+}
+
 /** 调用 POST /chat/messages，发送一条用户消息并获取 assistant 回复。 */
 export async function sendMessage(params: SendMessageParams): Promise<ChatResponse> {
   return apiFetch<ChatResponse>(params.baseUrl, '/chat/messages', {
     method: 'POST',
-    body: JSON.stringify({
-      conversation_id: params.conversationId ?? null,
-      user_id: params.userId ?? null,
-      message: {
-        message_id: params.messageId ?? null,
-        role: 'user',
-        content: params.content,
-      },
-      stream: false,
-      knowledge_base_id: null,
-    }),
+    body: JSON.stringify(buildSendMessagePayload(params, false)),
   })
+}
+
+/** 调用 POST /chat/messages/stream，按 SSE 事件流逐步接收 assistant 回复。 */
+export async function sendMessageStream(
+  params: SendMessageStreamParams,
+): Promise<void> {
+  await streamApiFetch(
+    params.baseUrl,
+    '/chat/messages/stream',
+    async (rawEvent) => {
+      const event = parseChatStreamEvent(rawEvent.event, rawEvent.data)
+      if (event === null) {
+        return
+      }
+
+      await params.onEvent(event)
+      if (event.event === 'error') {
+        throw new ApiError(0, event.data.detail)
+      }
+    },
+    {
+      method: 'POST',
+      body: JSON.stringify(buildSendMessagePayload(params, true)),
+    },
+  )
 }
 
 /** 调用 GET /health，用于设置页测试后端连通性。 */
@@ -91,4 +111,92 @@ export async function fetchRecommendations(
     `/reco/recommendations?${searchParams.toString()}`,
     { method: 'GET' },
   )
+}
+
+function buildSendMessagePayload(
+  params: SendMessageParams,
+  stream: boolean,
+) {
+  return {
+    conversation_id: params.conversationId ?? null,
+    user_id: params.userId ?? null,
+    message: {
+      message_id: params.messageId ?? null,
+      role: 'user' as const,
+      content: params.content,
+    },
+    stream,
+    knowledge_base_id: null,
+  }
+}
+
+function parseChatStreamEvent(
+  eventName: string,
+  rawData: string,
+): ChatStreamEvent | null {
+  const data = parseJsonRecord(rawData)
+
+  if (eventName === 'conversation.started') {
+    return {
+      event: 'conversation.started',
+      data: {
+        conversation_id: readString(data, 'conversation_id'),
+        user_message_id: readString(data, 'user_message_id'),
+        assistant_message_id: readString(data, 'assistant_message_id'),
+        knowledge_base_id: readString(data, 'knowledge_base_id'),
+        mode: readString(data, 'mode'),
+      },
+    }
+  }
+
+  if (eventName === 'message.delta') {
+    return {
+      event: 'message.delta',
+      data: {
+        conversation_id: readString(data, 'conversation_id'),
+        message_id: readString(data, 'message_id'),
+        delta: readString(data, 'delta'),
+      },
+    }
+  }
+
+  if (eventName === 'message.completed') {
+    return {
+      event: 'message.completed',
+      data,
+    } as ChatStreamEvent
+  }
+
+  if (eventName === 'error') {
+    return {
+      event: 'error',
+      data: {
+        detail: readString(data, 'detail'),
+      },
+    }
+  }
+
+  return null
+}
+
+function parseJsonRecord(rawData: string): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(rawData) as unknown
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>
+    }
+  } catch {
+    throw new ApiError(0, '流式响应格式异常，无法解析。')
+  }
+
+  throw new ApiError(0, '流式响应格式异常，无法解析。')
+}
+
+function readString(record: Record<string, unknown>, key: string): string {
+  const value = record[key]
+  if (typeof value === 'string') {
+    return value
+  }
+
+  throw new ApiError(0, '流式响应缺少必要字段，无法继续解析。')
 }

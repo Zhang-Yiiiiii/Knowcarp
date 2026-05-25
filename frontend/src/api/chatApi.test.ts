@@ -4,6 +4,7 @@ import {
   fetchHotQuestions,
   fetchRecommendations,
   sendMessage,
+  sendMessageStream,
 } from './chatApi'
 import { ApiError } from './client'
 
@@ -17,6 +18,19 @@ function fakeFetch(body: unknown, init: FakeResponseInit = {}) {
     ok: init.ok ?? true,
     status: init.status ?? 200,
     json: async () => body,
+  })
+}
+
+function createTextStream(chunks: string[]): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder()
+
+  return new ReadableStream({
+    start(controller) {
+      for (const chunk of chunks) {
+        controller.enqueue(encoder.encode(chunk))
+      }
+      controller.close()
+    },
   })
 }
 
@@ -105,6 +119,87 @@ describe('sendMessage', () => {
     await expect(
       sendMessage({ baseUrl: 'http://api.test', content: '问题' }),
     ).rejects.toBeInstanceOf(ApiError)
+  })
+})
+
+describe('sendMessageStream', () => {
+  it('按 SSE 事件顺序解析流式聊天响应', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      body: createTextStream([
+        'event: conversation.started\n',
+        'data: {"conversation_id":"conv-1","user_message_id":"u-1",',
+        '"assistant_message_id":"a-1","knowledge_base_id":"campus_knowledge","mode":"rag+llm"}\n\n',
+        'event: message.delta\n',
+        'data: {"conversation_id":"conv-1","message_id":"a-1",',
+        '"delta":"图书馆借阅区"}\n\n',
+        'event: message.delta\n',
+        'data: {"conversation_id":"conv-1","message_id":"a-1",',
+        '"delta":"开放到 22:00。"}\n\n',
+        'event: message.completed\n',
+        'data: {"conversation_id":"conv-1","message":{"message_id":"a-1",',
+        '"role":"assistant","content":"图书馆借阅区开放到 22:00。",',
+        '"created_at":"2026-05-21T00:00:00Z","parent_message_id":"u-1"},',
+        '"mode":"rag+llm","knowledge_base_id":"campus_knowledge",',
+        '"sources":[],"finish_reason":"stop"}\n\n',
+      ]),
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const events: string[] = []
+
+    await sendMessageStream({
+      baseUrl: 'http://api.test',
+      content: '图书馆几点关门？',
+      conversationId: 'conv-1',
+      userId: 'web-1',
+      messageId: 'u-1',
+      onEvent: (event) => {
+        events.push(event.event)
+      },
+    })
+
+    expect(events).toEqual([
+      'conversation.started',
+      'message.delta',
+      'message.delta',
+      'message.completed',
+    ])
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('http://api.test/chat/messages/stream')
+    expect(init.method).toBe('POST')
+    const payload = JSON.parse(init.body as string)
+    expect(payload.stream).toBe(true)
+  })
+
+  it('收到 error 事件时抛出 ApiError', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        body: createTextStream([
+          'event: error\n',
+          'data: {"detail":"流式生成失败"}\n\n',
+        ]),
+      }),
+    )
+
+    const events: string[] = []
+
+    await expect(
+      sendMessageStream({
+        baseUrl: 'http://api.test',
+        content: '问题',
+        onEvent: (event) => {
+          events.push(event.event)
+        },
+      }),
+    ).rejects.toMatchObject({ status: 0, message: '流式生成失败' })
+
+    expect(events).toEqual(['error'])
   })
 })
 

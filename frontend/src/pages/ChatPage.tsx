@@ -18,6 +18,10 @@ export function ChatPage() {
     userId: settings.userId,
   })
   const bodyRef = useRef<HTMLDivElement>(null)
+  const lastMessage = messages[messages.length - 1]
+  const lastMessageKey = lastMessage
+    ? `${messages.length}:${lastMessage.id}:${lastMessage.content.length}:${lastMessage.status}`
+    : '0'
   // 排行榜点击 / URL ?draft= 时灌给 ChatInput 的预填文本；nonce 让同一文本多次触发也能重灌。
   const [prefill, setPrefill] = useState<{ value: string; nonce: number } | null>(
     null,
@@ -36,7 +40,7 @@ export function ChatPage() {
     if (body) {
       body.scrollTop = body.scrollHeight
     }
-  }, [messages.length, isSending])
+  }, [isSending, lastMessageKey])
 
   const handleLeaderboardClick = (sampleQuestion: string) => {
     setPrefill((prev) => ({
@@ -57,7 +61,7 @@ export function ChatPage() {
             className="ghost-button"
             type="button"
             onClick={reset}
-            disabled={messages.length === 0 && !error}
+            disabled={isSending || (messages.length === 0 && !error)}
           >
             新对话
           </button>

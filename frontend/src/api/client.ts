@@ -17,17 +17,11 @@ export async function apiFetch<T>(
   path: string,
   init?: RequestInit,
 ): Promise<T> {
-  const url = `${baseUrl.replace(/\/+$/, '')}${path}`
+  const url = buildApiUrl(baseUrl, path)
 
   let response: Response
   try {
-    response = await fetch(url, {
-      ...init,
-      headers: {
-        'Content-Type': 'application/json',
-        ...(init?.headers ?? {}),
-      },
-    })
+    response = await fetch(url, withJsonHeaders(init))
   } catch {
     throw new ApiError(0, '无法连接后端服务，请检查网络或设置中的后端地址。')
   }
@@ -44,6 +38,124 @@ export async function apiFetch<T>(
     return (await response.json()) as T
   } catch {
     throw new ApiError(response.status, '后端响应格式异常，无法解析。')
+  }
+}
+
+export interface ServerSentEventMessage {
+  event: string
+  data: string
+}
+
+/** 打开一次 SSE 流式请求，并把事件按顺序回调给调用方。 */
+export async function streamApiFetch(
+  baseUrl: string,
+  path: string,
+  onEvent: (event: ServerSentEventMessage) => void | Promise<void>,
+  init?: RequestInit,
+): Promise<void> {
+  const url = buildApiUrl(baseUrl, path)
+
+  let response: Response
+  try {
+    response = await fetch(url, withJsonHeaders(init))
+  } catch {
+    throw new ApiError(0, '无法连接后端服务，请检查网络或设置中的后端地址。')
+  }
+
+  if (!response.ok) {
+    throw new ApiError(response.status, await extractErrorDetail(response))
+  }
+
+  if (response.body === null) {
+    throw new ApiError(response.status, '后端未返回可读取的流式响应。')
+  }
+
+  await consumeEventStream(response.body, onEvent)
+}
+
+function buildApiUrl(baseUrl: string, path: string): string {
+  return `${baseUrl.replace(/\/+$/, '')}${path}`
+}
+
+function withJsonHeaders(init?: RequestInit): RequestInit {
+  return {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers ?? {}),
+    },
+  }
+}
+
+async function consumeEventStream(
+  body: ReadableStream<Uint8Array>,
+  onEvent: (event: ServerSentEventMessage) => void | Promise<void>,
+): Promise<void> {
+  const reader = body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+
+  while (true) {
+    const { done, value } = await reader.read()
+    buffer += decoder.decode(value ?? new Uint8Array(), { stream: !done })
+    buffer = buffer.replace(/\r\n/g, '\n')
+
+    let boundaryIndex = buffer.indexOf('\n\n')
+    while (boundaryIndex !== -1) {
+      const rawEvent = buffer.slice(0, boundaryIndex)
+      buffer = buffer.slice(boundaryIndex + 2)
+      const event = parseServerSentEvent(rawEvent)
+      if (event !== null) {
+        await onEvent(event)
+      }
+      boundaryIndex = buffer.indexOf('\n\n')
+    }
+
+    if (done) {
+      break
+    }
+  }
+
+  const trailingEvent = parseServerSentEvent(buffer)
+  if (trailingEvent !== null) {
+    await onEvent(trailingEvent)
+  }
+}
+
+function parseServerSentEvent(rawEvent: string): ServerSentEventMessage | null {
+  if (!rawEvent.trim()) {
+    return null
+  }
+
+  let eventName = 'message'
+  const dataLines: string[] = []
+
+  for (const rawLine of rawEvent.split('\n')) {
+    const line = rawLine.replace(/\r$/, '')
+    if (!line || line.startsWith(':')) {
+      continue
+    }
+
+    const separatorIndex = line.indexOf(':')
+    const field = separatorIndex === -1 ? line : line.slice(0, separatorIndex)
+    const value =
+      separatorIndex === -1 ? '' : line.slice(separatorIndex + 1).trimStart()
+
+    if (field === 'event' && value) {
+      eventName = value
+    }
+    if (field === 'data') {
+      dataLines.push(value)
+    }
+  }
+
+  if (dataLines.length === 0) {
+    return null
+  }
+
+  return {
+    event: eventName,
+    data: dataLines.join('\n'),
   }
 }
 
