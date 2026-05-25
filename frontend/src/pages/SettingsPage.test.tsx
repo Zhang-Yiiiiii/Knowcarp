@@ -15,6 +15,21 @@ afterEach(() => {
 })
 
 describe('SettingsPage', () => {
+  it('切换聊天流式输出开关会写入本地存储', async () => {
+    const user = userEvent.setup()
+    render(<SettingsPage />)
+
+    const streamSwitch = screen.getByRole('switch', { name: '聊天流式输出' })
+    expect(streamSwitch).toHaveAttribute('aria-checked', 'false')
+
+    await user.click(streamSwitch)
+
+    expect(streamSwitch).toHaveAttribute('aria-checked', 'true')
+    expect(localStorage.getItem(SETTINGS_STORAGE_KEY)).toContain(
+      '"chatStreamEnabled":true',
+    )
+  })
+
   it('切换深色模式开关会更新主题', async () => {
     const user = userEvent.setup()
     render(<SettingsPage />)

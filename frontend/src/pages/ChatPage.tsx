@@ -15,6 +15,7 @@ export function ChatPage() {
   const { settings } = useSettings()
   const { messages, isSending, error, send, reset } = useChat({
     apiBaseUrl: settings.apiBaseUrl,
+    enableStreaming: settings.chatStreamEnabled,
     userId: settings.userId,
   })
   const bodyRef = useRef<HTMLDivElement>(null)

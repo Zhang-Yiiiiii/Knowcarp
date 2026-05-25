@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import userEvent from '@testing-library/user-event'
 import { ChatPage } from './ChatPage'
+import { SETTINGS_STORAGE_KEY } from '../features/settings/settingsStore'
 
 beforeEach(() => {
   localStorage.clear()
@@ -18,6 +19,19 @@ function renderChatPage(path = '/chat') {
       <ChatPage />
     </MemoryRouter>,
   )
+}
+
+function createTextStream(chunks: string[]): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder()
+
+  return new ReadableStream({
+    start(controller) {
+      for (const chunk of chunks) {
+        controller.enqueue(encoder.encode(chunk))
+      }
+      controller.close()
+    },
+  })
 }
 
 /** 给排行榜 GET 请求返回的默认空响应，避免污染聊天断言。 */
@@ -97,6 +111,58 @@ describe('ChatPage', () => {
       await screen.findByText('图书馆借阅区开放到 22:00。'),
     ).toBeInTheDocument()
     expect(screen.getByText('图书馆几点关门？')).toBeInTheDocument()
+  })
+
+  it('开启聊天流式输出后走流式接口并展示回答', async () => {
+    localStorage.setItem(
+      SETTINGS_STORAGE_KEY,
+      JSON.stringify({ chatStreamEnabled: true }),
+    )
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (url.includes('/reco/leaderboard')) {
+        return Promise.resolve(EMPTY_LEADERBOARD_RESPONSE)
+      }
+
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        body: createTextStream([
+          'event: conversation.started\n',
+          'data: {"conversation_id":"conv-1","user_message_id":"u-1",',
+          '"assistant_message_id":"a-1","knowledge_base_id":"campus_knowledge","mode":"rag+llm"}\n\n',
+          'event: message.delta\n',
+          'data: {"conversation_id":"conv-1","message_id":"a-1",',
+          '"delta":"图书馆借阅区开放到 22:00。"}\n\n',
+          'event: message.completed\n',
+          'data: {"conversation_id":"conv-1","message":{"message_id":"a-1",',
+          '"role":"assistant","content":"图书馆借阅区开放到 22:00。",',
+          '"created_at":"2026-05-21T00:00:00Z","parent_message_id":"u-1"},',
+          '"mode":"rag+llm","knowledge_base_id":"campus_knowledge",',
+          '"sources":[],"finish_reason":"stop"}\n\n',
+        ]),
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+    renderChatPage()
+
+    await user.type(screen.getByLabelText('消息输入框'), '图书馆几点关门？')
+    await user.click(screen.getByRole('button', { name: '发送' }))
+
+    expect(
+      await screen.findByText('图书馆借阅区开放到 22:00。'),
+    ).toBeInTheDocument()
+    expect(
+      fetchMock.mock.calls.some(([url]) =>
+        String(url).includes('/chat/messages/stream'),
+      ),
+    ).toBe(true)
+    expect(
+      fetchMock.mock.calls.some(([url]) =>
+        String(url).includes('/chat/messages') &&
+        !String(url).includes('/chat/messages/stream'),
+      ),
+    ).toBe(false)
   })
 
   it('点击排行榜条目会把样例问题预填到输入框', async () => {

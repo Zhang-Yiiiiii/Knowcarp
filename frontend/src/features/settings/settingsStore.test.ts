@@ -18,6 +18,7 @@ describe('settingsStore', () => {
     const settings = loadSettings()
 
     expect(settings.apiBaseUrl).toBe('http://127.0.0.1:8011')
+    expect(settings.chatStreamEnabled).toBe(false)
     expect(settings.theme).toBe('light')
     expect(settings.accent).toBe('koi')
     expect(settings.userId).toBeTruthy()
@@ -39,6 +40,7 @@ describe('settingsStore', () => {
     const custom = {
       ...createDefaultSettings(),
       apiBaseUrl: 'http://192.168.1.2:9000',
+      chatStreamEnabled: true,
       theme: 'dark' as const,
     }
     saveSettings(custom)
@@ -46,6 +48,7 @@ describe('settingsStore', () => {
     const loaded = loadSettings()
 
     expect(loaded.apiBaseUrl).toBe('http://192.168.1.2:9000')
+    expect(loaded.chatStreamEnabled).toBe(true)
     expect(loaded.theme).toBe('dark')
     expect(loaded.userId).toBe(custom.userId)
   })
@@ -83,6 +86,12 @@ describe('settings 响应式 store', () => {
     expect(listener).toHaveBeenCalledTimes(1)
     expect(getSettingsSnapshot().theme).toBe('dark')
     unsubscribe()
+  })
+
+  it('更新聊天流式开关后快照同步变化', () => {
+    updateStoredSettings({ chatStreamEnabled: true })
+
+    expect(getSettingsSnapshot().chatStreamEnabled).toBe(true)
   })
 
   it('未更新时快照保持同一引用', () => {

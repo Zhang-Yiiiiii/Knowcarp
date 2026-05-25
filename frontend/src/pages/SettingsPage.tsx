@@ -110,6 +110,34 @@ export function SettingsPage() {
       </div>
 
       <div className="settings-card">
+        <h2 className="settings-section-title">聊天</h2>
+
+        <div className="settings-field settings-field--row">
+          <div>
+            <span className="settings-label">聊天流式输出</span>
+            <p className="settings-hint">
+              开启后聊天回答会按后端 SSE 事件逐步显示，可随时关闭回退到同步模式。
+            </p>
+          </div>
+          <button
+            className="switch"
+            type="button"
+            role="switch"
+            aria-label="聊天流式输出"
+            aria-checked={settings.chatStreamEnabled}
+            data-checked={settings.chatStreamEnabled}
+            onClick={() =>
+              updateSettings({
+                chatStreamEnabled: !settings.chatStreamEnabled,
+              })
+            }
+          >
+            <span className="switch-knob" />
+          </button>
+        </div>
+      </div>
+
+      <div className="settings-card">
         <h2 className="settings-section-title">外观</h2>
 
         <div className="settings-field">

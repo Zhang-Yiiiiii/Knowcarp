@@ -163,8 +163,8 @@ function parseChatStreamEvent(
   if (eventName === 'message.completed') {
     return {
       event: 'message.completed',
-      data,
-    } as ChatStreamEvent
+      data: data as unknown as ChatResponse,
+    }
   }
 
   if (eventName === 'error') {

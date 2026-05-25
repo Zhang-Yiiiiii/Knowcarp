@@ -52,8 +52,6 @@ export function useChat({
 
       try {
         if (enableStreaming) {
-          let assistantMessageId: string | null = null
-
           await sendMessageStream({
             baseUrl: apiBaseUrl,
             content,
@@ -62,7 +60,6 @@ export function useChat({
             messageId: userMessage.id,
             onEvent: (event) => {
               if (event.event === 'conversation.started') {
-                assistantMessageId = event.data.assistant_message_id
                 setConversationId(event.data.conversation_id)
                 setMessages((prev) =>
                   ensurePendingAssistantMessage(
@@ -75,7 +72,6 @@ export function useChat({
               }
 
               if (event.event === 'message.delta') {
-                assistantMessageId = event.data.message_id
                 setConversationId(event.data.conversation_id)
                 setMessages((prev) =>
                   appendAssistantDelta(
@@ -88,7 +84,6 @@ export function useChat({
               }
 
               if (event.event === 'message.completed') {
-                assistantMessageId = event.data.message.message_id
                 setConversationId(event.data.conversation_id)
                 setMessages((prev) =>
                   finalizeAssistantMessage(prev, event.data),
@@ -164,7 +159,7 @@ function ensurePendingAssistantMessage(
     found = true
     return {
       ...message,
-      status: 'pending',
+      status: 'pending' as const,
       mode: mode ?? message.mode,
     }
   })
@@ -202,7 +197,7 @@ function appendAssistantDelta(
     return {
       ...message,
       content: `${message.content}${delta}`,
-      status: 'pending',
+      status: 'pending' as const,
     }
   })
 
@@ -237,7 +232,7 @@ function finalizeAssistantMessage(
     return {
       ...message,
       content: response.message.content,
-      status: 'sent',
+      status: 'sent' as const,
       createdAt: response.message.created_at,
       mode: response.mode,
       sources: mapSources(response.sources),
@@ -272,6 +267,8 @@ function markFailedMessage(
 
   const failedMessageId = pendingAssistant?.id ?? userMessageId
   return messages.map((message) =>
-    message.id === failedMessageId ? { ...message, status: 'error' } : message,
+    message.id === failedMessageId
+      ? { ...message, status: 'error' as const }
+      : message,
   )
 }
