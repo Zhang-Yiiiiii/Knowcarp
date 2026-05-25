@@ -21,6 +21,7 @@ class IndexService:
         """Initialize one-time configuration state."""
 
         self._is_configured = False
+        self._cached_index: VectorStoreIndex | None = None
 
     def configure(self) -> None:
         """Apply LlamaIndex global settings once per process."""
@@ -78,6 +79,7 @@ class IndexService:
             raise ValueError(f"目录中未找到可导入的支持文件：{data_dir}")
 
         self.configure()
+        self._cached_index = None
         if reset_index and settings.index_dir.exists():
             shutil.rmtree(settings.index_dir)
 
@@ -88,6 +90,7 @@ class IndexService:
             show_progress=True,
         )
         index.storage_context.persist(persist_dir=str(settings.index_dir))
+        self._cached_index = index
 
         return BuildIndexResponse(
             collection_name=settings.collection_name,
@@ -106,6 +109,9 @@ class IndexService:
             RuntimeError: Raised when the local index directory is empty.
         """
 
+        if self._cached_index is not None:
+            return self._cached_index
+
         self.configure()
         if not settings.index_dir.exists() or not any(settings.index_dir.iterdir()):
             raise RuntimeError("知识库索引为空，请先构建索引再进行提问。")
@@ -113,7 +119,8 @@ class IndexService:
         storage_context = StorageContext.from_defaults(
             persist_dir=str(settings.index_dir)
         )
-        return load_index_from_storage(storage_context)
+        self._cached_index = load_index_from_storage(storage_context)
+        return self._cached_index
 
 
 index_service = IndexService()
