@@ -1,0 +1,88 @@
+// 管理员 API 封装：知识条目 CRUD + 审核队列
+
+import type { EntryListResponse, KnowledgeEntry } from '../features/admin/types'
+import { apiFetch } from './client'
+import { getToken } from '../features/auth/authStore'
+
+function authHeaders(): Record<string, string> {
+  const token = getToken()
+  if (!token) return {}
+  return { Authorization: `Bearer ${token}` }
+}
+
+/** 获取条目列表 */
+export async function fetchEntries(
+  baseUrl: string,
+  params?: { status?: string; source?: string; page?: number; page_size?: number },
+): Promise<EntryListResponse> {
+  const qs = new URLSearchParams()
+  if (params?.status) qs.set('status', params.status)
+  if (params?.source) qs.set('source', params.source)
+  if (params?.page) qs.set('page', String(params.page))
+  if (params?.page_size) qs.set('page_size', String(params.page_size))
+  const path = `/admin/entries${qs.toString() ? '?' + qs.toString() : ''}`
+  return apiFetch<EntryListResponse>(baseUrl, path, { headers: authHeaders() })
+}
+
+/** 创建条目 */
+export async function createEntry(
+  baseUrl: string,
+  data: { question: string; answer: string; keywords: string[]; source: string },
+): Promise<KnowledgeEntry> {
+  return apiFetch<KnowledgeEntry>(baseUrl, '/admin/entries', {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify(data),
+  })
+}
+
+/** 更新条目 */
+export async function updateEntry(
+  baseUrl: string,
+  id: string,
+  data: { question?: string; answer?: string; keywords?: string[] },
+): Promise<KnowledgeEntry> {
+  return apiFetch<KnowledgeEntry>(baseUrl, `/admin/entries/${id}`, {
+    method: 'PUT',
+    headers: authHeaders(),
+    body: JSON.stringify(data),
+  })
+}
+
+/** 删除条目 */
+export async function deleteEntry(baseUrl: string, id: string): Promise<void> {
+  await apiFetch(baseUrl, `/admin/entries/${id}`, {
+    method: 'DELETE',
+    headers: authHeaders(),
+  })
+}
+
+/** 获取审核队列 */
+export async function fetchReviewQueue(
+  baseUrl: string,
+  page = 1,
+  pageSize = 20,
+): Promise<EntryListResponse> {
+  return fetchEntries(baseUrl, { status: 'pending', page, page_size: pageSize })
+}
+
+/** 批准 */
+export async function approveEntry(baseUrl: string, id: string): Promise<KnowledgeEntry> {
+  return apiFetch<KnowledgeEntry>(baseUrl, `/admin/entries/${id}/approve`, {
+    method: 'POST',
+    headers: authHeaders(),
+  })
+}
+
+/** 驳回 */
+export async function rejectEntry(
+  baseUrl: string,
+  id: string,
+  reason?: string,
+): Promise<KnowledgeEntry> {
+  return apiFetch<KnowledgeEntry>(baseUrl, `/admin/entries/${id}/reject`, {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify({ reason: reason || null }),
+  })
+}

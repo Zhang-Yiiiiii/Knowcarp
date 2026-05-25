@@ -5,16 +5,8 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { MainLayout } from './layout/MainLayout'
 import { boards } from './boards'
 import { LoginPage } from './pages/LoginPage'
+import { AdminPage } from './pages/AdminPage'
 import { AuthGuard } from './features/auth/AuthGuard'
-
-// 管理员页面懒加载（Phase 3-4 实现）
-function AdminPagePlaceholder() {
-  return (
-    <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-2)' }}>
-      管理员页面（待 Phase 3-4 实现）
-    </div>
-  )
-}
 
 export function App() {
   return (
@@ -33,7 +25,7 @@ export function App() {
           path="/admin"
           element={
             <AuthGuard>
-              <AdminPagePlaceholder />
+              <AdminPage />
             </AuthGuard>
           }
         />

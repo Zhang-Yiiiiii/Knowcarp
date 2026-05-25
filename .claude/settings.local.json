@@ -20,7 +20,11 @@
       "Bash(unset PYTHONHOME)",
       "Bash(unset PYTHONPATH)",
       "Bash(.venv/bin/pip install *)",
-      "Bash(.venv/bin/python -m pip install -e \".[dev,reco]\")"
+      "Bash(.venv/bin/python -m pip install -e \".[dev,reco]\")",
+      "Bash(.venv/bin/python -m pip install -e \".[dev]\" --trusted-host mirrors.ustc.edu.cn --trusted-host pypi.org --trusted-host files.pythonhosted.org)",
+      "Bash(.venv/bin/python -m pip install numpy --trusted-host mirrors.ustc.edu.cn --trusted-host pypi.org --trusted-host files.pythonhosted.org)",
+      "Bash(.venv/bin/python -m pip install numpy --only-binary :all: --trusted-host mirrors.ustc.edu.cn --trusted-host pypi.org --trusted-host files.pythonhosted.org)",
+      "Bash(.venv/bin/python -m pip install numpy --only-binary :all: -i https://pypi.org/simple/ --trusted-host pypi.org --trusted-host files.pythonhosted.org)"
     ]
   }
 }

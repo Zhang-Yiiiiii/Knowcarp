@@ -202,3 +202,54 @@ class UserInfoResponse(BaseModel):
 
     username: str
     role: str
+
+
+# ---------- admin / knowledge entry ----------
+
+class KnowledgeEntryCreate(BaseModel):
+    """Payload for creating a knowledge entry (admin direct add)."""
+
+    question: str = Field(min_length=1, max_length=2000)
+    answer: str = Field(min_length=1, max_length=8000)
+    keywords: list[str] = Field(default_factory=list)
+    source: Literal["admin", "user_contribution"] = "admin"
+
+
+class KnowledgeEntryUpdate(BaseModel):
+    """Payload for updating an existing knowledge entry."""
+
+    question: str | None = Field(default=None, min_length=1, max_length=2000)
+    answer: str | None = Field(default=None, min_length=1, max_length=8000)
+    keywords: list[str] | None = None
+
+
+class KnowledgeEntryItem(BaseModel):
+    """One knowledge entry returned to the client."""
+
+    id: str
+    question: str
+    answer: str
+    keywords: list[str]
+    source: str
+    status: str
+    reviewed_by: str | None = None
+    reviewed_at: datetime | None = None
+    reject_reason: str | None = None
+    created_by: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class KnowledgeEntryListResponse(BaseModel):
+    """Paginated list of knowledge entries."""
+
+    items: list[KnowledgeEntryItem]
+    total: int
+    page: int
+    page_size: int
+
+
+class ReviewAction(BaseModel):
+    """Payload for approve / reject actions."""
+
+    reason: str | None = Field(default=None, max_length=500)
