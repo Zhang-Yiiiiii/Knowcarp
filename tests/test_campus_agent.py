@@ -31,10 +31,12 @@ class _FakeMessage:
         message_type: str,
         content: str = "",
         artifact=None,
+        name: str | None = None,
     ) -> None:
         self.type = message_type
         self.content = content
         self.artifact = artifact
+        self.name = name
 
 
 class _FakeRuntime:
@@ -333,6 +335,14 @@ def test_campus_agent_streams_chat_events_when_llm_is_configured(
         ]
     }
     stream_states = [
+        (
+            _FakeMessage(
+                message_type="tool",
+                name="retrieve_campus_knowledge",
+                artifact=retrieved_documents,
+            ),
+            {"langgraph_node": "tools"},
+        ),
         (AIMessageChunk(content="图书馆"), {"langgraph_node": "model"}),
         (
             AIMessageChunk(content="借阅区工作日开放到 22:00。"),
@@ -367,14 +377,25 @@ def test_campus_agent_streams_chat_events_when_llm_is_configured(
     assert events[0].event == "conversation.started"
     assert events[0].data["conversation_id"] == "conv-42"
     assert events[0].data["user_message_id"] == "msg-user-42"
-    assert events[1].event == "message.delta"
-    assert events[1].data["delta"] == "图书馆"
-    assert events[2].event == "message.delta"
-    assert events[2].data["delta"] == "借阅区工作日开放到 22:00。"
-    assert events[3].event == "message.completed"
-    assert events[3].data["conversation_id"] == "conv-42"
-    assert events[3].data["message"]["content"] == "图书馆借阅区工作日开放到 22:00。"
-    assert events[3].data["sources"][0]["file_name"] == "campus_guide.md"
+    assert events[1].event == "message.status"
+    assert events[1].data["phase"] == "thinking"
+    assert events[2].event == "message.status"
+    assert events[2].data["phase"] == "retrieving"
+    assert events[3].event == "message.status"
+    assert events[3].data["phase"] == "responding"
+    assert events[4].event == "message.status"
+    assert events[4].data["phase"] == "tool_calling"
+    assert events[4].data["tool_name"] == "retrieve_campus_knowledge"
+    assert events[5].event == "message.status"
+    assert events[5].data["phase"] == "responding"
+    assert events[6].event == "message.delta"
+    assert events[6].data["delta"] == "图书馆"
+    assert events[7].event == "message.delta"
+    assert events[7].data["delta"] == "借阅区工作日开放到 22:00。"
+    assert events[8].event == "message.completed"
+    assert events[8].data["conversation_id"] == "conv-42"
+    assert events[8].data["message"]["content"] == "图书馆借阅区工作日开放到 22:00。"
+    assert events[8].data["sources"][0]["file_name"] == "campus_guide.md"
     assert runtime.stream_invocations[0][2] == "messages"
     assert retrieval_tool.questions == ["图书馆几点关门？"]
     assert (
@@ -383,6 +404,48 @@ def test_campus_agent_streams_chat_events_when_llm_is_configured(
     )
     assert conversation_store.saved_turns[0]["conversation_id"] == "conv-42"
     assert query_log.records == [("图书馆几点关门？", "user-42", "rag+llm")]
+
+
+def test_campus_agent_streams_status_events_for_legacy_path(monkeypatch) -> None:
+    """Keep status phases available even without an online LLM."""
+
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    config = Settings(_env_file=None)
+
+    def _legacy_answerer(_: str) -> RetrievedAnswer:
+        return RetrievedAnswer(
+            answer="当前未配置在线大模型。",
+            mode="retrieval-only",
+            sources=[],
+        )
+
+    agent = CampusAgent(
+        config=config,
+        legacy_answerer=_legacy_answerer,
+    )
+
+    events = list(
+        agent.stream_chat(
+            ChatRequest(
+                message=ChatRequestMessage(content="宿舍门禁时间是什么时候？"),
+                stream=True,
+            )
+        )
+    )
+
+    assert [event.event for event in events[:4]] == [
+        "conversation.started",
+        "message.status",
+        "message.status",
+        "message.status",
+    ]
+    assert [event.data["phase"] for event in events[1:4]] == [
+        "thinking",
+        "retrieving",
+        "responding",
+    ]
+    assert events[4].event == "message.delta"
+    assert events[5].event == "message.completed"
 
 
 def test_campus_agent_lists_persisted_conversations() -> None:
