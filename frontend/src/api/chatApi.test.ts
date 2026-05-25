@@ -7,6 +7,7 @@ import {
   sendMessageStream,
 } from './chatApi'
 import { ApiError } from './client'
+import type { ChatStreamEvent } from './types'
 
 interface FakeResponseInit {
   ok?: boolean
@@ -172,6 +173,49 @@ describe('sendMessageStream', () => {
     expect(init.method).toBe('POST')
     const payload = JSON.parse(init.body as string)
     expect(payload.stream).toBe(true)
+  })
+
+  it('能解析状态事件并保留阶段标签', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        body: createTextStream([
+          'event: conversation.started\n',
+          'data: {"conversation_id":"conv-1","user_message_id":"u-1",',
+          '"assistant_message_id":"a-1","knowledge_base_id":"campus_knowledge","mode":"rag+llm"}\n\n',
+          'event: message.status\n',
+          'data: {"conversation_id":"conv-1","message_id":"a-1",',
+          '"phase":"tool_calling","label":"正在调用工具 · retrieve_campus_knowledge",',
+          '"tool_name":"retrieve_campus_knowledge"}\n\n',
+          'event: message.completed\n',
+          'data: {"conversation_id":"conv-1","message":{"message_id":"a-1",',
+          '"role":"assistant","content":"完成","created_at":"2026-05-21T00:00:00Z",',
+          '"parent_message_id":"u-1"},"mode":"rag+llm",',
+          '"knowledge_base_id":"campus_knowledge","sources":[],"finish_reason":"stop"}\n\n',
+        ]),
+      }),
+    )
+
+    const events: ChatStreamEvent[] = []
+
+    await sendMessageStream({
+      baseUrl: 'http://api.test',
+      content: '问题',
+      onEvent: (event) => {
+        events.push(event)
+      },
+    })
+
+    expect(events[1]).toMatchObject({
+      event: 'message.status',
+      data: {
+        phase: 'tool_calling',
+        label: '正在调用工具 · retrieve_campus_knowledge',
+        tool_name: 'retrieve_campus_knowledge',
+      },
+    })
   })
 
   it('收到 error 事件时抛出 ApiError', async () => {

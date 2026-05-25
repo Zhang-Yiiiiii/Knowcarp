@@ -1,11 +1,25 @@
 // 聊天会话状态 Hook：维护消息列表、会话 ID，并调用后端发送消息。
 
 import { useCallback, useState } from 'react'
-import type { ChatMessage } from './types'
+import type { ChatMessage, ChatMessageActivity } from './types'
 import { sendMessage, sendMessageStream } from '../../api/chatApi'
-import type { ChatResponse, SourceSnippet } from '../../api/types'
+import type {
+  ChatMessageStatusData,
+  ChatResponse,
+  SourceSnippet,
+} from '../../api/types'
 import { ApiError } from '../../api/client'
 import { generateId } from '../../utils/id'
+
+const DEFAULT_PENDING_ACTIVITY: ChatMessageActivity = {
+  phase: 'thinking',
+  label: '正在思考',
+}
+
+const RESPONDING_ACTIVITY: ChatMessageActivity = {
+  phase: 'responding',
+  label: '正在组织回答',
+}
 
 export interface UseChatOptions {
   apiBaseUrl: string
@@ -79,6 +93,14 @@ export function useChat({
                     event.data.message_id,
                     event.data.delta,
                   ),
+                )
+                return
+              }
+
+              if (event.event === 'message.status') {
+                setConversationId(event.data.conversation_id)
+                setMessages((prev) =>
+                  updateAssistantActivity(prev, event.data),
                 )
                 return
               }
@@ -161,6 +183,7 @@ function ensurePendingAssistantMessage(
       ...message,
       status: 'pending' as const,
       mode: mode ?? message.mode,
+      activity: message.activity ?? DEFAULT_PENDING_ACTIVITY,
     }
   })
 
@@ -177,6 +200,7 @@ function ensurePendingAssistantMessage(
       status: 'pending',
       createdAt: new Date().toISOString(),
       mode,
+      activity: DEFAULT_PENDING_ACTIVITY,
       sources: [],
     },
   ]
@@ -198,6 +222,7 @@ function appendAssistantDelta(
       ...message,
       content: `${message.content}${delta}`,
       status: 'pending' as const,
+      activity: RESPONDING_ACTIVITY,
     }
   })
 
@@ -213,6 +238,44 @@ function appendAssistantDelta(
       content: delta,
       status: 'pending',
       createdAt: new Date().toISOString(),
+      activity: RESPONDING_ACTIVITY,
+      sources: [],
+    },
+  ]
+}
+
+function updateAssistantActivity(
+  messages: ChatMessage[],
+  data: ChatMessageStatusData,
+): ChatMessage[] {
+  const activity = mapActivity(data)
+  let found = false
+  const nextMessages = messages.map((message) => {
+    if (message.id !== data.message_id) {
+      return message
+    }
+
+    found = true
+    return {
+      ...message,
+      status: 'pending' as const,
+      activity,
+    }
+  })
+
+  if (found) {
+    return nextMessages
+  }
+
+  return [
+    ...messages,
+    {
+      id: data.message_id,
+      role: 'assistant',
+      content: '',
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+      activity,
       sources: [],
     },
   ]
@@ -235,6 +298,7 @@ function finalizeAssistantMessage(
       status: 'sent' as const,
       createdAt: response.message.created_at,
       mode: response.mode,
+      activity: undefined,
       sources: mapSources(response.sources),
     }
   })
@@ -252,6 +316,7 @@ function finalizeAssistantMessage(
       status: 'sent',
       createdAt: response.message.created_at,
       mode: response.mode,
+      activity: undefined,
       sources: mapSources(response.sources),
     },
   ]
@@ -268,7 +333,15 @@ function markFailedMessage(
   const failedMessageId = pendingAssistant?.id ?? userMessageId
   return messages.map((message) =>
     message.id === failedMessageId
-      ? { ...message, status: 'error' as const }
+      ? { ...message, status: 'error' as const, activity: undefined }
       : message,
   )
+}
+
+function mapActivity(data: ChatMessageStatusData): ChatMessageActivity {
+  return {
+    phase: data.phase,
+    label: data.label,
+    toolName: data.tool_name,
+  }
 }

@@ -1,6 +1,7 @@
 // 聊天消息列表：头像气泡、模式徽章、来源引用、空状态、思考动画。
 
 import type { ChatMessage } from './types'
+import { MarkdownContent } from './MarkdownContent'
 import { KoiMark, SourceIcon, SparkleIcon } from '../../components/icons'
 
 const SUGGESTIONS = [
@@ -14,6 +15,19 @@ interface MessageListProps {
   messages: ChatMessage[]
   isSending: boolean
   onSuggestionClick?: (question: string) => void
+}
+
+function ActivityBadge({ activity }: { activity: ChatMessage['activity'] }) {
+  if (!activity) {
+    return null
+  }
+
+  return (
+    <span className="chat-activity" data-phase={activity.phase} role="status">
+      <span className="chat-activity-pulse" aria-hidden="true" />
+      {activity.label}
+    </span>
+  )
 }
 
 function ModeBadge({ mode }: { mode?: string }) {
@@ -107,13 +121,18 @@ export function MessageList({
           </span>
           <div className="chat-stack">
             {message.role === 'assistant' && <ModeBadge mode={message.mode} />}
+            {message.role === 'assistant' && message.status === 'pending' && (
+              <ActivityBadge activity={message.activity} />
+            )}
             <div className="chat-bubble" data-status={message.status}>
               {message.status === 'pending' && !message.content ? (
-                <span role="status" aria-label="正在思考">
+                <span className="chat-bubble--typing" aria-label="正在处理中">
                   <span className="typing-dot" />
                   <span className="typing-dot" />
                   <span className="typing-dot" />
                 </span>
+              ) : message.role === 'assistant' ? (
+                <MarkdownContent content={message.content} />
               ) : (
                 message.content
               )}
