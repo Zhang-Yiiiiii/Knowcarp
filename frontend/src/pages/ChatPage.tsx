@@ -35,6 +35,7 @@ function findContributionContext(messages: ChatMessage[]): ContributionContext |
 
 export function ChatPage() {
   const [searchParams, setSearchParams] = useSearchParams()
+  const [isSidebarOpen, setIsSidebarOpen] = useState(true)
   const draft = searchParams.get('draft') ?? ''
   const { settings } = useSettings()
   const {
@@ -98,22 +99,28 @@ export function ChatPage() {
   }
 
   return (
-    <div className="chat-shell">
-      <ChatSessionSidebar
-        conversations={conversations}
-        activeConversationId={activeConversationId}
-        searchText={conversationSearchText}
-        isLoading={isLoadingConversations}
-        error={conversationListError}
-        deletingConversationId={deletingConversationId}
-        disabled={isSending || isLoadingConversation}
-        onSearchTextChange={setConversationSearchText}
-        onStartNewConversation={startNewConversation}
-        onOpenConversation={openConversation}
-        onDeleteConversation={(conversationId) => {
-          void deleteConversationById(conversationId)
-        }}
-      />
+    <div
+      className={
+        isSidebarOpen ? 'chat-shell' : 'chat-shell chat-shell--sidebar-hidden'
+      }
+    >
+      {isSidebarOpen ? (
+        <ChatSessionSidebar
+          conversations={conversations}
+          activeConversationId={activeConversationId}
+          searchText={conversationSearchText}
+          isLoading={isLoadingConversations}
+          error={conversationListError}
+          deletingConversationId={deletingConversationId}
+          disabled={isSending || isLoadingConversation}
+          onSearchTextChange={setConversationSearchText}
+          onStartNewConversation={startNewConversation}
+          onOpenConversation={openConversation}
+          onDeleteConversation={(conversationId) => {
+            void deleteConversationById(conversationId)
+          }}
+        />
+      ) : null}
 
       <section className="page chat-main" aria-label="聊天">
         <header className="page-header">
@@ -124,14 +131,9 @@ export function ChatPage() {
           <button
             className="ghost-button"
             type="button"
-            onClick={startNewConversation}
-            disabled={
-              isSending ||
-              isLoadingConversation ||
-              (activeConversationId === null && messages.length === 0 && !error)
-            }
+            onClick={() => setIsSidebarOpen((prev) => !prev)}
           >
-            新对话
+            {isSidebarOpen ? '隐藏侧栏' : '显示侧栏'}
           </button>
         </header>
 

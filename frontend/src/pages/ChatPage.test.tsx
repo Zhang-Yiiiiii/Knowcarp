@@ -494,6 +494,23 @@ describe('ChatPage', () => {
     expect(within(getSidebar()).getByText('图书馆几点关门？')).toBeInTheDocument()
   })
 
+  it('点击侧栏开关按钮会隐藏并重新显示历史侧栏', async () => {
+    vi.stubGlobal('fetch', createChatPageFetchMock())
+    const user = userEvent.setup()
+    renderChatPage()
+
+    expect(await screen.findByRole('complementary', { name: '历史会话' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '隐藏侧栏' }))
+
+    expect(screen.queryByRole('complementary', { name: '历史会话' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '显示侧栏' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '显示侧栏' }))
+
+    expect(screen.getByRole('complementary', { name: '历史会话' })).toBeInTheDocument()
+  })
+
   it('删除当前会话后会从侧栏移除并回到空白线程', async () => {
     vi.stubGlobal('fetch', createChatPageFetchMock())
     const user = userEvent.setup()

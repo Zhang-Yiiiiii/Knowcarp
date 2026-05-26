@@ -93,9 +93,6 @@ export function ChatSessionSidebar({
                     <span className="chat-sidebar-item-title">
                       {conversation.title}
                     </span>
-                    <span className="chat-sidebar-item-preview">
-                      {conversation.preview}
-                    </span>
                     <span className="chat-sidebar-item-meta">
                       <span>{formatConversationDate(conversation.lastMessageAt)}</span>
                       <span>{conversation.messageCount} 条消息</span>
