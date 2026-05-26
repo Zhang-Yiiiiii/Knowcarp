@@ -2,7 +2,11 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 
-from app.api.dependencies import get_post_store, invalidate_reco_pipeline
+from app.api.dependencies import (
+    get_post_review_store,
+    get_post_store,
+    invalidate_reco_pipeline,
+)
 from app.models.schemas import (
     PostEventBatchRequest,
     PostEventBatchResponse,
@@ -48,13 +52,14 @@ def get_post_detail(
     post_id: str,
     user_id: str | None = Query(default=None, max_length=100),
     store: PostStore = Depends(get_post_store),
+    review_store=Depends(get_post_review_store),
 ) -> PostDetailResponse:
-    """返回单帖详情；当前详情页用于前端占位阅读体验。"""
+    """返回单帖详情；带上该帖是否「已审核入库」标识，供前端展示特殊样式。"""
 
     post = store.get_post(post_id, user_id=user_id)
     if post is None:
         raise HTTPException(status_code=404, detail="帖子不存在。")
-    return _post_to_response(post)
+    return _post_to_response(post, ingested=review_store.has_ingested_post(post_id))
 
 
 @router.delete("/posts/{post_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -197,7 +202,9 @@ def unlike_post_comment(
     return _comment_interaction_to_response(state)
 
 
-def _post_to_response(post: PostRecord) -> PostDetailResponse:
+def _post_to_response(
+    post: PostRecord, *, ingested: bool = False
+) -> PostDetailResponse:
     """Convert a store record into the public detail response."""
 
     return PostDetailResponse(
@@ -211,6 +218,7 @@ def _post_to_response(post: PostRecord) -> PostDetailResponse:
         like_count=post.like_count,
         comment_count=post.comment_count,
         liked_by_me=post.liked_by_me,
+        ingested=ingested,
     )
 
 
@@ -240,6 +248,7 @@ def _comment_to_response(comment: PostCommentRecord) -> PostCommentResponse:
         reply_count=comment.reply_count,
         replies=[_comment_to_response(reply) for reply in comment.replies],
         post_comment_count=comment.post_comment_count,
+        featured=comment.featured,
     )
 
 

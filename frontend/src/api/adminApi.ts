@@ -1,6 +1,11 @@
 // 管理员 API 封装：知识条目 CRUD + 审核队列
 
-import type { EntryListResponse, KnowledgeEntry } from '../features/admin/types'
+import type {
+  EntryListResponse,
+  KnowledgeEntry,
+  PostReviewLogListResponse,
+  PostReviewRunResult,
+} from '../features/admin/types'
 import { apiFetch } from './client'
 import { getToken } from '../features/auth/authStore'
 
@@ -66,11 +71,16 @@ export async function fetchReviewQueue(
   return fetchEntries(baseUrl, { status: 'pending', page, page_size: pageSize })
 }
 
-/** 批准 */
-export async function approveEntry(baseUrl: string, id: string): Promise<KnowledgeEntry> {
+/** 批准。featured_comment_ids 把这些评论标精选 + 置顶，传空数组等价于不挑。 */
+export async function approveEntry(
+  baseUrl: string,
+  id: string,
+  featuredCommentIds: string[] = [],
+): Promise<KnowledgeEntry> {
   return apiFetch<KnowledgeEntry>(baseUrl, `/admin/entries/${id}/approve`, {
     method: 'POST',
     headers: authHeaders(),
+    body: JSON.stringify({ featured_comment_ids: featuredCommentIds }),
   })
 }
 
@@ -85,4 +95,28 @@ export async function rejectEntry(
     headers: authHeaders(),
     body: JSON.stringify({ reason: reason || null }),
   })
+}
+
+/** 手动触发一轮帖子 LLM 审核 */
+export async function runPostReview(baseUrl: string): Promise<PostReviewRunResult> {
+  return apiFetch<PostReviewRunResult>(baseUrl, '/admin/post-review/run', {
+    method: 'POST',
+    headers: authHeaders(),
+  })
+}
+
+/** 获取帖子 LLM 审核记录（含被判无价值的） */
+export async function fetchPostReviewLogs(
+  baseUrl: string,
+  page = 1,
+  pageSize = 20,
+): Promise<PostReviewLogListResponse> {
+  const qs = new URLSearchParams()
+  qs.set('page', String(page))
+  qs.set('page_size', String(pageSize))
+  return apiFetch<PostReviewLogListResponse>(
+    baseUrl,
+    `/admin/post-review/logs?${qs.toString()}`,
+    { headers: authHeaders() },
+  )
 }

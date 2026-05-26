@@ -4,7 +4,11 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
 
-from app.api.dependencies import get_post_store, get_reco_pipeline
+from app.api.dependencies import (
+    get_post_review_store,
+    get_post_store,
+    get_reco_pipeline,
+)
 from app.models.schemas import RecoItemModel, RecommendationResponse
 from app.persistence.post_store import PostStore
 from app.reco.pipeline import RecommendationPipeline
@@ -21,11 +25,14 @@ def get_recommendations(
     disable_consumed_filter: bool = Query(default=False),
     store: PostStore = Depends(get_post_store),
     pipeline: RecommendationPipeline = Depends(get_reco_pipeline),
+    review_store=Depends(get_post_review_store),
 ) -> RecommendationResponse:
-    """返回在线推荐帖子流，并补齐帖子详情与用户互动字段。"""
+    """返回在线推荐帖子流，并补齐帖子详情、用户互动与「是否审核入库」标识。"""
 
     del scene  # 当前仅支持 feed，保留参数以备扩展
     if sort == "latest":
+        posts = store.list_posts(user_id=user_id, limit=limit)
+        ingested = review_store.which_posts_ingested([p.post_id for p in posts])
         return RecommendationResponse(
             items=[
                 RecoItemModel(
@@ -41,11 +48,14 @@ def get_recommendations(
                     comment_count=post.comment_count,
                     liked_by_me=post.liked_by_me,
                     created_at=post.created_at,
+                    ingested=post.post_id in ingested,
                 )
-                for post in store.list_posts(user_id=user_id, limit=limit)
+                for post in posts
             ]
         )
     if sort == "hot":
+        hot_pairs = store.list_hot_posts(user_id=user_id, limit=limit)
+        ingested = review_store.which_posts_ingested([p.post_id for p, _ in hot_pairs])
         return RecommendationResponse(
             items=[
                 RecoItemModel(
@@ -61,10 +71,9 @@ def get_recommendations(
                     comment_count=post.comment_count,
                     liked_by_me=post.liked_by_me,
                     created_at=post.created_at,
+                    ingested=post.post_id in ingested,
                 )
-                for post, hot_score in store.list_hot_posts(
-                    user_id=user_id, limit=limit
-                )
+                for post, hot_score in hot_pairs
             ]
         )
 
@@ -76,6 +85,7 @@ def get_recommendations(
     posts_by_id = {
         item.post_id: store.get_post(item.post_id, user_id=user_id) for item in reco_items
     }
+    ingested = review_store.which_posts_ingested([i.post_id for i in reco_items])
     return RecommendationResponse(
         items=[
             RecoItemModel(
@@ -91,6 +101,7 @@ def get_recommendations(
                 comment_count=post.comment_count if post else 0,
                 liked_by_me=post.liked_by_me if post else False,
                 created_at=post.created_at if post else None,
+                ingested=item.post_id in ingested,
             )
             for item in reco_items
             for post in [posts_by_id.get(item.post_id)]
