@@ -53,6 +53,22 @@ class KnowledgeIngestor:
             self._reviews.mark_ingested(entry.id)
         return inserted
 
+    def forget_entry(self, entry: KnowledgeEntry) -> bool:
+        """删 entry 时联动清索引 + 翻回帖子审核终态。
+
+        - 索引：``delete_knowledge_entry`` 按稳定 doc_id 删 Document + nodes；
+        - 帖子审核来源的：把对应 post_reviews.ingested 翻回 0，让帖子未来有新评论时
+          能被重新捞回审核（之前 ``mark_ingested`` 是终态，删 entry 之后这条终态
+          不应该继续锁住该帖子）。
+
+        和 ``ingest_entry`` 对称：与索引是否真删成功无关，状态翻转一定执行。
+        """
+
+        deleted = self._index.delete_knowledge_entry(entry.id)
+        if entry.source == POST_REVIEW_SOURCE:
+            self._reviews.unmark_ingested_by_entry(entry.id)
+        return deleted
+
     def approved_documents(self) -> list:
         """返回所有 approved 条目的 Document，供全量 build 合并。"""
 

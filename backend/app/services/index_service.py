@@ -185,6 +185,23 @@ class IndexService:
         index.storage_context.persist(persist_dir=str(settings.index_dir))
         return True
 
+    def delete_knowledge_entry(self, entry_id: str) -> bool:
+        """从索引中删除指定 entry 的 Document 并持久化。
+
+        用 ``knowledge_entry_document`` 里设置的稳定 ``doc_id=kb-entry-{entry_id}``
+        定位，调 ``index.delete_ref_doc`` 把这一条相关的所有 nodes 也一并清掉。
+        索引未就绪时返回 ``False``（不报错）——SQLite 已经把 entry 删了，下次
+        rebuild 时 ``approved_documents`` 自然不会包含它。
+        """
+
+        if not self.has_index():
+            return False
+        self.configure()
+        index = self.load_index()
+        index.delete_ref_doc(f"kb-entry-{entry_id}", delete_from_docstore=True)
+        index.storage_context.persist(persist_dir=str(settings.index_dir))
+        return True
+
     def load_index(self) -> VectorStoreIndex:
         """Load the persisted vector index from local storage.
 

@@ -401,6 +401,13 @@ class ApproveAction(BaseModel):
     featured_comment_ids: list[str] = Field(default_factory=list)
 
 
+class CommentFeatureAction(BaseModel):
+    """Payload for /admin/comments/feature：批量设置精选状态（标 / 取消标）。"""
+
+    comment_ids: list[str] = Field(min_length=1)
+    featured: bool
+
+
 class PostReviewRunResponse(BaseModel):
     """一轮帖子 LLM 审核的统计结果。"""
 
@@ -441,3 +448,14 @@ class PostReviewLogListResponse(BaseModel):
     total: int
     page: int
     page_size: int
+
+
+class PostReviewStatusResponse(BaseModel):
+    """帖子 LLM 审核流水线的运行时状态，供 admin 后台展示。"""
+
+    running: bool
+    last_run_at: datetime | None = None
+    last_summary: PostReviewRunResponse | None = None
+    last_error: str | None = None
+    interval_seconds: float
+    llm_configured: bool

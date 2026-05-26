@@ -183,15 +183,19 @@ def test_build_index_updates_in_memory_cache(monkeypatch, tmp_path) -> None:
 
 
 class _FakeInsertableIndex:
-    """记录 insert / persist 的索引替身。"""
+    """记录 insert / persist / delete_ref_doc 的索引替身。"""
 
     def __init__(self) -> None:
         self.inserted: list[object] = []
+        self.deleted_ref_docs: list[tuple[str, bool]] = []
         self.persist_calls: list[str] = []
         self.storage_context = SimpleNamespace(persist=self._persist)
 
     def insert(self, document: object) -> None:
         self.inserted.append(document)
+
+    def delete_ref_doc(self, ref_doc_id: str, delete_from_docstore: bool = False) -> None:
+        self.deleted_ref_docs.append((ref_doc_id, delete_from_docstore))
 
     def _persist(self, persist_dir: str) -> None:
         self.persist_calls.append(persist_dir)
@@ -270,3 +274,38 @@ def test_insert_knowledge_entry_skips_when_no_index(monkeypatch, tmp_path) -> No
     )
 
     assert inserted is False
+
+
+def test_delete_knowledge_entry_calls_ref_doc_delete(monkeypatch, tmp_path) -> None:
+    """delete_knowledge_entry 调 index.delete_ref_doc + persist。"""
+
+    index_dir = tmp_path / "index"
+    index_dir.mkdir()
+    (index_dir / "docstore.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(
+        index_service_module, "settings", SimpleNamespace(index_dir=index_dir)
+    )
+
+    fake_index = _FakeInsertableIndex()
+    service = IndexService()
+    service._cached_index = fake_index
+    monkeypatch.setattr(service, "configure", lambda: None)
+
+    deleted = service.delete_knowledge_entry("e1")
+
+    assert deleted is True
+    assert fake_index.deleted_ref_docs == [("kb-entry-e1", True)]
+    assert fake_index.persist_calls == [str(index_dir)]
+
+
+def test_delete_knowledge_entry_skips_when_no_index(monkeypatch, tmp_path) -> None:
+    """索引尚未构建时 delete 返回 False、不报错。"""
+
+    monkeypatch.setattr(
+        index_service_module,
+        "settings",
+        SimpleNamespace(index_dir=tmp_path / "missing-index"),
+    )
+    service = IndexService()
+
+    assert service.delete_knowledge_entry("e1") is False

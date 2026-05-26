@@ -247,6 +247,59 @@ def test_record_stores_reviewed_and_classification(tmp_path) -> None:
     assert set(latest.ignored_comment_ids) == {"c-蹲", "c-呵呵"}
 
 
+def test_get_status_initial_returns_idle(tmp_path) -> None:
+    """从未跑过时 get_status: running=False，没有 last_*。"""
+
+    posts = _FakePostStore([], {})
+    service, _, _ = _service(
+        tmp_path, posts=posts,
+        llm=FakeLLMClient(default=PostReviewVerdict(valuable=False)),
+    )
+    status = service.get_status()
+    assert status.running is False
+    assert status.last_run_at is None
+    assert status.last_summary is None
+    assert status.last_error is None
+
+
+def test_run_updates_status_summary(tmp_path) -> None:
+    """跑完一轮后 last_run_at + last_summary 被填上；running 回到 False。"""
+
+    posts = _FakePostStore([_post("p1")], {"p1": [_comment("c")]})
+    service, _, _ = _service(
+        tmp_path, posts=posts,
+        llm=FakeLLMClient(default=PostReviewVerdict(valuable=False, reason="r")),
+    )
+    service.run()
+    status = service.get_status()
+    assert status.running is False
+    assert status.last_run_at is not None
+    assert status.last_summary is not None
+    assert status.last_summary.scanned == 1
+
+
+def test_run_records_last_error_on_exception(tmp_path) -> None:
+    """run 内部抛出（非 per-post LLM 失败）：last_error 被填，异常透传，running 回到 False。"""
+
+    class _BoomPostStore:
+        def list_posts(self, *, user_id=None, limit=10):
+            raise RuntimeError("post store gone")
+
+    service, _, _ = _service(
+        tmp_path, posts=_BoomPostStore(),
+        llm=FakeLLMClient(default=PostReviewVerdict(valuable=False)),
+    )
+    try:
+        service.run()
+    except RuntimeError:
+        pass
+    status = service.get_status()
+    assert status.running is False
+    assert status.last_error is not None
+    assert "post store gone" in status.last_error
+    assert status.last_summary is None  # 没成功过
+
+
 def test_classifier_caps_to_real_ids_and_treats_leftover_as_ignored(tmp_path) -> None:
     """LLM 编造的 id 被丢弃，未分类的评论自动并入 ignored（闭包断言）。"""
 

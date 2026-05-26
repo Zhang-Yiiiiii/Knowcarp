@@ -25,12 +25,19 @@ def _stores(tmp_path: Path) -> tuple[PostReviewStore, KnowledgeEntryStore]:
 class _FakeIndexService:
     def __init__(self, *, has_index: bool = True) -> None:
         self.inserted: list[dict] = []
+        self.deleted: list[str] = []
         self._has_index = has_index
 
     def insert_knowledge_entry(self, *, entry_id, question, answer, keywords=None, source="admin") -> bool:
         if not self._has_index:
             return False
         self.inserted.append({"entry_id": entry_id, "source": source})
+        return True
+
+    def delete_knowledge_entry(self, entry_id) -> bool:
+        if not self._has_index:
+            return False
+        self.deleted.append(entry_id)
         return True
 
     def knowledge_entry_document(self, *, entry_id, question, answer, keywords=None, source="admin") -> dict:
@@ -92,6 +99,63 @@ def test_ingest_returns_false_when_index_not_ready_but_still_marks_post(tmp_path
     assert ok is False
     assert fake_index.inserted == []
     assert review_store.has_ingested_post("p1") is True  # 仍进终态（SQLite 是真相源）
+
+
+def test_forget_post_review_entry_deletes_and_unmarks_ingested(tmp_path) -> None:
+    """删 entry 时索引按 doc_id 删 + 把帖子审核状态翻回非终态。"""
+
+    ingestor, fake_index, review_store, entry_store = _ingestor(tmp_path)
+    entry = entry_store.create(
+        entry_id="e1", question="q", answer="a", keywords=[], source="post_review", status="approved",
+    )
+    review_store.record(
+        post_id="p1", comment_count=2, verdict="valuable", reason="r", knowledge_entry_id="e1",
+    )
+    review_store.mark_ingested("e1")
+    assert review_store.has_ingested_post("p1") is True
+
+    ok = ingestor.forget_entry(entry)
+
+    assert ok is True
+    assert fake_index.deleted == ["e1"]
+    assert review_store.has_ingested_post("p1") is False  # 帖子可被重新捞回审核
+
+
+def test_forget_admin_entry_only_deletes_from_index(tmp_path) -> None:
+    """admin 来源 entry forget 只删索引，不动 post_reviews。"""
+
+    ingestor, fake_index, review_store, entry_store = _ingestor(tmp_path)
+    entry = entry_store.create(
+        entry_id="e1", question="q", answer="a", keywords=[], source="admin", status="approved",
+    )
+    review_store.record(
+        post_id="p2", comment_count=1, verdict="valuable", reason="r", knowledge_entry_id="e2",
+    )
+    review_store.mark_ingested("e2")
+
+    ingestor.forget_entry(entry)
+
+    assert fake_index.deleted == ["e1"]
+    assert review_store.has_ingested_post("p2") is True  # 不受 admin 条目删除影响
+
+
+def test_forget_returns_false_when_index_not_ready_but_still_unmarks(tmp_path) -> None:
+    """索引未就绪时 forget 返回 False、但帖子审核状态仍翻回（SQLite 是真相源）。"""
+
+    ingestor, fake_index, review_store, entry_store = _ingestor(tmp_path, has_index=False)
+    entry = entry_store.create(
+        entry_id="e1", question="q", answer="a", keywords=[], source="post_review", status="approved",
+    )
+    review_store.record(
+        post_id="p1", comment_count=2, verdict="valuable", reason="r", knowledge_entry_id="e1",
+    )
+    review_store.mark_ingested("e1")
+
+    ok = ingestor.forget_entry(entry)
+
+    assert ok is False
+    assert fake_index.deleted == []
+    assert review_store.has_ingested_post("p1") is False  # 仍翻回
 
 
 def test_approved_documents_returns_only_approved(tmp_path) -> None:

@@ -39,9 +39,14 @@ def _clear_overrides():
 class _FakeIngestor:
     def __init__(self) -> None:
         self.ingested: list[str] = []
+        self.forgotten: list[str] = []
 
     def ingest_entry(self, entry) -> bool:
         self.ingested.append(entry.id)
+        return True
+
+    def forget_entry(self, entry) -> bool:
+        self.forgotten.append(entry.id)
         return True
 
 
@@ -167,6 +172,165 @@ def test_create_admin_entry_triggers_ingest(tmp_path) -> None:
     assert resp.status_code == 200
     assert resp.json()["status"] == "approved"
     assert len(ingestor.ingested) == 1
+
+
+def test_update_approved_entry_re_ingests(tmp_path) -> None:
+    """改已 approved 条目 → 重新插入索引（doc_id 稳定，覆盖旧 Document）。"""
+
+    client, entry_store, _, ingestor, _ = _setup(tmp_path)
+    entry = entry_store.create(
+        entry_id="e1", question="旧问题", answer="旧答案", keywords=[],
+        source="admin", status="approved",
+    )
+
+    resp = client.put(
+        f"/admin/entries/{entry.id}",
+        json={"question": "新问题", "answer": "新答案"},
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["question"] == "新问题"
+    assert ingestor.ingested == ["e1"]  # 改完触发重新 ingest
+
+
+def test_update_pending_entry_does_not_ingest(tmp_path) -> None:
+    """改的是 pending 条目（还没批准）→ 不该插入索引。"""
+
+    client, entry_store, _, ingestor, _ = _setup(tmp_path)
+    entry = entry_store.create(
+        entry_id="e1", question="q", answer="a", keywords=[],
+        source="post_review", status="pending",
+    )
+
+    client.put(f"/admin/entries/{entry.id}", json={"question": "q2"})
+
+    assert ingestor.ingested == []
+
+
+def test_delete_entry_calls_forget(tmp_path) -> None:
+    """删 entry 时调 ingestor.forget_entry 联动清索引 + 翻回 post_reviews 终态。"""
+
+    client, entry_store, _, ingestor, _ = _setup(tmp_path)
+    entry = entry_store.create(
+        entry_id="e1", question="q", answer="a", keywords=[],
+        source="post_review", status="approved",
+    )
+
+    resp = client.delete(f"/admin/entries/{entry.id}")
+
+    assert resp.status_code == 200
+    assert resp.json() == {"ok": True}
+    assert ingestor.forgotten == ["e1"]
+    assert entry_store.get(entry.id) is None  # SQLite 确实删了
+
+
+def test_delete_missing_entry_404(tmp_path) -> None:
+    client, _, _, ingestor, _ = _setup(tmp_path)
+
+    resp = client.delete("/admin/entries/ghost")
+
+    assert resp.status_code == 404
+    assert ingestor.forgotten == []
+
+
+def test_get_post_review_log_by_entry_returns_latest_with_status(tmp_path) -> None:
+    """按 entry_id 单查最新审核记录，带 entry_status。"""
+
+    client, entry_store, review_store, _, _ = _setup(tmp_path)
+    entry_store.create(
+        entry_id="e1", question="q", answer="a", keywords=[],
+        source="post_review", status="pending",
+    )
+    review_store.record(
+        post_id="p1", comment_count=1, verdict="valuable", reason="old",
+        knowledge_entry_id="e1",
+    )
+    review_store.record(
+        post_id="p1", comment_count=3, verdict="valuable", reason="new",
+        knowledge_entry_id="e1",
+        supporting_comment_ids=["c-3"],
+    )
+
+    resp = client.get("/admin/post-review/logs/by-entry/e1")
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["reason"] == "new"  # 最新一条
+    assert body["supporting_comment_ids"] == ["c-3"]
+    assert body["entry_status"] == "pending"
+
+
+def test_get_post_review_log_by_entry_404_when_missing(tmp_path) -> None:
+    client, _, _, _, _ = _setup(tmp_path)
+    resp = client.get("/admin/post-review/logs/by-entry/ghost")
+    assert resp.status_code == 404
+
+
+def test_post_review_status_initial(tmp_path) -> None:
+    """从未跑过时 status 接口返回 running=False, 没有 last_*。"""
+
+    posts = _FakePostStore([], {})
+    llm = FakeLLMClient(default=PostReviewVerdict(valuable=False, reason="r"))
+    client, _, _, _, _ = _setup(tmp_path, llm=llm, post_store=posts)
+
+    resp = client.get("/admin/post-review/status")
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["running"] is False
+    assert body["last_run_at"] is None
+    assert body["last_summary"] is None
+    assert body["last_error"] is None
+    assert body["interval_seconds"] >= 0
+    assert "llm_configured" in body
+
+
+def test_feature_comments_endpoint_marks_and_unmarks(tmp_path) -> None:
+    """POST /admin/comments/feature 标 / 取消标精选评论。"""
+
+    client, _, _, _, fake_post_store = _setup(tmp_path)
+
+    r1 = client.post(
+        "/admin/comments/feature",
+        json={"comment_ids": ["c-1", "c-2"], "featured": True},
+    )
+    assert r1.status_code == 200
+    assert r1.json() == {"affected": 2}
+    assert fake_post_store.featured_calls[-1] == (["c-1", "c-2"], True)
+
+    r2 = client.post(
+        "/admin/comments/feature",
+        json={"comment_ids": ["c-1"], "featured": False},
+    )
+    assert r2.status_code == 200
+    assert fake_post_store.featured_calls[-1] == (["c-1"], False)
+
+
+def test_feature_comments_rejects_empty_list(tmp_path) -> None:
+    """空 comment_ids 列表 → 422（schema min_length=1）。"""
+
+    client, _, _, _, _ = _setup(tmp_path)
+    resp = client.post(
+        "/admin/comments/feature",
+        json={"comment_ids": [], "featured": True},
+    )
+    assert resp.status_code == 422
+
+
+def test_post_review_status_records_last_summary_after_run(tmp_path) -> None:
+    """跑完一轮后 status 接口能看到 last_summary 和 last_run_at。"""
+
+    posts = _FakePostStore([_post("p1")], {"p1": [_comment("c")]})
+    llm = FakeLLMClient(default=PostReviewVerdict(valuable=False, reason="r"))
+    client, _, _, _, _ = _setup(tmp_path, llm=llm, post_store=posts)
+
+    client.post("/admin/post-review/run")
+
+    body = client.get("/admin/post-review/status").json()
+    assert body["running"] is False
+    assert body["last_run_at"] is not None
+    assert body["last_summary"]["scanned"] == 1
+    assert body["last_error"] is None
 
 
 def test_post_review_logs_join_entry_status(tmp_path) -> None:

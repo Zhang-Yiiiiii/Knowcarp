@@ -149,3 +149,47 @@ def test_list_by_post_returns_chronological(store: PostReviewStore) -> None:
 
     assert [r.verdict for r in records] == ["not_valuable", "valuable"]
     assert store.list_by_post("nonexistent") == []
+
+
+def test_unmark_ingested_by_entry_flips_back(store: PostReviewStore) -> None:
+    """删 entry 时把对应帖子的 ingested 翻回 0，让帖子可被重新捞回审核。"""
+
+    store.record(
+        post_id="p1", comment_count=2, verdict="valuable", reason="r",
+        knowledge_entry_id="e1",
+    )
+    store.mark_ingested("e1")
+    assert store.has_ingested_post("p1") is True
+
+    affected = store.unmark_ingested_by_entry("e1")
+
+    assert affected == 1
+    assert store.has_ingested_post("p1") is False
+
+
+def test_unmark_ingested_unknown_entry_returns_zero(store: PostReviewStore) -> None:
+    assert store.unmark_ingested_by_entry("ghost") == 0
+
+
+def test_latest_by_entry_returns_most_recent(store: PostReviewStore) -> None:
+    """按 entry_id 取最新审核记录，供 approve UI 单查（避开 50 条池上限）。"""
+
+    store.record(
+        post_id="p1", comment_count=1, verdict="valuable", reason="old",
+        knowledge_entry_id="e1",
+    )
+    store.record(
+        post_id="p1", comment_count=3, verdict="valuable", reason="new",
+        knowledge_entry_id="e1",
+        supporting_comment_ids=["c-3"],
+    )
+
+    latest = store.latest_by_entry("e1")
+
+    assert latest is not None
+    assert latest.reason == "new"
+    assert latest.supporting_comment_ids == ["c-3"]
+
+
+def test_latest_by_entry_missing_returns_none(store: PostReviewStore) -> None:
+    assert store.latest_by_entry("ghost") is None
