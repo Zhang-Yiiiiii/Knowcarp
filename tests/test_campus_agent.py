@@ -134,6 +134,24 @@ class _FakeConversationStore:
         return self.messages.pop(conversation_id, None) is not None
 
 
+class _FakeConversationSearchService:
+    """Minimal fake conversation search service used by tests."""
+
+    def __init__(self, result: ConversationListResponse) -> None:
+        self._result = result
+        self.calls: list[tuple[str | None, int, str | None]] = []
+
+    def list_conversations(
+        self,
+        *,
+        user_id: str | None = None,
+        limit: int = 20,
+        query: str | None = None,
+    ) -> ConversationListResponse:
+        self.calls.append((user_id, limit, query))
+        return self._result
+
+
 class _ExplodingLLMClient:
     """Title client double that always fails."""
 
@@ -339,7 +357,13 @@ def test_campus_agent_generates_llm_title_for_new_conversation(monkeypatch) -> N
         )
     ]
     runtime = _FakeRuntime(
-        {"messages": [_FakeMessage(message_type="ai", content="图书馆借阅区工作日开放到 22:00。")]}
+        {
+            "messages": [
+                _FakeMessage(
+                    message_type="ai", content="图书馆借阅区工作日开放到 22:00。"
+                )
+            ]
+        }
     )
     title_client = FakeLLMClient(
         default=ConversationTitleResult(title="图书馆关门时间")
@@ -371,11 +395,15 @@ def test_campus_agent_skips_title_generation_for_existing_conversation(
     monkeypatch.setenv("LLM_API_KEY", "test-key")
     config = Settings(_env_file=None)
     conversation_store = _FakeConversationStore()
-    title_client = FakeLLMClient(
-        default=ConversationTitleResult(title="不应该被调用")
-    )
+    title_client = FakeLLMClient(default=ConversationTitleResult(title="不应该被调用"))
     runtime = _FakeRuntime(
-        {"messages": [_FakeMessage(message_type="ai", content="图书馆借阅区工作日开放到 22:00。")]}
+        {
+            "messages": [
+                _FakeMessage(
+                    message_type="ai", content="图书馆借阅区工作日开放到 22:00。"
+                )
+            ]
+        }
     )
     agent = CampusAgent(
         config=config,
@@ -406,7 +434,13 @@ def test_campus_agent_falls_back_to_legacy_title_when_title_llm_fails(
     config = Settings(_env_file=None)
     conversation_store = _FakeConversationStore()
     runtime = _FakeRuntime(
-        {"messages": [_FakeMessage(message_type="ai", content="图书馆借阅区工作日开放到 22:00。")]}
+        {
+            "messages": [
+                _FakeMessage(
+                    message_type="ai", content="图书馆借阅区工作日开放到 22:00。"
+                )
+            ]
+        }
     )
     agent = CampusAgent(
         config=config,
@@ -432,9 +466,7 @@ def test_campus_agent_does_not_call_title_llm_in_retrieval_only_mode(
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     config = Settings(_env_file=None)
     conversation_store = _FakeConversationStore()
-    title_client = FakeLLMClient(
-        default=ConversationTitleResult(title="不应该被调用")
-    )
+    title_client = FakeLLMClient(default=ConversationTitleResult(title="不应该被调用"))
     agent = CampusAgent(
         config=config,
         conversation_store_=conversation_store,
@@ -446,7 +478,9 @@ def test_campus_agent_does_not_call_title_llm_in_retrieval_only_mode(
         ),
     )
 
-    agent.chat(ChatRequest(message=ChatRequestMessage(content="宿舍门禁时间是什么时候？")))
+    agent.chat(
+        ChatRequest(message=ChatRequestMessage(content="宿舍门禁时间是什么时候？"))
+    )
 
     assert title_client.calls == []
     assert conversation_store.saved_turns[0]["title"] == "宿舍门禁时间是什么时候？"
@@ -631,8 +665,7 @@ def test_campus_agent_stream_emits_error_event_on_non_runtime_error(
 def test_campus_agent_lists_persisted_conversations() -> None:
     """Expose persisted conversations for frontend list views."""
 
-    conversation_store = _FakeConversationStore()
-    conversation_store.list_result = ConversationListResponse(
+    search_result = ConversationListResponse(
         items=[
             ConversationSummary(
                 conversation_id="conv-1",
@@ -647,12 +680,13 @@ def test_campus_agent_lists_persisted_conversations() -> None:
             )
         ]
     )
-    agent = CampusAgent(conversation_store_=conversation_store)
+    conversation_search = _FakeConversationSearchService(search_result)
+    agent = CampusAgent(conversation_search_service_=conversation_search)
 
     response = agent.list_conversations(limit=5, user_id="user-1", query="图书馆")
 
     assert response.items[0].conversation_id == "conv-1"
-    assert conversation_store.list_calls == [("user-1", 5, "图书馆")]
+    assert conversation_search.calls == [("user-1", 5, "图书馆")]
 
 
 def test_campus_agent_returns_persisted_conversation_messages() -> None:

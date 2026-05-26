@@ -27,6 +27,14 @@ class RecentUserMessage:
     created_at: datetime
 
 
+@dataclass(frozen=True)
+class ConversationSearchCandidate:
+    """One conversation summary plus message texts used for search ranking."""
+
+    summary: ConversationSummary
+    message_contents: tuple[str, ...]
+
+
 class ConversationStore:
     """Persist chat conversations in the application SQLite database."""
 
@@ -57,9 +65,13 @@ class ConversationStore:
         self._ensure_schema()
         user_created_at_text = user_created_at.isoformat()
         assistant_created_at_text = assistant_created_at.isoformat()
-        resolved_title = truncate_text(title, limit=80) if title else truncate_text(
-            user_content,
-            limit=80,
+        resolved_title = (
+            truncate_text(title, limit=80)
+            if title
+            else truncate_text(
+                user_content,
+                limit=80,
+            )
         )
         preview = truncate_text(assistant_content, limit=120)
         sources_json = json.dumps(
@@ -262,6 +274,73 @@ class ConversationStore:
             updated_at=conversation_row["updated_at"],
             messages=[self._row_to_message(row) for row in message_rows],
         )
+
+    def list_conversation_search_candidates(
+        self,
+        *,
+        user_id: str | None = None,
+        limit: int = 100,
+    ) -> list[ConversationSearchCandidate]:
+        """Return recent conversations together with their message contents."""
+
+        self._ensure_schema()
+        statement = """
+            SELECT conversation_id, user_id, knowledge_base_id, title,
+                   created_at, updated_at, last_message_at,
+                   last_message_preview, message_count
+            FROM conversations
+            """
+        parameters: list[object] = []
+        if user_id:
+            statement += " WHERE user_id = ?"
+            parameters.append(user_id)
+        statement += " ORDER BY last_message_at DESC LIMIT ?"
+        parameters.append(limit)
+
+        with self._connect() as connection:
+            conversation_rows = connection.execute(
+                statement,
+                tuple(parameters),
+            ).fetchall()
+            if not conversation_rows:
+                return []
+
+            conversation_ids = [
+                str(row["conversation_id"])
+                for row in conversation_rows
+            ]
+            placeholders = ", ".join("?" for _ in conversation_ids)
+            message_rows = connection.execute(
+                f"""
+                SELECT conversation_id, content
+                FROM messages
+                WHERE conversation_id IN ({placeholders})
+                ORDER BY created_at ASC, rowid ASC
+                """,
+                tuple(conversation_ids),
+            ).fetchall()
+
+        message_contents_by_conversation = {
+            conversation_id: []
+            for conversation_id in conversation_ids
+        }
+        for row in message_rows:
+            conversation_id = str(row["conversation_id"])
+            message_contents_by_conversation[conversation_id].append(
+                str(row["content"])
+            )
+
+        return [
+            ConversationSearchCandidate(
+                summary=self._row_to_summary(row),
+                message_contents=tuple(
+                    message_contents_by_conversation[
+                        str(row["conversation_id"])
+                    ]
+                ),
+            )
+            for row in conversation_rows
+        ]
 
     def delete_conversation(
         self,

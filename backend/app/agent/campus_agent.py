@@ -30,6 +30,7 @@ from app.models.schemas import (
 from app.persistence.conversation_store import ConversationStore, conversation_store
 from app.rag.answering import answer_question
 from app.rag.grounding import GroundingEvaluator
+from app.services.conversation_search import ConversationSearchService
 from app.services.query_log import QueryLogService, query_log_service
 from app.utils.text_utils import format_retrieved_context, truncate_text
 from app.utils.time_utils import utc_now
@@ -67,6 +68,7 @@ class CampusAgent:
         grounding_evaluator: GroundingEvaluator | None = None,
         conversation_store_: ConversationStore = conversation_store,
         title_llm_client: LLMClient | None = None,
+        conversation_search_service_: ConversationSearchService | None = None,
         clock: Callable[[], datetime] = utc_now,
     ) -> None:
         """Store the dependencies used to answer campus questions.
@@ -79,6 +81,7 @@ class CampusAgent:
             retrieval_tool: Optional retrieval adapter for tests or overrides.
             conversation_store_: Persistence adapter for chat history.
             title_llm_client: Optional structured-output LLM used for titles.
+            conversation_search_service_: Optional conversation search service.
             clock: Time provider used for persisted timestamps.
         """
 
@@ -90,6 +93,10 @@ class CampusAgent:
         self._grounding_evaluator = grounding_evaluator
         self._conversation_store = conversation_store_
         self._title_llm_client = title_llm_client
+        self._conversation_search_service = (
+            conversation_search_service_
+            or ConversationSearchService(conversation_store_)
+        )
         self._clock = clock
 
     def chat(self, request: ChatRequest) -> ChatResponse:
@@ -150,7 +157,7 @@ class CampusAgent:
     ) -> ConversationListResponse:
         """Return persisted conversations ordered by latest activity."""
 
-        return self._conversation_store.list_conversations(
+        return self._conversation_search_service.list_conversations(
             user_id=user_id,
             limit=limit,
             query=query,
