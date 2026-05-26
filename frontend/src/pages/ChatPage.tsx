@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ChatSessionSidebar } from '../features/chat/ChatSessionSidebar'
+import { SidebarPanelIcon } from '../features/chat/SidebarPanelIcon'
 import { ChatInput } from '../features/chat/ChatInput'
 import { MessageList } from '../features/chat/MessageList'
 import { useChatWorkspace } from '../features/chat/useChatWorkspace'
@@ -113,6 +114,7 @@ export function ChatPage() {
           error={conversationListError}
           deletingConversationId={deletingConversationId}
           disabled={isSending || isLoadingConversation}
+          onCloseSidebar={() => setIsSidebarOpen(false)}
           onSearchTextChange={setConversationSearchText}
           onStartNewConversation={startNewConversation}
           onOpenConversation={openConversation}
@@ -120,7 +122,19 @@ export function ChatPage() {
             void deleteConversationById(conversationId)
           }}
         />
-      ) : null}
+      ) : (
+        <button
+          className="chat-sidebar-dock"
+          type="button"
+          aria-label="打开边栏"
+          onClick={() => setIsSidebarOpen(true)}
+        >
+          <SidebarPanelIcon direction="open" />
+          <span className="chat-sidebar-dock-tooltip" aria-hidden="true">
+            打开边栏
+          </span>
+        </button>
+      )}
 
       <section className="page chat-main" aria-label="聊天">
         <header className="page-header">
@@ -128,13 +142,6 @@ export function ChatPage() {
             <h1 className="page-title">聊天</h1>
             <p className="page-subtitle">校园生活智能问答</p>
           </div>
-          <button
-            className="ghost-button"
-            type="button"
-            onClick={() => setIsSidebarOpen((prev) => !prev)}
-          >
-            {isSidebarOpen ? '隐藏侧栏' : '显示侧栏'}
-          </button>
         </header>
 
         <div className="chat-body" ref={bodyRef}>

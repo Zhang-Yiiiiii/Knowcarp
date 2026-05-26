@@ -501,12 +501,12 @@ describe('ChatPage', () => {
 
     expect(await screen.findByRole('complementary', { name: '历史会话' })).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: '隐藏侧栏' }))
+    await user.click(within(getSidebar()).getByRole('button', { name: '收起边栏' }))
 
     expect(screen.queryByRole('complementary', { name: '历史会话' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '显示侧栏' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '打开边栏' })).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: '显示侧栏' }))
+    await user.click(screen.getByRole('button', { name: '打开边栏' }))
 
     expect(screen.getByRole('complementary', { name: '历史会话' })).toBeInTheDocument()
   })

@@ -1,3 +1,4 @@
+import { SidebarPanelIcon } from './SidebarPanelIcon'
 import type { ChatConversationSummary } from './types'
 
 interface ChatSessionSidebarProps {
@@ -8,6 +9,7 @@ interface ChatSessionSidebarProps {
   error: string | null
   deletingConversationId: string | null
   disabled?: boolean
+  onCloseSidebar: () => void
   onSearchTextChange: (value: string) => void
   onStartNewConversation: () => void
   onOpenConversation: (conversationId: string) => void
@@ -22,6 +24,7 @@ export function ChatSessionSidebar({
   error,
   deletingConversationId,
   disabled = false,
+  onCloseSidebar,
   onSearchTextChange,
   onStartNewConversation,
   onOpenConversation,
@@ -34,14 +37,24 @@ export function ChatSessionSidebar({
           <p className="chat-sidebar-eyebrow">会话历史</p>
           <h2 className="chat-sidebar-title">最近的校园问答</h2>
         </div>
-        <button
-          className="chat-sidebar-new"
-          type="button"
-          onClick={onStartNewConversation}
-          disabled={disabled}
-        >
-          新对话
-        </button>
+        <div className="chat-sidebar-actions">
+          <button
+            className="chat-sidebar-new"
+            type="button"
+            onClick={onStartNewConversation}
+            disabled={disabled}
+          >
+            新对话
+          </button>
+          <button
+            className="chat-sidebar-icon-button"
+            type="button"
+            aria-label="收起边栏"
+            onClick={onCloseSidebar}
+          >
+            <SidebarPanelIcon direction="close" />
+          </button>
+        </div>
       </div>
 
       <label className="chat-sidebar-search" htmlFor="chat-session-search">
