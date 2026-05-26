@@ -114,7 +114,12 @@
       "score": 0.91
     }
   ],
-  "finish_reason": "stop"
+  "finish_reason": "stop",
+  "grounding": {
+    "answer_found": true,
+    "top_score": 0.91,
+    "contribution_suggestion": null
+  }
 }
 ```
 
@@ -131,6 +136,10 @@
 - `knowledge_base_id`：本次使用的知识库 ID
 - `sources`：来源片段数组
 - `finish_reason`：结束原因，当前固定为 `stop`
+- `grounding`：证据判定，仅 `rag+llm` 模式返回；`retrieval-only` 模式为 `null`
+  - `grounding.answer_found`：AI 是否在知识库中找到足以确切回答该问题的证据
+  - `grounding.top_score`：本次检索的最高相关度分数，可能为 `null`
+  - `grounding.contribution_suggestion`：`answer_found=false` 时给出的帖子草稿对象 `{title, content, board}`，供前端引导用户把问题发到帖子板块求助；`answer_found=true` 时为 `null`。判定主要由大模型阅读检索片段做出（相关度分数会因主题相关而虚高，单独不可靠），`top_score` 低于地板阈值时直接判没找到
 
 ### 3.4 流式聊天接口
 
@@ -762,9 +771,21 @@ data: {"detail":"错误信息"}
       "score": "number | null"
     }
   ],
-  "finish_reason": "string"
+  "finish_reason": "string",
+  "grounding": {
+    "answer_found": "boolean",
+    "top_score": "number | null",
+    "contribution_suggestion": {
+      "title": "string",
+      "content": "string",
+      "board": "string"
+    }
+  }
 }
 ```
+
+`grounding` 整体可为 `null`（`retrieval-only` 模式）；`contribution_suggestion` 在
+`answer_found=true` 时为 `null`。
 
 ### 流式事件
 

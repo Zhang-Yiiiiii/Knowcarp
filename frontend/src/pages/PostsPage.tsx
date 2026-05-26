@@ -1,7 +1,8 @@
 // 帖子板块：左侧展示后端推荐信息流，右侧预留推荐关注占位。
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { fetchRecommendations, type RecommendationSort } from '../api/chatApi'
 import { ApiError } from '../api/client'
 import { createPost, deletePost, trackPostEvents } from '../api/postsApi'
@@ -98,6 +99,12 @@ export function PostsPage() {
     : settings.userId
   const [recommendationSort, setRecommendationSort] =
     useState<RecommendationSort>('recommended')
+  const [searchParams] = useSearchParams()
+  // 聊天页贡献卡片发帖后会带 ?highlight=<postId> 新标签页跳来：默认切到「最新」流以便定位刚发的帖。
+  const highlightId = searchParams.get('highlight')
+  const [recommendationSort, setRecommendationSort] = useState<RecommendationSort>(
+    highlightId ? 'latest' : 'recommended',
+  )
   const [showConsumedPosts, setShowConsumedPosts] = useState(true)
   const [recommendations, setRecommendations] = useState<RecommendationState>({
     status: 'loading',
@@ -275,6 +282,7 @@ export function PostsPage() {
             userId={effectiveUserId}
             sort={recommendationSort}
             state={recommendations}
+            highlightId={highlightId}
             expandedCommentPostId={expandedCommentPostId}
             expandedBodyPostId={expandedBodyPostId}
             onExpandBody={(postId) => setExpandedBodyPostId(postId)}
@@ -354,6 +362,7 @@ function RecommendationList({
   userId,
   sort,
   state,
+  highlightId,
   expandedCommentPostId,
   expandedBodyPostId,
   onExpandBody,
@@ -371,6 +380,7 @@ function RecommendationList({
   userId: string
   sort: RecommendationSort
   state: RecommendationState
+  highlightId: string | null
   expandedCommentPostId: string | null
   expandedBodyPostId: string | null
   onExpandBody: (postId: string) => void
@@ -392,6 +402,14 @@ function RecommendationList({
   onTogglePostMenu: (postId: string) => void
   onRequestDelete: (item: RecommendationDisplayItem) => void
 }) {
+  const highlightRef = useRef<HTMLElement | null>(null)
+  // 列表加载完成后把被高亮的帖子滚动到视口中央。
+  useEffect(() => {
+    if (highlightRef.current) {
+      highlightRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }
+  }, [state, highlightId])
+
   if (
     state.status === 'loading' ||
     state.baseUrl !== apiBaseUrl ||
@@ -430,9 +448,19 @@ function RecommendationList({
           return (
             <article
               aria-label={`帖子：${item.title}`}
-              className="post-card"
+              className={
+                'post-card' +
+                (item.post_id === highlightId ? ' post-card--highlight' : '') +
+                (item.ingested ? ' post-card--ingested' : '')
+              }
               key={item.post_id}
+              ref={item.post_id === highlightId ? highlightRef : null}
             >
+              {item.ingested ? (
+                <div className="post-card-ingested-banner" title="该帖经管理员审核后已沉淀到知识库">
+                  ✨ 这个帖子已贡献有价值的信息，已收录到知识库
+                </div>
+              ) : null}
               <div className="post-card-body">
                 <span className="post-avatar" aria-hidden="true">
                   {author.initial}

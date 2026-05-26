@@ -312,7 +312,9 @@ function CommentBody({
   const replyName = replyToName ?? comment.author_name
 
   return (
-    <div className="post-comment-row">
+    <div
+      className={`post-comment-row${comment.featured ? ' post-comment-row--featured' : ''}`}
+    >
       <span className="post-comment-avatar" aria-hidden="true">
         {comment.author_name.slice(0, 1)}
       </span>
@@ -320,6 +322,14 @@ function CommentBody({
         <div className="post-comment-meta">
           <span>{comment.author_name}</span>
           {replyToName ? <span className="post-comment-reply-to">回复 {replyToName}</span> : null}
+          {comment.featured ? (
+            <span
+              className="post-comment-featured-badge"
+              title="管理员审核时勾选的精选评论，已置顶并沉淀进知识库"
+            >
+              ⭐ 精选
+            </span>
+          ) : null}
         </div>
         <p className="post-comment-text">{comment.content}</p>
         <div className="post-comment-actions">

@@ -14,6 +14,18 @@ import { useAuth } from '../features/auth/useAuth'
 import { useToast } from '../components/toast'
 
 type Tab = 'entries' | 'review' | 'users' | 'crawler'
+import { useMemo, useState } from 'react'
+import { BookIcon, ClipboardIcon, ServerIcon, SparkleIcon } from '../components/icons'
+import { EntryForm } from '../features/admin/EntryForm'
+import { EntryTable } from '../features/admin/EntryTable'
+import { ReviewQueue } from '../features/admin/ReviewQueue'
+import { PostReviewPanel } from '../features/admin/PostReviewPanel'
+import { useAdminEntries } from '../features/admin/useAdminEntries'
+import { usePostReview } from '../features/admin/usePostReview'
+import { useAuth } from '../features/auth/useAuth'
+import { useToast } from '../components/toast'
+
+type Tab = 'entries' | 'review' | 'post-review' | 'crawler'
 
 interface SidebarItem {
   key: Tab
@@ -30,11 +42,27 @@ export function AdminPage() {
   const allEntries = useAdminEntries({ pageSize: 10 })
   const reviewEntries = useAdminEntries({ pageSize: 10, status: 'pending' })
   const adminUsers = useAdminUsers()
+  // 拉一个相对大些的 logs 池供审核队列查 entry → post_id / supporting；够 MVP 用
+  const postReview = usePostReview({ pageSize: 50 })
+
+  // entry.id → 最近一条 LLM 审核记录（用于「批准 + 选精选评论」展开 Picker）
+  const postReviewLogs = postReview.logs
+  const reviewLogsByEntryId = useMemo(() => {
+    const map: Record<string, (typeof postReviewLogs)[number]> = {}
+    for (const log of postReviewLogs) {
+      if (log.knowledge_entry_id) {
+        // logs 已按 reviewed_at DESC 返回，所以同一 entry 第一次出现就是最新
+        if (!map[log.knowledge_entry_id]) map[log.knowledge_entry_id] = log
+      }
+    }
+    return map
+  }, [postReviewLogs])
 
   const sidebar: SidebarItem[] = [
     { key: 'entries', label: '知识条目', icon: <BookIcon /> },
     { key: 'review', label: '审核队列', icon: <ClipboardIcon />, count: reviewEntries.total },
     { key: 'users', label: '用户管理', icon: <UsersIcon /> },
+    { key: 'post-review', label: '帖子审核', icon: <SparkleIcon /> },
     { key: 'crawler', label: '爬虫管理', icon: <ServerIcon /> },
   ]
 
@@ -54,6 +82,7 @@ export function AdminPage() {
                 if (item.key === 'review') reviewEntries.reload()
                 if (item.key === 'entries') allEntries.reload()
                 if (item.key === 'users') adminUsers.reload()
+                if (item.key === 'post-review') postReview.reload()
               }}
             >
               <span className="admin-sidebar-icon">{item.icon}</span>
@@ -119,10 +148,16 @@ export function AdminPage() {
             pageSize={10}
             loading={reviewEntries.loading}
             error={reviewEntries.error}
+            reviewLogsByEntryId={reviewLogsByEntryId}
             onPageChange={reviewEntries.setPage}
-            onApprove={async (id) => {
-              await reviewEntries.approve(id)
-              toast('success', '已批准')
+            onApprove={async (id, featuredCommentIds) => {
+              await reviewEntries.approve(id, featuredCommentIds)
+              toast(
+                'success',
+                featuredCommentIds && featuredCommentIds.length > 0
+                  ? `已批准并精选 ${featuredCommentIds.length} 条评论`
+                  : '已批准',
+              )
             }}
             onReject={async (id, reason) => {
               await reviewEntries.reject(id, reason)
@@ -148,6 +183,24 @@ export function AdminPage() {
             onPageChange={adminUsers.onPageChange}
             onSetRole={adminUsers.setRole}
             onDisable={adminUsers.disable}
+        {tab === 'post-review' && (
+          <PostReviewPanel
+            logs={postReview.logs}
+            total={postReview.total}
+            page={postReview.page}
+            pageSize={10}
+            loading={postReview.loading}
+            running={postReview.running}
+            error={postReview.error}
+            onRun={async () => {
+              const result = await postReview.run()
+              toast(
+                'success',
+                `审核完成：扫描 ${result.scanned} 个帖子，新增 ${result.valuable} 条候选`,
+              )
+              reviewEntries.reload()
+            }}
+            onPageChange={postReview.setPage}
           />
         )}
 

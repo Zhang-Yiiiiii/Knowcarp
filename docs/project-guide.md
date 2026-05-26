@@ -34,16 +34,23 @@ KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 F
 - 问题日志记录
 - 热点问题统计（字面计数）
 - 「问的最多」排行榜（语义聚类 + LLM 生成标题，后台预计算）
-- React 前端三板块：聊天、帖子、设置
+- React 前端三板块：聊天、帖子、设置（外加管理员后台）
 - 最小帖子信息流、帖子详情、帖子点赞、评论、回复和评论点赞
 - 推荐算法模块、合成数据、离线评估和基于最小帖子库的在线推荐流水线
+- 管理员后台：知识库条目增删改查 + 待审核队列（approve / reject）
+- 管理员登录鉴权（JWT，单一管理员账号；学生端暂未接入）
+- 用户贡献引导：`rag+llm` 模式判定知识库答不上时返回帖子草稿建议，前端弹卡片引导发帖求助
+- 帖子问答 LLM 审核入库：管理员手动/定时触发 LLM 审核帖子问答 → 有价值的进审核队列 →
+  通过即增量写入 RAG 检索索引（管理员手动新增的条目同样即时入库，rebuild 合并所有已通过条目）
 
 当前版本暂未实现：
 
-- 用户提交问答并审核入库
+- 用户主动投稿表单（已支持「答不上引导发帖求助」与「帖子问答 LLM 审核入库」，尚无独立的用户提交问答入口）
 - 官网网页抓取器
 - 多租户知识库隔离
 - 帖子管理后台
+- 面向学生的权限认证（管理员端 JWT 鉴权已实现，学生端仍是随机 `user_id`）
+- 帖子管理后台（当前管理员后台只管知识库条目，不含帖子审核/下架）
 - 更细粒度帖子行为埋点（停留时长、分享、评论发布等）
 - 基于大规模真实阅读行为训练的个性化推荐
 - 复杂工作流编排
@@ -127,8 +134,31 @@ knowledgeBase 原始输出
   `GET /reco/recommendations` 使用最小帖子库提供信息流，并接入 SQLite 行为事件做已消费过滤和用户兴趣增强。
 
 - [backend/app/api/endpoints](backend/app/api/endpoints)
-  负责按 system、knowledge、chat、analytics、recommendations、leaderboard 划分路由模块，
-  [backend/app/api/routes.py](backend/app/api/routes.py) 只负责聚合。
+  负责按 system、auth、knowledge、admin、chat、posts、analytics、recommendations、leaderboard
+  划分路由模块，[backend/app/api/routes.py](backend/app/api/routes.py) 只负责聚合。
+
+- [backend/app/api/endpoints/admin.py](backend/app/api/endpoints/admin.py) + [backend/app/persistence/knowledge_store.py](backend/app/persistence/knowledge_store.py)
+  负责管理员知识库后台：条目增删改查、`source`/`status` 字段、待审核队列
+  （`GET /admin/review-queue`）与 `approve` / `reject` 状态流转，持久化在业务 SQLite。
+
+- [backend/app/auth/](backend/app/auth/) + [backend/app/api/endpoints/auth.py](backend/app/api/endpoints/auth.py)
+  负责管理员登录鉴权：`jwt.py` 签发/校验 JWT，`admin.py` 校验单一管理员账号，
+  对外 `POST /auth/login`、`GET /auth/me`；受保护端点经 `get_current_admin` 依赖鉴权。
+
+- [backend/app/rag/grounding.py](backend/app/rag/grounding.py)
+  负责 `rag+llm` 模式下判定知识库是否确切回答了问题：让大模型读检索片段输出
+  `{answer_found, post_draft}`，未命中时生成帖子草稿建议，随 `ChatResponse.grounding`
+  返回供前端引导用户发帖求助；`top_score` 低于地板阈值直接判没找到，LLM 失败默认不打扰。
+
+- 帖子问答 LLM 审核入库流水线（喂候选 → 审核队列 → 通过入库）：
+  [backend/app/services/post_review.py](backend/app/services/post_review.py)（候选筛选状态机 +
+  LLM 判定 + 写库，含定时 loop）、
+  [backend/app/persistence/post_review_store.py](backend/app/persistence/post_review_store.py)
+  （审核记录一表两用：候选状态 + 后台可见轨迹）、
+  [backend/app/services/knowledge_ingest.py](backend/app/services/knowledge_ingest.py)
+  （approved 条目 → RAG 索引：approve 增量 `index.insert`，rebuild 合并所有 approved，
+  SQLite 是真相源）。对外 `POST /admin/post-review/run`（手动触发）、
+  `GET /admin/post-review/logs`（审核轨迹），定时任务由 `main.lifespan` 拉起。
 
 - [backend/app/reco/](backend/app/reco/)（排行榜部分）
   「问的最多」排行榜流水线：sanitizer（清洗去噪）→ pii（LLM 判定剔除隐私）→
@@ -152,7 +182,9 @@ knowledgeBase 原始输出
   负责对外暴露 FastAPI 接口。
 
 - [frontend](frontend)
-  负责 React + Vite 前端，包含聊天、帖子和设置三板块；帖子页对接推荐信息流、行为埋点和帖子互动接口。
+  负责 React + Vite 前端，包含聊天、帖子和设置三板块以及管理员后台；帖子页对接推荐信息流、
+  行为埋点和帖子互动接口；聊天页含「问的最多」排行榜面板与「答不上引导发帖」贡献卡片；
+  管理员后台对接登录鉴权、知识库条目管理与审核队列。
 
 ### 3.3 Agent 角色与提示词策略
 
@@ -546,8 +578,8 @@ python scripts/build_index.py
 
 ## 13. 后续迭代建议
 
-- 把用户贡献问答做成待审核表
+- 用户主动投稿表单与更细的投稿审核流（帖子问答 LLM 审核入库已实现，见 §2 能力边界）
 - 新增网页抓取导入器
 - 补充评测集与命中率报告
-- 引入更细的权限体系
+- 引入更细的权限体系（学生端身份系统，当前仅管理员 JWT）
 - 二期再考虑 LangGraph 做审核流和复杂编排

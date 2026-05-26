@@ -20,12 +20,14 @@ from app.models.schemas import (
     ChatStreamEvent,
     ConversationListResponse,
     ConversationMessagesResponse,
+    GroundingInfo,
     HotQuestionResponse,
     RetrievedAnswer,
     SourceSnippet,
 )
 from app.persistence.conversation_store import ConversationStore, conversation_store
 from app.rag.answering import answer_question
+from app.rag.grounding import GroundingEvaluator
 from app.services.query_log import QueryLogService, query_log_service
 from app.utils.text_utils import format_retrieved_context, truncate_text
 from app.utils.time_utils import utc_now
@@ -52,6 +54,7 @@ class CampusAgent:
         legacy_answerer: Callable[[str], RetrievedAnswer] = answer_question,
         agent_runtime: Any | None = None,
         retrieval_tool: KnowledgeRetrievalTool | None = None,
+        grounding_evaluator: GroundingEvaluator | None = None,
         conversation_store_: ConversationStore = conversation_store,
         clock: Callable[[], datetime] = utc_now,
     ) -> None:
@@ -72,6 +75,7 @@ class CampusAgent:
         self._legacy_answerer = legacy_answerer
         self._agent_runtime = agent_runtime
         self._retrieval_tool = retrieval_tool
+        self._grounding_evaluator = grounding_evaluator
         self._conversation_store = conversation_store_
         self._clock = clock
 
@@ -165,12 +169,17 @@ class CampusAgent:
         answer = self._extract_answer_text(state)
         if not answer:
             answer = "未生成有效回答，请稍后重试。"
+        grounding = self._get_grounding_evaluator().evaluate(
+            request.message.content,
+            retrieved_documents,
+        )
 
         return self._build_chat_response(
             context=context,
             answer=answer,
             mode="rag+llm",
             sources=sources,
+            grounding=grounding,
         )
 
     def _chat_with_legacy(
@@ -223,12 +232,17 @@ class CampusAgent:
 
         if not full_answer:
             full_answer = "未生成有效回答，请稍后重试。"
+        grounding = self._get_grounding_evaluator().evaluate(
+            request.message.content,
+            retrieved_documents,
+        )
 
         response = self._build_chat_response(
             context=context,
             answer=full_answer,
             mode="rag+llm",
             sources=latest_sources,
+            grounding=grounding,
         )
         yield ChatStreamEvent(
             event="message.completed",
@@ -284,6 +298,13 @@ class CampusAgent:
         if self._retrieval_tool is None:
             self._retrieval_tool = KnowledgeRetrievalTool()
         return self._retrieval_tool
+
+    def _get_grounding_evaluator(self) -> GroundingEvaluator:
+        """Build and cache the evaluator that judges answer grounding."""
+
+        if self._grounding_evaluator is None:
+            self._grounding_evaluator = GroundingEvaluator(config=self._config)
+        return self._grounding_evaluator
 
     def _build_chat_context(self, request: ChatRequest) -> _ChatContext:
         """Resolve identifiers and storage scope for one chat turn."""
@@ -389,6 +410,7 @@ class CampusAgent:
         mode: str,
         sources: list[SourceSnippet],
         finish_reason: str = "stop",
+        grounding: GroundingInfo | None = None,
     ) -> ChatResponse:
         """Assemble one structured assistant message response."""
 
@@ -405,6 +427,7 @@ class CampusAgent:
             knowledge_base_id=context.knowledge_base_id,
             sources=sources,
             finish_reason=finish_reason,
+            grounding=grounding,
         )
 
     def _extract_answer_text(self, state: dict[str, Any]) -> str:

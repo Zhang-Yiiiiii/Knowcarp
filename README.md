@@ -43,6 +43,7 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 - 提供「问的最多」排行榜：对问题日志做语义聚类 + LLM 生成口语化标题，后台预计算、接口只读快照。
 - 提供用户注册与登录：用户可注册账户并登录，JWT 鉴权；管理员拥有独立后台入口。
 - 提供管理员后台：知识库条目增删改查与待审核队列（approve / reject 状态流转）、用户管理（列表/搜索/角色/禁用），经 JWT 管理员鉴权保护。
+- 提供管理员后台：知识库条目的增删改查与待审核队列（approve / reject 状态流转），经 JWT 登录鉴权保护（当前为单一管理员账号）。
 - 用户贡献引导：`rag+llm` 模式下大模型判定知识库未能确切回答某问题时，随回答返回一份帖子草稿建议，前端据此弹卡片引导用户把问题发到帖子板块求助。
 - 帖子问答审核入库：管理员后台可手动或定时触发 LLM 审核帖子问答，把「有确切答案、值得沉淀」的整理成待审核知识条目进队列，审核记录（含被判无价值的）后台可见；管理员通过后该问答即增量写入 RAG 检索索引（管理员手动新增的条目同样即时入库，全量 rebuild 也会合并所有已通过条目）。
 
@@ -70,6 +71,7 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 - [backend/app/persistence/knowledge_store.py](backend/app/persistence/knowledge_store.py)：管理员知识库条目与审核队列的 SQLite 持久化层（条目 CRUD、`source`/`status` 字段、approve / reject 状态流转）。
 - [backend/app/auth/](backend/app/auth/)：用户认证模块（`jwt.py` 签发与校验 JWT、`password.py` bcrypt 哈希与验证、`rate_limit.py` 登录频率限制、`admin.py` 管理员凭据校验），由 `api/endpoints/auth.py` 暴露注册/登录/当前用户/令牌刷新端点，`api/endpoints/users.py` 暴露个人资料与密码修改端点，`api/endpoints/admin_users.py` 暴露管理员用户管理端点。
 - [backend/app/persistence/user_store.py](backend/app/persistence/user_store.py)：用户账户 SQLite 持久化（注册、登录、资料修改、角色/状态管理、管理员初始化）。
+- [backend/app/auth/](backend/app/auth/)：管理员登录鉴权（`jwt.py` 签发与校验 JWT，`admin.py` 校验单一管理员账号），由 `api/endpoints/auth.py` 暴露 `POST /auth/login`、`GET /auth/me`。
 - [backend/app/rag/grounding.py](backend/app/rag/grounding.py)：`rag+llm` 模式下判定知识库是否确切回答了问题，未命中时生成帖子草稿建议（用户贡献引导），随 `ChatResponse.grounding` 返回。
 - [frontend/](frontend/)：React + Vite + TypeScript 前端（聊天 / 帖子 / 设置 三板块 + 管理员后台 + 多主题；聊天页含「问的最多」排行榜面板与「答不上引导发帖」贡献卡片）。
 - [scripts/build_index.py](scripts/build_index.py)：命令行索引构建脚本。
@@ -441,6 +443,7 @@ python scripts/build_index.py
 - 在真实阅读数据上重新训练双塔（当前合成数据上双塔过拟合，MVP 暂用冻结 bge；详见 [eval/reco/](eval/reco/) 评估报告）
 - 用户主动投稿入口（已支持「答不上引导发帖求助」+「帖子问答 LLM 审核入库」，尚无独立的用户提交问答表单）
 - 用户身份与社区互动深度打通（发帖/评论/点赞已接入真实用户标识，对话记录仍使用前端生成的访客 ID）
+- 学生注册登录与用户标识（管理员端 JWT 鉴权已实现；学生端仍是前端预留的随机 `user_id`，真实身份系统待补）
 - 多数据源抓取器（校园官网 / 公众号 / 通知）
 - 更完整的评测集和命中率统计
 - 接入更复杂的 Agent 工作流
