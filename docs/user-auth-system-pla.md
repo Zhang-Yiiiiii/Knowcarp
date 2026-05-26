@@ -691,3 +691,1543 @@ P2（可选参考）:
 ### Phase 5 — 加固
 
 - [ ] JWT 刷新令牌 + 登录限流 → **参考 `full-stack-fastapi-template` 的 token 管理 + 限流中间件**
+
+---
+
+## 13. 后端核心代码设计（可直接复用/改编）
+
+> 以下代码均从参考仓库提取并适配至本项目架构（raw SQL + useSyncExternalStore）。标注 `[来源]` 表示原始参考仓库。
+
+---
+
+### 13.1 `backend/app/auth/password.py` — 密码哈希模块
+
+**来源**: `full-stack-fastapi-template` (安全模式) + `calchiwo/auth-system-from-scratch` (bcrypt/argon2 选择)
+
+```python
+# backend/app/auth/password.py
+"""密码哈希与验证 — bcrypt + 恒定时间比对 + 防用户枚举。
+
+安全实践参考:
+  - fastapi/full-stack-fastapi-template: secrets.compare_digest + 假hash防枚举
+  - calchiwo/auth-system-from-scratch: Argon2id 参数调优
+"""
+
+import hashlib
+import secrets
+from bcrypt import hashpw, gensalt, checkpw
+
+
+def hash_password(password: str) -> str:
+    """对明文密码进行 bcrypt 哈希（cost=12）。"""
+    return hashpw(
+        password.encode("utf-8"),
+        gensalt(rounds=12),
+    ).decode("utf-8")
+
+
+def verify_password(plain_password: str, hashed_password: str) -> bool:
+    """恒定时间验证密码（防止时序攻击）。"""
+    # 使用 secrets.compare_digest 而非 ==
+    # [来源] fastapi/full-stack-fastapi-template
+    try:
+        new_hash = hashpw(plain_password.encode("utf-8"), hashed_password.encode("utf-8"))
+        return secrets.compare_digest(new_hash, hashed_password.encode("utf-8"))
+    except (ValueError, TypeError):
+        return False
+
+
+# ---- 防用户枚举：fake hash ----
+# 当查询不到用户时，对固定字符串执行 hash，使响应时间与正常登录一致
+# [来源] fastapi/full-stack-fastapi-template authenticate() 模式
+_FAKE_HASH = hash_password("__knowcarp_fake_hash_for_timing__")
+
+
+def fake_verify() -> None:
+    """对假密码执行完整 hash，消耗与正常验证相同的时间。"""
+    verify_password("__dummy_input__", _FAKE_HASH)
+```
+
+**与本项目的适配说明**:
+- 使用 `bcrypt` 而非 `passlib`（更轻量，API 更简洁）
+- `cost=12` 是 2025 年推荐值（AWS/Google 安全指南）
+- 如果后续想升级到 Argon2id，只需替换 `hash_password` / `verify_password` 两个函数，其余代码无感知
+
+---
+
+### 13.2 `backend/app/auth/jwt.py` — JWT 签发/解码（改造）
+
+**来源**: `minsh30/Auth-RBAC-API` 的 JWT 模式 + 项目现有 `jwt.py`
+
+```python
+# backend/app/auth/jwt.py
+"""JWT 令牌签发与解码 — 支持动态用户身份。
+
+改造要点（对比现有版本）:
+  旧: create_access_token(username) → 硬编码 role="admin"
+  新: create_access_token(user_id, username, role) → 动态字段
+  新增: create_refresh_token(user_id) → 刷新令牌
+
+参考来源: minsh30/Auth-RBAC-API (app/auth/jwt.py)
+"""
+
+from datetime import datetime, timedelta, timezone
+import jwt
+from backend.app.config import settings
+
+
+def create_access_token(user_id: int, username: str, role: str) -> str:
+    """签发 access token（短期，默认 8h）。"""
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": str(user_id),           # JWT 标准: subject = user_id
+        "username": username,
+        "role": role,                  # 'user' | 'admin'
+        "type": "access",
+        "iat": now,
+        "exp": now + timedelta(minutes=settings.jwt_expire_minutes),
+    }
+    return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+
+
+def create_refresh_token(user_id: int) -> str:
+    """签发 refresh token（长期，默认 7d）。"""
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": str(user_id),
+        "type": "refresh",
+        "iat": now,
+        "exp": now + timedelta(days=7),
+    }
+    return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+
+
+def decode_token(token: str) -> dict:
+    """解码并验证 JWT，无效时抛出异常。"""
+    return jwt.decode(
+        token,
+        settings.jwt_secret,
+        algorithms=[settings.jwt_algorithm],
+        options={"require": ["exp", "sub", "type"]},
+    )
+```
+
+**改造要点**:
+1. `sub` 改为 `user_id`（符合 JWT RFC 7519 标准）
+2. `role` 动态传入，不再硬编码
+3. 新增 `type` 字段区分 access/refresh token
+4. 新增 `create_refresh_token()` 供后续 Phase 5 使用
+
+---
+
+### 13.3 `backend/app/persistence/user_store.py` — 用户持久化层
+
+**来源**: 项目自身 `knowledge_store.py` 的 `_ensure_schema()` 模式 + `calchiwo/auth-system-from-scratch` 的 SQLite CRUD
+
+```python
+# backend/app/persistence/user_store.py
+"""用户持久化存储 — SQLite + raw SQL。
+
+完全遵循项目现有模式:
+  - 与 knowledge_store.py 同目录、同风格
+  - _ensure_schema() 自动建表
+  - Row row_factory + 模块级单例
+  - 所有写操作返回 rowcount
+
+参考来源:
+  - 项目自身: knowledge_store.py (SQLite 操作模式)
+  - calchiwo/auth-system-from-scratch: 用户 CRUD SQL
+  - minsh30/Auth-RBAC-API: User 模型字段设计
+"""
+
+import sqlite3
+import os
+from typing import Optional
+from backend.app.config import settings
+from backend.app.auth.password import hash_password, fake_verify
+
+DB_PATH = os.path.join(os.path.dirname(settings.app_sqlite_path), "knowcarp.sqlite3")
+
+
+class UserRow:
+    """用户行数据结构。"""
+    def __init__(self, row: sqlite3.Row):
+        self.id: int = row["id"]
+        self.username: str = row["username"]
+        self.password: str = row["password"]
+        self.display_name: str = row["display_name"] or ""
+        self.email: str = row["email"] or ""
+        self.avatar: str = row["avatar"] or ""
+        self.role: str = row["role"]
+        self.bio: str = row["bio"] or ""
+        self.status: str = row["status"]
+        self.created_at: str = row["created_at"]
+        self.updated_at: str = row["updated_at"]
+
+
+def _get_conn() -> sqlite3.Connection:
+    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
+def _ensure_schema(conn: sqlite3.Connection) -> None:
+    """建表（幂等）。"""
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            username     TEXT    NOT NULL UNIQUE,
+            password     TEXT    NOT NULL,
+            display_name TEXT    NOT NULL DEFAULT '',
+            email        TEXT    DEFAULT '',
+            avatar       TEXT    DEFAULT '',
+            role         TEXT    NOT NULL DEFAULT 'user'
+                        CHECK(role IN ('user', 'admin')),
+            bio          TEXT    DEFAULT '',
+            status       TEXT    NOT NULL DEFAULT 'active'
+                        CHECK(status IN ('active', 'disabled')),
+            created_at   TEXT    NOT NULL DEFAULT (datetime('now')),
+            updated_at   TEXT    NOT NULL DEFAULT (datetime('now'))
+        )
+    """)
+    # 用户名索引（登录查询高频）
+    conn.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username)
+    """)
+
+
+# ---- CRUD ----
+
+def create_user(username: str, password: str, display_name: str = "",
+                email: str = "", role: str = "user") -> UserRow:
+    """创建新用户，返回 UserRow。用户名重复时抛出 sqlite3.IntegrityError。"""
+    hashed = hash_password(password)
+    with _get_conn() as conn:
+        _ensure_schema(conn)
+        cur = conn.execute(
+            """INSERT INTO users (username, password, display_name, email, role)
+               VALUES (?, ?, ?, ?, ?)""",
+            (username, hashed, display_name, email, role),
+        )
+        conn.commit()
+        return get_user_by_id(cur.lastrowid)
+
+
+def get_user_by_id(user_id: int) -> Optional[UserRow]:
+    """按 ID 查用户，不存在返回 None。"""
+    with _get_conn() as conn:
+        _ensure_schema(conn)
+        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        return UserRow(row) if row else None
+
+
+def get_user_by_username(username: str) -> Optional[UserRow]:
+    """按用户名查询，不存在返回 None。"""
+    with _get_conn() as conn:
+        _ensure_schema(conn)
+        row = conn.execute(
+            "SELECT * FROM users WHERE username = ?", (username,)
+        ).fetchone()
+        return UserRow(row) if row else None
+
+
+def update_user(user_id: int, **kwargs) -> bool:
+    """按 ID 更新用户字段。返回是否成功。"""
+    allowed = {"display_name", "email", "avatar", "bio", "role", "status"}
+    updates = {k: v for k, v in kwargs.items() if k in allowed and v is not None}
+    if "password" in kwargs and kwargs["password"] is not None:
+        updates["password"] = hash_password(kwargs["password"])
+    if not updates:
+        return False
+    updates["updated_at"] = "datetime('now')"
+    set_clause = ", ".join(f"{k} = ?" for k in updates)
+    values = list(updates.values()) + [user_id]
+    with _get_conn() as conn:
+        _ensure_schema(conn)
+        cur = conn.execute(
+            f"UPDATE users SET {set_clause} WHERE id = ?", values
+        )
+        conn.commit()
+        return cur.rowcount > 0
+
+
+def list_users(page: int = 1, page_size: int = 20, search: str = "",
+               status: str = "") -> tuple[list[UserRow], int]:
+    """分页查询用户列表。返回 (用户列表, 总数)。"""
+    conditions = []
+    params: list = []
+    if search:
+        conditions.append("(username LIKE ? OR display_name LIKE ?)")
+        params.extend([f"%{search}%", f"%{search}%"])
+    if status:
+        conditions.append("status = ?")
+        params.append(status)
+    where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+    offset = (page - 1) * page_size
+    with _get_conn() as conn:
+        _ensure_schema(conn)
+        total = conn.execute(
+            f"SELECT COUNT(*) FROM users {where}", params
+        ).fetchone()[0]
+        rows = conn.execute(
+            f"SELECT * FROM users {where} ORDER BY created_at DESC "
+            f"LIMIT ? OFFSET ?",
+            params + [page_size, offset],
+        ).fetchall()
+        return [UserRow(r) for r in rows], total
+
+
+def delete_user(user_id: int) -> bool:
+    """软删除：将状态改为 disabled（不物理删除数据）。"""
+    return update_user(user_id, status="disabled")
+
+
+# ---- 管理员初始化 ----
+
+def ensure_admin_user() -> None:
+    """系统启动时调用：从 .env 同步管理员账户。
+
+    - 已有此用户名 → 更新密码
+    - 无此用户名 → 创建
+    """
+    admin_username = settings.admin_username
+    admin_password = settings.admin_password
+    if not admin_password:
+        return  # 未配置管理员密码，跳过
+    existing = get_user_by_username(admin_username)
+    if existing:
+        if existing.role != "admin" or existing.status != "active":
+            update_user(existing.id, role="admin", status="active")
+        # 始终更新密码为最新配置
+        hashed = hash_password(admin_password)
+        with _get_conn() as conn:
+            _ensure_schema(conn)
+            conn.execute(
+                "UPDATE users SET password = ?, updated_at = datetime('now') WHERE id = ?",
+                (hashed, existing.id),
+            )
+            conn.commit()
+    else:
+        create_user(admin_username, admin_password, display_name="管理员", role="admin")
+
+
+# 单例（供 FastAPI 依赖注入使用）
+user_store = type("UserStore", (), {
+    "create": staticmethod(create_user),
+    "get_by_id": staticmethod(get_user_by_id),
+    "get_by_username": staticmethod(get_user_by_username),
+    "update": staticmethod(update_user),
+    "list": staticmethod(list_users),
+    "delete": staticmethod(delete_user),
+    "ensure_admin": staticmethod(ensure_admin_user),
+})()
+```
+
+**设计要点**:
+1. `UserRow` 类提供类型安全和 IDE 自动补全（与 `knowledge_store.py` 模式一致）
+2. `_ensure_schema()` 幂等建表，首次调用时自动创建
+3. `ensure_admin_user()` 在 FastAPI `lifespan` 中调用，启动时同步管理员
+4. 所有写操作返回 bool，便于端点返回 404/200
+5. 模块级 `user_store` 单例，FastAPI 依赖直接 `import`
+
+---
+
+### 13.4 `backend/app/api/dependencies.py` — 两级鉴权依赖
+
+**来源**: `minsh30/Auth-RBAC-API` (dependencies.py) + `fastapi-users` (UserManager 注入模式)
+
+```python
+# 在现有 dependencies.py 基础上修改/新增
+
+from backend.app.persistence.user_store import user_store, UserRow
+
+# ---- 新增: get_current_user ----
+
+async def get_current_user(
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+) -> UserRow:
+    """从 Bearer token 中提取用户并验证。任意角色均可。
+
+    与 get_current_admin 的区别:
+      - get_current_user: 只要 token 有效且用户存在 → 返回 UserRow
+      - get_current_admin: 在 get_current_user 基础上检查 role == 'admin'
+    """
+    try:
+        payload = decode_token(credentials.credentials)
+    except Exception:
+        raise HTTPException(status_code=401, detail="无效的认证令牌")
+
+    if payload.get("type") != "access":
+        raise HTTPException(status_code=401, detail="请使用 access token")
+
+    user_id = payload.get("sub")
+    if not user_id:
+        raise HTTPException(status_code=401, detail="令牌缺少用户标识")
+
+    user = user_store.get_by_id(int(user_id))
+    if not user:
+        raise HTTPException(status_code=401, detail="用户不存在")
+
+    if user.status != "active":
+        raise HTTPException(status_code=403, detail="账户已被禁用")
+
+    return user
+
+
+# ---- 修改: get_current_admin ----
+# 从原来的直接解码 token 改为层叠在 get_current_user 之上
+
+async def get_current_admin(
+    current_user: UserRow = Depends(get_current_user),  # [来源] minsh30/Auth-RBAC-API
+) -> UserRow:
+    """仅管理员可访问。"""
+    if current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="需要管理员权限")
+    return current_user
+```
+
+**改造对比**:
+
+| 依赖 | 旧版 | 新版 |
+|------|------|------|
+| `get_current_user` | 不存在 | 解码 JWT → 查库 → 返回 UserRow → 校验 active |
+| `get_current_admin` | 直接解码 token + 检查 role | `Depends(get_current_user)` → 检查 role == 'admin' |
+
+**优势**: 
+- `get_current_admin` 复用 `get_current_user` 的逻辑，不再重复解码 token
+- 社区端点（帖子/评论/点赞）使用 `get_current_user`，管理端点使用 `get_current_admin`
+- 公开端点不使用任何依赖（如浏览帖子）
+
+---
+
+### 13.5 `backend/app/api/endpoints/auth.py` — 认证端点（改造）
+
+**来源**: `minsh30/Auth-RBAC-API` (routes/auth.py)
+
+```python
+# backend/app/api/endpoints/auth.py
+"""认证端点: 注册 / 登录 / 当前用户。
+
+参考来源: minsh30/Auth-RBAC-API (routes/auth.py)
+"""
+
+from fastapi import APIRouter, Depends, HTTPException
+from backend.app.auth.jwt import create_access_token, decode_token
+from backend.app.auth.password import verify_password, fake_verify
+from backend.app.models.schemas import (
+    LoginRequest, RegisterRequest, AuthResponse, UserInfoResponse,
+)
+from backend.app.persistence.user_store import user_store, UserRow
+from backend.app.api.dependencies import get_current_user
+
+router = APIRouter(prefix="/auth", tags=["认证"])
+
+
+@router.post("/register", response_model=AuthResponse, status_code=201)
+def register(data: RegisterRequest):
+    """用户注册。
+
+    校验:
+      - 用户名 2-50 字符
+      - 密码 ≥ 6 字符
+      - 用户名不可重复
+    注册成功后自动登录（直接返回 JWT）。
+    """
+    # 检查用户名是否已存在
+    existing = user_store.get_by_username(data.username)
+    if existing:
+        raise HTTPException(status_code=409, detail="用户名已被注册")
+
+    # 创建用户
+    try:
+        user = user_store.create(
+            username=data.username,
+            password=data.password,
+            display_name=data.display_name or data.username,
+        )
+    except Exception:
+        raise HTTPException(status_code=500, detail="注册失败，请重试")
+
+    # 自动登录: 返回 JWT
+    token = create_access_token(user.id, user.username, user.role)
+    return AuthResponse(
+        access_token=token,
+        token_type="bearer",
+        user=_user_to_public(user),
+    )
+
+
+@router.post("/login", response_model=AuthResponse)
+def login(data: LoginRequest):
+    """用户/管理员登录。
+
+    安全措施:
+      - 用户名不存在时执行假 hash（防止用户枚举）
+      - 恒定时间密码比对（防止时序攻击）
+      - 禁用账户拒绝登录
+    """
+    user = user_store.get_by_username(data.username)
+
+    # [来源] fastapi/full-stack-fastapi-template: 用户不存在时也执行 hash
+    if not user:
+        fake_verify()
+        raise HTTPException(status_code=401, detail="用户名或密码错误")
+
+    if not verify_password(data.password, user.password):
+        raise HTTPException(status_code=401, detail="用户名或密码错误")
+
+    if user.status != "active":
+        raise HTTPException(status_code=403, detail="账户已被禁用，请联系管理员")
+
+    token = create_access_token(user.id, user.username, user.role)
+    return AuthResponse(
+        access_token=token,
+        token_type="bearer",
+        user=_user_to_public(user),
+    )
+
+
+@router.get("/me", response_model=UserInfoResponse)
+def me(current_user: UserRow = Depends(get_current_user)):
+    """获取当前登录用户信息。"""
+    return _user_to_info(current_user)
+
+
+# ---- 内部辅助 ----
+
+def _user_to_public(u: UserRow) -> dict:
+    return {
+        "id": u.id,
+        "username": u.username,
+        "display_name": u.display_name,
+        "avatar": u.avatar,
+        "role": u.role,
+        "created_at": u.created_at,
+    }
+
+
+def _user_to_info(u: UserRow) -> dict:
+    return {
+        "username": u.username,
+        "role": u.role,
+        "display_name": u.display_name,
+        "avatar": u.avatar,
+        "id": u.id,
+    }
+```
+
+**关键改动对比旧版**:
+
+| 端点 | 旧版 | 新版 |
+|------|------|------|
+| `POST /auth/login` | 仅验证 admin 环境变量 | 验证数据库中的任意用户 |
+| `POST /auth/register` | 不存在 | 新增 |
+| `GET /auth/me` | 返回 token payload 中的 username/role | 返回完整用户信息（含 id, display_name, avatar） |
+
+---
+
+### 13.6 `backend/app/models/schemas.py` — 新增 Schema
+
+**来源**: `minsh30/Auth-RBAC-API` (models/user.py)
+
+```python
+# 追加到现有 schemas.py
+
+from pydantic import BaseModel, Field
+from typing import Optional
+
+# ---- 认证 ----
+
+class RegisterRequest(BaseModel):
+    """用户注册请求。"""
+    username: str = Field(..., min_length=2, max_length=50, description="用户名")
+    password: str = Field(..., min_length=6, max_length=100, description="密码")
+    display_name: str = Field(default="", max_length=50, description="显示名")
+
+class LoginRequest(BaseModel):
+    """已有，保持不变。"""
+    username: str = Field(..., min_length=1, max_length=100)
+    password: str = Field(..., min_length=1, max_length=100)
+
+class UserPublic(BaseModel):
+    """用户公开信息（不含敏感字段）。"""
+    id: int
+    username: str
+    display_name: str
+    avatar: str
+    role: str
+    created_at: str
+
+class AuthResponse(BaseModel):
+    """登录/注册成功响应。"""
+    access_token: str
+    token_type: str = "bearer"
+    user: UserPublic
+
+class UserInfoResponse(BaseModel):
+    """当前用户信息（比 UserPublic 多业务字段）。"""
+    id: int
+    username: str
+    role: str
+    display_name: str
+    avatar: str
+
+# ---- 用户资料 ----
+
+class UserUpdateRequest(BaseModel):
+    """修改个人资料（所有字段可选）。"""
+    display_name: Optional[str] = Field(None, max_length=50)
+    email: Optional[str] = Field(None, max_length=200)
+    avatar: Optional[str] = Field(None, max_length=1000)
+    bio: Optional[str] = Field(None, max_length=500)
+
+class PasswordChangeRequest(BaseModel):
+    """修改密码。"""
+    old_password: str
+    new_password: str = Field(..., min_length=6, max_length=100)
+
+# ---- 管理员用户管理 ----
+
+class AdminUserUpdateRequest(BaseModel):
+    """管理员编辑用户。"""
+    role: Optional[str] = Field(None, pattern="^(user|admin)$")
+    status: Optional[str] = Field(None, pattern="^(active|disabled)$")
+    display_name: Optional[str] = Field(None, max_length=50)
+
+class UserListResponse(BaseModel):
+    """用户分页列表。"""
+    items: list[UserPublic]
+    total: int
+    page: int
+    page_size: int
+```
+
+---
+
+### 13.7 `backend/app/api/endpoints/users.py` — 用户资料端点（新增）
+
+**来源**: `fastapi-users` (Router 组织) + `minsh30/Auth-RBAC-API` (端点实现)
+
+```python
+# backend/app/api/endpoints/users.py
+"""用户资料端点: 个人信息 / 密码修改 / 公开资料。
+
+参考来源: fastapi-users (Router API), minsh30/Auth-RBAC-API (实现)
+"""
+
+from fastapi import APIRouter, Depends, HTTPException
+from backend.app.auth.password import verify_password
+from backend.app.models.schemas import (
+    UserPublic, UserUpdateRequest, PasswordChangeRequest,
+)
+from backend.app.persistence.user_store import user_store, UserRow
+from backend.app.api.dependencies import get_current_user
+
+router = APIRouter(prefix="/users", tags=["用户"])
+
+
+@router.get("/me", response_model=UserPublic)
+def get_my_profile(current_user: UserRow = Depends(get_current_user)):
+    """获取当前用户完整资料。"""
+    return _row_to_public(current_user)
+
+
+@router.put("/me", response_model=UserPublic)
+def update_my_profile(
+    data: UserUpdateRequest,
+    current_user: UserRow = Depends(get_current_user),
+):
+    """更新个人资料（仅允许修改 display_name, email, avatar, bio）。"""
+    updates = data.model_dump(exclude_none=True)
+    if not updates:
+        raise HTTPException(status_code=400, detail="没有需要更新的字段")
+    user_store.update(current_user.id, **updates)
+    updated = user_store.get_by_id(current_user.id)
+    return _row_to_public(updated)
+
+
+@router.put("/me/password", status_code=200)
+def change_password(
+    data: PasswordChangeRequest,
+    current_user: UserRow = Depends(get_current_user),
+):
+    """修改密码（需验证旧密码）。"""
+    if not verify_password(data.old_password, current_user.password):
+        raise HTTPException(status_code=400, detail="旧密码错误")
+    if data.old_password == data.new_password:
+        raise HTTPException(status_code=400, detail="新密码不能与旧密码相同")
+    user_store.update(current_user.id, password=data.new_password)
+    return {"message": "密码已更新"}
+
+
+@router.get("/{user_id}/public", response_model=UserPublic)
+def get_user_public(user_id: int):
+    """查看他人公开资料。无需登录。"""
+    user = user_store.get_by_id(user_id)
+    if not user or user.status != "active":
+        raise HTTPException(status_code=404, detail="用户不存在")
+    return _row_to_public(user)
+
+
+def _row_to_public(u: UserRow) -> dict:
+    return {
+        "id": u.id,
+        "username": u.username,
+        "display_name": u.display_name,
+        "avatar": u.avatar,
+        "role": u.role,
+        "created_at": u.created_at,
+    }
+```
+
+---
+
+### 13.8 `backend/app/api/endpoints/admin_users.py` — 管理员用户管理（新增）
+
+**来源**: `minsh30/Auth-RBAC-API` (admin routes)
+
+```python
+# backend/app/api/endpoints/admin_users.py
+"""管理员用户管理端点。
+
+参考来源: minsh30/Auth-RBAC-API (admin user CRUD)
+"""
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from backend.app.models.schemas import (
+    UserPublic, AdminUserUpdateRequest, UserListResponse,
+    PaginationParams,
+)
+from backend.app.persistence.user_store import user_store, UserRow
+from backend.app.api.dependencies import get_current_admin
+
+router = APIRouter(prefix="/admin/users", tags=["管理-用户"])
+
+
+@router.get("", response_model=UserListResponse)
+def list_users(
+    pagination: PaginationParams = Depends(),
+    search: str = Query(default="", description="搜索用户名/显示名"),
+    status: str = Query(default="", description="筛选: active / disabled"),
+    current_admin: UserRow = Depends(get_current_admin),
+):
+    """管理员查看用户列表（分页 + 搜索 + 状态筛选）。"""
+    items, total = user_store.list(
+        page=pagination.page,
+        page_size=pagination.page_size,
+        search=search,
+        status=status,
+    )
+    return UserListResponse(
+        items=[_row_to_public(u) for u in items],
+        total=total,
+        page=pagination.page,
+        page_size=pagination.page_size,
+    )
+
+
+@router.get("/{user_id}", response_model=UserPublic)
+def get_user_detail(
+    user_id: int,
+    current_admin: UserRow = Depends(get_current_admin),
+):
+    """管理员查看用户详情。"""
+    user = user_store.get_by_id(user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    return _row_to_public(user)
+
+
+@router.put("/{user_id}", response_model=UserPublic)
+def update_user(
+    user_id: int,
+    data: AdminUserUpdateRequest,
+    current_admin: UserRow = Depends(get_current_admin),
+):
+    """管理员编辑用户（角色、状态、显示名）。"""
+    if user_id == current_admin.id and data.status == "disabled":
+        raise HTTPException(status_code=400, detail="不能禁用自己")
+    updates = data.model_dump(exclude_none=True)
+    if not updates:
+        raise HTTPException(status_code=400, detail="没有需要更新的字段")
+    ok = user_store.update(user_id, **updates)
+    if not ok:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    updated = user_store.get_by_id(user_id)
+    return _row_to_public(updated)
+
+
+@router.delete("/{user_id}", status_code=200)
+def disable_user(
+    user_id: int,
+    current_admin: UserRow = Depends(get_current_admin),
+):
+    """禁用用户（软删除）。"""
+    if user_id == current_admin.id:
+        raise HTTPException(status_code=400, detail="不能禁用自己")
+    ok = user_store.delete(user_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    return {"message": "用户已禁用"}
+
+
+def _row_to_public(u: UserRow) -> dict:
+    return {
+        "id": u.id,
+        "username": u.username,
+        "display_name": u.display_name,
+        "avatar": u.avatar,
+        "role": u.role,
+        "created_at": u.created_at,
+    }
+```
+
+---
+
+### 13.9 `backend/app/main.py` — 生命周期注册
+
+```python
+# 在 lifespan 中新增 ensure_admin_user() 调用
+# 以及在 router 注册中新增 auth/users/admin_users
+
+from backend.app.persistence.user_store import user_store
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # 已有: 初始化 leaderboard 后台任务
+    # ...
+
+    # 新增: 确保管理员账户存在
+    user_store.ensure_admin()
+
+    yield
+    # ... cleanup
+```
+
+---
+
+## 14. 前端核心代码设计
+
+---
+
+### 14.1 `frontend/src/features/auth/authStore.ts` — 认证 Store 改造
+
+**来源**: LobeChat 的 `LobeUser` 数据结构 + Auth Slice 接口 + 项目现有 `useSyncExternalStore` 模式
+
+```typescript
+// frontend/src/features/auth/authStore.ts
+// 改造版 — 存储完整用户对象，对齐 LobeChat LobeUser 结构
+
+// [来源] lobehub/lobe-chat: LobeUser 数据结构
+export interface User {
+  id: number
+  username: string
+  displayName: string
+  avatar: string
+  role: 'user' | 'admin'
+  createdAt: string
+}
+
+interface AuthState {
+  token: string | null
+  user: User | null
+}
+
+type Listener = () => void
+
+let state: AuthState = { token: null, user: null }
+const listeners = new Set<Listener>()
+
+function loadPersisted(): AuthState {
+  try {
+    const raw = localStorage.getItem('knowcarp.auth')
+    if (raw) return JSON.parse(raw)
+  } catch { /* ignore corrupt data */ }
+  return { token: null, user: null }
+}
+
+function persist(s: AuthState) {
+  localStorage.setItem('knowcarp.auth', JSON.stringify(s))
+}
+
+function emit() {
+  for (const fn of listeners) fn()
+}
+
+// ---- 公开 API (对齐 LobeChat Auth Slice) ----
+
+// [来源] lobehub/lobe-chat: login / logout / isSignedIn 接口
+export function login(token: string, user: User) {
+  state = { token, user }
+  persist(state)
+  emit()
+}
+
+export function logout() {
+  state = { token: null, user: null }
+  persist(state)
+  emit()
+}
+
+export function updateUser(partial: Partial<User>) {
+  if (!state.user) return
+  state = { ...state, user: { ...state.user, ...partial } }
+  persist(state)
+  emit()
+}
+
+export function getSnapshot(): AuthState {
+  return state
+}
+
+export function subscribeAuth(listener: Listener): () => void {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+
+export function getToken(): string | null {
+  return state.token
+}
+
+// 首次加载
+state = loadPersisted()
+```
+
+**核心改动对比旧版**:
+
+| 项目 | 旧版 | 新版 |
+|------|------|------|
+| 存储字段 | `token, username, role` | `token, user: { id, username, displayName, avatar, role, createdAt }` |
+| login 参数 | `(token, username, role)` | `(token, user: User)` |
+| 新增 API | 无 | `updateUser(partial)` — 本地更新用户资料 |
+| 参考来源 | 无 | LobeChat LobeUser 结构 |
+
+---
+
+### 14.2 `frontend/src/features/auth/useAuth.ts` — Auth Hook 改造
+
+```typescript
+// frontend/src/features/auth/useAuth.ts
+// 扩展计算属性，对齐 LobeChat useUserStore selectors
+
+import { useSyncExternalStore, useCallback } from 'react'
+import {
+  getSnapshot, subscribeAuth, login as doLogin,
+  logout as doLogout, updateUser as doUpdateUser,
+  getToken, type User,
+} from './authStore'
+import { loginApi, registerApi } from '../../api/authApi'
+
+export function useAuth() {
+  const { token, user } = useSyncExternalStore(subscribeAuth, getSnapshot)
+
+  return {
+    // 状态 (对齐 LobeChat isSignedIn / user / userId)
+    token,
+    user,
+    isAuthenticated: token !== null,
+    isAdmin: user?.role === 'admin',
+
+    // 派生字段 (对齐 LobeChat userProfileSelectors)
+    userId: user?.id ?? null,
+    username: user?.username ?? null,
+    displayName: user?.displayName ?? user?.username ?? '游客',
+    avatar: user?.avatar ?? '',
+    role: user?.role ?? 'user',
+
+    // 操作 (对齐 LobeChat Auth Slice)
+    login: useCallback(async (username: string, password: string) => {
+      const res = await loginApi(username, password)
+      doLogin(res.access_token, res.user)
+    }, []),
+
+    register: useCallback(async (
+      username: string, password: string, displayName?: string
+    ) => {
+      const res = await registerApi(username, password, displayName)
+      doLogin(res.access_token, res.user)
+    }, []),
+
+    logout: useCallback(() => {
+      doLogout()
+    }, []),
+
+    refreshUser: useCallback((partial: Partial<User>) => {
+      doUpdateUser(partial)
+    }, []),
+  }
+}
+```
+
+---
+
+### 14.3 `frontend/src/pages/LoginPage.tsx` — 登录页改造
+
+**来源**: `ant-design/pro-components` LoginForm 布局 + 项目现有 LoginPage
+
+```typescript
+// frontend/src/pages/LoginPage.tsx
+// 改造要点:
+//   1. 标题从"管理员登录" → "博学小鲤" + "欢迎回来"
+//   2. 增加"没有账户？立即注册"链接
+//   3. 登录后根据 role 跳转: admin → /admin, user → /chat
+
+import { useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { KoiMark } from '../components/icons'
+import { useAuth } from '../features/auth/useAuth'
+
+export function LoginPage() {
+  const { login, isAuthenticated } = useAuth()
+  const navigate = useNavigate()
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+
+  // 已登录 → 重定向
+  if (isAuthenticated) {
+    // ... 现有重定向逻辑
+  }
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setError('')
+    setLoading(true)
+    try {
+      await login(username, password)
+      // 根据角色跳转 (admin → /admin, user → /chat)
+      // 跳转逻辑由 useAuth 的 isAdmin 控制
+    } catch (err: any) {
+      setError(err.message || '登录失败')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="login-page">
+      {/* [来源] ant-design/pro-components LoginForm 布局 */}
+      <div className="login-card">
+        <div className="login-header">
+          <KoiMark width={48} height={48} />
+          <h1>博学小鲤</h1>
+          <p>校园生活百事通</p>
+        </div>
+
+        {error && <div className="login-error">{error}</div>}
+
+        <form onSubmit={handleSubmit} className="login-form">
+          <div className="login-field">
+            <label htmlFor="username">用户名</label>
+            <input
+              id="username"
+              type="text"
+              value={username}
+              onChange={e => setUsername(e.target.value)}
+              placeholder="请输入用户名"
+              autoComplete="username"
+              required
+            />
+          </div>
+
+          <div className="login-field">
+            <label htmlFor="password">密码</label>
+            <input
+              id="password"
+              type="password"
+              value={password}
+              onChange={e => setPassword(e.target.value)}
+              placeholder="请输入密码"
+              autoComplete="current-password"
+              required
+            />
+          </div>
+
+          <button
+            type="submit"
+            className="login-submit"
+            disabled={loading}
+          >
+            {loading ? '登录中...' : '登 录'}
+          </button>
+        </form>
+
+        {/* [来源] ant-design/pro-components LoginForm actions */}
+        <div className="login-footer">
+          没有账户？
+          <Link to="/register" className="login-link">立即注册</Link>
+        </div>
+      </div>
+    </div>
+  )
+}
+```
+
+---
+
+### 14.4 `frontend/src/pages/RegisterPage.tsx` — 注册页（新增）
+
+**来源**: `ant-design/pro-components` LoginForm 布局 + ant-design-pro Register 模板
+
+```typescript
+// frontend/src/pages/RegisterPage.tsx
+// 布局与 LoginPage 保持一致（品牌卡 + 表单 + footer）
+// [来源] ant-design/pro-components LoginForm 布局模式
+
+import { useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { KoiMark } from '../components/icons'
+import { useAuth } from '../features/auth/useAuth'
+
+export function RegisterPage() {
+  const { register } = useAuth()
+  const navigate = useNavigate()
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [displayName, setDisplayName] = useState('')
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setError('')
+    if (password !== confirmPassword) {
+      setError('两次输入的密码不一致')
+      return
+    }
+    setLoading(true)
+    try {
+      await register(username, password, displayName || undefined)
+      navigate('/chat', { replace: true })
+    } catch (err: any) {
+      setError(err.message || '注册失败')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="login-page">
+      <div className="login-card">
+        <div className="login-header">
+          <KoiMark width={48} height={48} />
+          <h1>创建账户</h1>
+          <p>加入博学小鲤，探索校园生活</p>
+        </div>
+
+        {error && <div className="login-error">{error}</div>}
+
+        <form onSubmit={handleSubmit} className="login-form">
+          <div className="login-field">
+            <label htmlFor="username">用户名</label>
+            <input id="username" type="text" value={username}
+              onChange={e => setUsername(e.target.value)}
+              placeholder="2-50 个字符"
+              autoComplete="username" required minLength={2} maxLength={50} />
+          </div>
+
+          <div className="login-field">
+            <label htmlFor="displayName">显示名（可选）</label>
+            <input id="displayName" type="text" value={displayName}
+              onChange={e => setDisplayName(e.target.value)}
+              placeholder="别人看到的名字"
+              autoComplete="name" maxLength={50} />
+          </div>
+
+          <div className="login-field">
+            <label htmlFor="password">密码</label>
+            <input id="password" type="password" value={password}
+              onChange={e => setPassword(e.target.value)}
+              placeholder="至少 6 位"
+              autoComplete="new-password" required minLength={6} />
+          </div>
+
+          <div className="login-field">
+            <label htmlFor="confirmPassword">确认密码</label>
+            <input id="confirmPassword" type="password" value={confirmPassword}
+              onChange={e => setConfirmPassword(e.target.value)}
+              placeholder="再次输入密码"
+              autoComplete="new-password" required />
+          </div>
+
+          <button type="submit" className="login-submit" disabled={loading}>
+            {loading ? '注册中...' : '注 册'}
+          </button>
+        </form>
+
+        <div className="login-footer">
+          已有账户？
+          <Link to="/login" className="login-link">立即登录</Link>
+        </div>
+      </div>
+    </div>
+  )
+}
+```
+
+---
+
+### 14.5 `frontend/src/components/UserMenu.tsx` — 用户菜单（新增）
+
+**来源**: LobeChat 的 UserAvatar + 下拉菜单模式
+
+```typescript
+// frontend/src/components/UserMenu.tsx
+// 顶部导航栏用户头像 + 下拉菜单
+// [来源] lobehub/lobe-chat: UserAvatar + 下拉菜单交互
+
+import { useState, useRef, useEffect } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useAuth } from '../features/auth/useAuth'
+import { AdminIcon } from './icons'
+
+export function UserMenu() {
+  const { displayName, avatar, isAdmin, logout } = useAuth()
+  const navigate = useNavigate()
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) {
+        setOpen(false)
+      }
+    }
+    if (open) document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [open])
+
+  const initial = displayName?.charAt(0)?.toUpperCase() || 'U'
+
+  return (
+    <div className="user-menu" ref={ref}>
+      <button
+        className="user-menu-trigger"
+        onClick={() => setOpen(!open)}
+        aria-label="用户菜单"
+      >
+        {avatar ? (
+          <img src={avatar} alt={displayName} className="user-avatar" />
+        ) : (
+          <span className="user-avatar-fallback">{initial}</span>
+        )}
+      </button>
+
+      {open && (
+        <div className="user-menu-dropdown">
+          <div className="user-menu-header">
+            <span className="user-menu-name">{displayName}</span>
+          </div>
+          <div className="user-menu-items">
+            <button onClick={() => { navigate('/settings'); setOpen(false) }}>
+              个人设置
+            </button>
+            {isAdmin && (
+              <button onClick={() => { navigate('/admin'); setOpen(false) }}>
+                <AdminIcon width={16} height={16} />
+                管理后台
+              </button>
+            )}
+            <button onClick={() => { logout(); navigate('/chat', { replace: true }); setOpen(false) }}
+                    className="user-menu-logout">
+              退出登录
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+```
+
+---
+
+### 14.6 `frontend/src/layout/MainLayout.tsx` — 导航栏改造
+
+**改造要点**:
+1. 未登录: 显示"登录"按钮
+2. 已登录: 显示 `<UserMenu />`（替换当前的 AdminIcon + 退出按钮）
+3. AdminIcon 入口移入 UserMenu 下拉菜单中
+
+```typescript
+// 改动示意（非完整文件）
+
+// 旧: {isAdmin && <AdminIcon onClick→/admin />}
+//      {isAdmin && <button className="logout-btn" ...>退出</button>}
+
+// 新:
+const { isAuthenticated } = useAuth()
+
+<div className="app-header-actions">
+  {isAuthenticated ? (
+    <UserMenu />
+  ) : (
+    <button className="login-btn" onClick={() => navigate('/login')}>
+      登录
+    </button>
+  )}
+
+  {/* 主题切换保持 */}
+  <button className="theme-toggle" ...>...</button>
+</div>
+```
+
+---
+
+### 14.7 `frontend/src/features/auth/AuthGuard.tsx` — 路由守卫增强
+
+**来源**: `full-stack-fastapi-template` 的 `beforeLoad` 分级守卫
+
+```typescript
+// frontend/src/features/auth/AuthGuard.tsx
+// 增强版: 支持 requireAuth (仅需登录) + requireAdmin (需管理员)
+
+import { Navigate, useLocation } from 'react-router-dom'
+import { useAuth } from './useAuth'
+
+interface Props {
+  children: React.ReactNode
+  requireAdmin?: boolean  // 默认 false = 仅需登录
+}
+
+export function AuthGuard({ children, requireAdmin = false }: Props) {
+  const { isAuthenticated, isAdmin } = useAuth()
+  const location = useLocation()
+
+  if (!isAuthenticated) {
+    return <Navigate to="/login" state={{ from: location }} replace />
+  }
+
+  if (requireAdmin && !isAdmin) {
+    return <Navigate to="/chat" replace />
+  }
+
+  return <>{children}</>
+}
+```
+
+**使用**:
+```tsx
+// 需要管理员
+<Route path="/admin/*" element={<AuthGuard requireAdmin><AdminPage /></AuthGuard>} />
+
+// 仅需登录（新增，如个人设置）
+<Route path="/settings" element={<AuthGuard><SettingsPage /></AuthGuard>} />
+```
+
+---
+
+### 14.8 `frontend/src/api/authApi.ts` — API 层扩展
+
+```typescript
+// frontend/src/api/authApi.ts
+// 新增 registerApi
+
+import type { User } from '../features/auth/authStore'
+
+const BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8011'
+
+export async function loginApi(username: string, password: string) {
+  const res = await fetch(`${BASE_URL}/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: '登录失败' }))
+    throw new Error(err.detail || '登录失败')
+  }
+  return res.json() as Promise<{ access_token: string; token_type: string; user: User }>
+}
+
+export async function registerApi(
+  username: string, password: string, displayName?: string
+) {
+  const res = await fetch(`${BASE_URL}/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      username,
+      password,
+      display_name: displayName || '',
+    }),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ detail: '注册失败' }))
+    throw new Error(err.detail || '注册失败')
+  }
+  return res.json() as Promise<{ access_token: string; token_type: string; user: User }>
+}
+
+export async function getMeApi(token: string) {
+  const res = await fetch(`${BASE_URL}/auth/me`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  if (!res.ok) throw new Error('获取用户信息失败')
+  return res.json()
+}
+```
+
+---
+
+## 15. API 规范细化
+
+### 15.1 认证端点
+
+| 方法 | 路径 | 鉴权 | 请求体 | 响应 |
+|------|------|------|--------|------|
+| `POST` | `/auth/register` | 无 | `RegisterRequest` | `AuthResponse` (201) |
+| `POST` | `/auth/login` | 无 | `LoginRequest` | `AuthResponse` (200) |
+| `GET` | `/auth/me` | user | — | `UserInfoResponse` (200) |
+
+### 15.2 用户端点
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|------|------|------|------|
+| `GET` | `/users/me` | user | 当前用户完整资料 |
+| `PUT` | `/users/me` | user | 更新个人资料 |
+| `PUT` | `/users/me/password` | user | 修改密码 |
+| `GET` | `/users/{id}/public` | 无 | 查看他人公开资料 |
+
+### 15.3 管理员用户端点
+
+| 方法 | 路径 | 鉴权 | 说明 |
+|------|------|------|------|
+| `GET` | `/admin/users` | admin | 用户列表（分页、搜索、状态筛选） |
+| `GET` | `/admin/users/{id}` | admin | 用户详情 |
+| `PUT` | `/admin/users/{id}` | admin | 编辑用户（角色、状态） |
+| `DELETE` | `/admin/users/{id}` | admin | 禁用用户 |
+
+### 15.4 社区端点改造（user_id 绑定）
+
+所有需要用户身份的社区操作，不再接受客户端传 `user_id`，改为从 JWT 提取：
+
+| 方法 | 路径 | 旧行为 | 新行为 |
+|------|------|--------|--------|
+| `POST` | `/posts` | `user_id` 来自 Query | `user_id` 来自 `get_current_user` |
+| `POST` | `/posts/{id}/comments` | `user_id` 来自请求体 | 同上 |
+| `POST` | `/posts/{id}/like` | `user_id` 来自 Query | 同上 |
+| `POST` | `/chat/messages` | `conversation_id` 自由文本 | `user_id` 绑定到 conversation 表 |
+
+---
+
+## 16. 数据库迁移计划
+
+### 16.1 向后兼容
+
+| 数据 | 处理方式 |
+|------|---------|
+| `posts.author_user_id` | 旧数据保留自由文本，新数据存合法 user_id |
+| `comments.user_id` | 同上 |
+| `likes.user_id` | 同上 |
+| `conversations.user_id` | 旧值 `"frontend-demo-user"` 保留，新数据存合法 user_id |
+| 旧 `admin_password` 环境变量 | `ensure_admin_user()` 自动将其哈希化存入 users 表 |
+
+### 16.2 渐进迁移
+
+1. **Phase 2 完成后** — 新产生的 posts/comments/conversations 绑定真实 user_id
+2. **旧用户显示** — `post_store.py` 的 `_author_name_for_user()` 逻辑不变（对旧数据仍用 user_id 作为显示名）
+3. **无需手动迁移** — 旧数据 user_id 不等于任何用户 ID，显示为原始字符串，不影响新功能
+
+---
+
+## 17. 测试清单
+
+### 17.1 后端测试
+
+```
+tests/test_user_store.py   — 用户 CRUD、管理员初始化
+tests/test_auth_endpoints.py — 注册、登录、me、防用户枚举
+tests/test_user_endpoints.py — 个人资料 CRUD、密码修改
+tests/test_admin_users.py   — 管理员用户管理
+tests/test_security.py      — 密码哈希、时序攻击、假 hash
+```
+
+### 17.2 前端测试
+
+```
+authStore.test.ts   — login/logout/updateUser/getSnapshot
+useAuth.test.ts     — isAuthenticated/isAdmin 计算属性
+LoginPage.test.tsx  — 表单提交、错误显示、跳转
+RegisterPage.test.tsx — 注册成功、密码不一致、用户名重复
+UserMenu.test.tsx   — 下拉展开/收起、管理员入口
+AuthGuard.test.tsx  — 未登录→重定向、非admin→/chat
+```
+
+### 17.3 集成测试
+
+- 注册 → 登录 → 获取 /me → 修改资料 → 修改密码 → 重新登录
+- 管理员查看用户列表 → 禁用用户 → 被禁用用户无法登录
+- 未登录发帖 → 401 → 登录后发帖 → 成功
+- 非管理员访问 /admin/users → 403
+
+---
+
+## 18. 路由与 App.tsx 变更
+
+```tsx
+// frontend/src/App.tsx 新增路由
+
+<Route path="/login" element={<LoginPage />} />
+<Route path="/register" element={<RegisterPage />} />
+<Route path="/settings" element={
+  <AuthGuard><SettingsPage /></AuthGuard>
+} />
+<Route path="/admin/*" element={
+  <AuthGuard requireAdmin><AdminPage /></AuthGuard>
+} />
+```
+
+**AdminPage 新增 Tab**:
+```tsx
+type Tab = 'entries' | 'review' | 'users' | 'crawler'
+// 新增 users tab 对应图标 → PeopleIcon / UserIcon
+```
+
+---
+
+## 19. 依赖变更
+
+### 19.1 后端
+
+```toml
+# pyproject.toml
+dependencies = [
+    # ... 已有
+    "bcrypt>=4.0.0,<5.0.0",     # 新增: 密码哈希
+]
+```
+
+### 19.2 前端
+
+无新增依赖。注册页复用 LoginPage 的 CSS 类名体系。
+
+---
+
+## 20. 参考仓库文件映射表
+
+以下表格列出了每个项目文件对应的参考仓库源文件，便于实现时快速查阅：
+
+| 本项目文件 | 参考仓库 | 参考文件路径 |
+|-----------|---------|------------|
+| `backend/app/auth/password.py` | `fastapi/full-stack-fastapi-template` | `backend/app/core/security.py` |
+| `backend/app/auth/password.py` | `calchiwo/auth-system-from-scratch` | `backend/internal/security.py` |
+| `backend/app/auth/jwt.py` | `minsh30/Auth-RBAC-API` | `app/auth/jwt.py` |
+| `backend/app/persistence/user_store.py` | `calchiwo/auth-system-from-scratch` | `backend/internal/repository/user.py` |
+| `backend/app/persistence/user_store.py` | 项目自身 | `backend/app/persistence/knowledge_store.py` |
+| `backend/app/api/dependencies.py` | `minsh30/Auth-RBAC-API` | `app/dependencies.py` |
+| `backend/app/api/endpoints/auth.py` | `minsh30/Auth-RBAC-API` | `app/routes/auth.py` |
+| `backend/app/api/endpoints/users.py` | `fastapi-users/fastapi-users` | `fastapi_users/router/users.py` |
+| `backend/app/api/endpoints/admin_users.py` | `minsh30/Auth-RBAC-API` | `app/routes/admin.py` |
+| `backend/app/models/schemas.py` | `minsh30/Auth-RBAC-API` | `app/models/user.py` |
+| `frontend/src/features/auth/authStore.ts` | `lobehub/lobe-chat` | `src/store/user/slices/auth/action.ts` |
+| `frontend/src/features/auth/useAuth.ts` | `lobehub/lobe-chat` | `src/store/user/selectors.ts` |
+| `frontend/src/pages/LoginPage.tsx` | `ant-design/pro-components` | `packages/layout/src/components/LoginForm` |
+| `frontend/src/pages/RegisterPage.tsx` | `ant-design/ant-design-pro` | `src/pages/User/Register` |
+| `frontend/src/components/UserMenu.tsx` | `lobehub/lobe-chat` | `src/features/User/UserAvatar.tsx` |
+| `frontend/src/features/auth/AuthGuard.tsx` | `fastapi/full-stack-fastapi-template` | `frontend/src/routeTree.gen.ts` (beforeLoad) |
