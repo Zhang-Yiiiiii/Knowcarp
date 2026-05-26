@@ -50,13 +50,17 @@ class ConversationStore:
         assistant_created_at: datetime,
         mode: str,
         sources: list[SourceSnippet],
+        title: str | None = None,
     ) -> None:
         """Persist one complete user/assistant turn into SQLite."""
 
         self._ensure_schema()
         user_created_at_text = user_created_at.isoformat()
         assistant_created_at_text = assistant_created_at.isoformat()
-        title = truncate_text(user_content, limit=80)
+        resolved_title = truncate_text(title, limit=80) if title else truncate_text(
+            user_content,
+            limit=80,
+        )
         preview = truncate_text(assistant_content, limit=120)
         sources_json = json.dumps(
             [source.model_dump(mode="json") for source in sources],
@@ -88,7 +92,7 @@ class ConversationStore:
                     conversation_id,
                     user_id,
                     knowledge_base_id,
-                    title,
+                    resolved_title,
                     user_created_at_text,
                     assistant_created_at_text,
                     assistant_created_at_text,
@@ -431,11 +435,7 @@ class ConversationStore:
     def _build_like_pattern(self, query: str) -> str:
         """Escape LIKE wildcards for substring search against SQLite."""
 
-        escaped = (
-            query.replace("\\", "\\\\")
-            .replace("%", "\\%")
-            .replace("_", "\\_")
-        )
+        escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         return f"%{escaped}%"
 
 

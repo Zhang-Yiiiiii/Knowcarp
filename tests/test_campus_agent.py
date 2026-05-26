@@ -10,8 +10,10 @@ from langchain_core.messages import AIMessageChunk
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR / "backend"))
 
+from app.agent.conversation_title import ConversationTitleResult
 from app.agent.campus_agent import CampusAgent
 from app.config import Settings
+from app.llm.llm_client import FakeLLMClient
 from app.models.schemas import (
     ChatRequest,
     ChatRequestMessage,
@@ -130,6 +132,14 @@ class _FakeConversationStore:
     ) -> bool:
         self.delete_calls.append((conversation_id, user_id))
         return self.messages.pop(conversation_id, None) is not None
+
+
+class _ExplodingLLMClient:
+    """Title client double that always fails."""
+
+    def invoke_json(self, *, prompt: str, schema):
+        del prompt, schema
+        raise RuntimeError("llm unavailable")
 
 
 def test_campus_agent_uses_agent_runtime_when_llm_is_configured(
@@ -313,6 +323,133 @@ def test_campus_agent_records_distinct_turn_timestamps(monkeypatch) -> None:
         tzinfo=timezone.utc,
     )
     assert response.message.created_at == saved_turn["assistant_created_at"]
+
+
+def test_campus_agent_generates_llm_title_for_new_conversation(monkeypatch) -> None:
+    """New conversations should persist an LLM-generated title when available."""
+
+    monkeypatch.setenv("LLM_API_KEY", "test-key")
+    config = Settings(_env_file=None)
+    query_log = _FakeQueryLogService()
+    conversation_store = _FakeConversationStore()
+    retrieved_documents = [
+        Document(
+            page_content="图书馆借阅区工作日开放到 22:00。",
+            metadata={"file_name": "campus_guide.md", "score": 0.92},
+        )
+    ]
+    runtime = _FakeRuntime(
+        {"messages": [_FakeMessage(message_type="ai", content="图书馆借阅区工作日开放到 22:00。")]}
+    )
+    title_client = FakeLLMClient(
+        default=ConversationTitleResult(title="图书馆关门时间")
+    )
+    agent = CampusAgent(
+        config=config,
+        query_log_service_=query_log,
+        legacy_answerer=lambda _: (_ for _ in ()).throw(AssertionError("no legacy")),
+        agent_runtime=runtime,
+        retrieval_tool=_FakeRetrievalTool(retrieved_documents),
+        conversation_store_=conversation_store,
+        title_llm_client=title_client,
+    )
+
+    response = agent.chat(
+        ChatRequest(message=ChatRequestMessage(content="图书馆几点关门？"))
+    )
+
+    assert response.mode == "rag+llm"
+    assert conversation_store.saved_turns[0]["title"] == "图书馆关门时间"
+    assert len(title_client.calls) == 1
+
+
+def test_campus_agent_skips_title_generation_for_existing_conversation(
+    monkeypatch,
+) -> None:
+    """Follow-up turns should not call the title LLM again."""
+
+    monkeypatch.setenv("LLM_API_KEY", "test-key")
+    config = Settings(_env_file=None)
+    conversation_store = _FakeConversationStore()
+    title_client = FakeLLMClient(
+        default=ConversationTitleResult(title="不应该被调用")
+    )
+    runtime = _FakeRuntime(
+        {"messages": [_FakeMessage(message_type="ai", content="图书馆借阅区工作日开放到 22:00。")]}
+    )
+    agent = CampusAgent(
+        config=config,
+        agent_runtime=runtime,
+        retrieval_tool=_FakeRetrievalTool([]),
+        conversation_store_=conversation_store,
+        title_llm_client=title_client,
+        legacy_answerer=lambda _: (_ for _ in ()).throw(AssertionError("no legacy")),
+    )
+
+    agent.chat(
+        ChatRequest(
+            conversation_id="conv-1",
+            message=ChatRequestMessage(content="继续追问图书馆几点关门？"),
+        )
+    )
+
+    assert title_client.calls == []
+    assert conversation_store.saved_turns[0]["title"] is None
+
+
+def test_campus_agent_falls_back_to_legacy_title_when_title_llm_fails(
+    monkeypatch,
+) -> None:
+    """Title generation failures must not affect the main chat flow."""
+
+    monkeypatch.setenv("LLM_API_KEY", "test-key")
+    config = Settings(_env_file=None)
+    conversation_store = _FakeConversationStore()
+    runtime = _FakeRuntime(
+        {"messages": [_FakeMessage(message_type="ai", content="图书馆借阅区工作日开放到 22:00。")]}
+    )
+    agent = CampusAgent(
+        config=config,
+        agent_runtime=runtime,
+        retrieval_tool=_FakeRetrievalTool([]),
+        conversation_store_=conversation_store,
+        title_llm_client=_ExplodingLLMClient(),
+        legacy_answerer=lambda _: (_ for _ in ()).throw(AssertionError("no legacy")),
+    )
+
+    agent.chat(ChatRequest(message=ChatRequestMessage(content="图书馆几点关门？")))
+
+    assert conversation_store.saved_turns[0]["title"] == "图书馆几点关门？"
+
+
+def test_campus_agent_does_not_call_title_llm_in_retrieval_only_mode(
+    monkeypatch,
+) -> None:
+    """Retrieval-only mode keeps the old title rule and skips title LLM calls."""
+
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    monkeypatch.delenv("API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    config = Settings(_env_file=None)
+    conversation_store = _FakeConversationStore()
+    title_client = FakeLLMClient(
+        default=ConversationTitleResult(title="不应该被调用")
+    )
+    agent = CampusAgent(
+        config=config,
+        conversation_store_=conversation_store,
+        title_llm_client=title_client,
+        legacy_answerer=lambda _: RetrievedAnswer(
+            answer="当前未配置在线大模型。",
+            mode="retrieval-only",
+            sources=[],
+        ),
+    )
+
+    agent.chat(ChatRequest(message=ChatRequestMessage(content="宿舍门禁时间是什么时候？")))
+
+    assert title_client.calls == []
+    assert conversation_store.saved_turns[0]["title"] == "宿舍门禁时间是什么时候？"
 
 
 def test_campus_agent_streams_chat_events_when_llm_is_configured(

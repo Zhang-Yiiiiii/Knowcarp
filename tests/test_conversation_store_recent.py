@@ -42,6 +42,7 @@ def _save_turn(
     user_id: str = "u1",
     user_message_id: str | None = None,
     assistant_message_id: str | None = None,
+    title: str | None = None,
 ) -> None:
     """便捷写入一条 user/assistant turn。"""
 
@@ -57,6 +58,7 @@ def _save_turn(
         assistant_created_at=when + timedelta(seconds=1),
         mode="rag+llm",
         sources=[],
+        title=title,
     )
 
 
@@ -95,8 +97,18 @@ def test_returns_in_ascending_time_order(store):
     """返回结果按 created_at 升序。"""
 
     base = datetime(2026, 5, 22, tzinfo=timezone.utc)
-    _save_turn(store, conversation_id="c-late", user_content="后问的", when=base + timedelta(hours=2))
-    _save_turn(store, conversation_id="c-mid", user_content="中间问的", when=base + timedelta(hours=1))
+    _save_turn(
+        store,
+        conversation_id="c-late",
+        user_content="后问的",
+        when=base + timedelta(hours=2),
+    )
+    _save_turn(
+        store,
+        conversation_id="c-mid",
+        user_content="中间问的",
+        when=base + timedelta(hours=1),
+    )
     _save_turn(store, conversation_id="c-early", user_content="先问的", when=base)
 
     result = store.list_recent_user_messages(base - timedelta(days=1))
@@ -108,8 +120,18 @@ def test_includes_duplicate_messages(store):
 
     when = datetime(2026, 5, 22, tzinfo=timezone.utc)
     _save_turn(store, conversation_id="c1", user_content="食堂几点关？", when=when)
-    _save_turn(store, conversation_id="c2", user_content="食堂几点关？", when=when + timedelta(minutes=1))
-    _save_turn(store, conversation_id="c3", user_content="食堂几点关？", when=when + timedelta(minutes=2))
+    _save_turn(
+        store,
+        conversation_id="c2",
+        user_content="食堂几点关？",
+        when=when + timedelta(minutes=1),
+    )
+    _save_turn(
+        store,
+        conversation_id="c3",
+        user_content="食堂几点关？",
+        when=when + timedelta(minutes=2),
+    )
 
     result = store.list_recent_user_messages(when - timedelta(days=1))
     assert result.count("食堂几点关？") == 3
@@ -161,6 +183,57 @@ def test_blank_query_falls_back_to_regular_list(store):
     result = store.list_conversations(user_id="u1", limit=10, query="   ")
 
     assert [item.conversation_id for item in result.items] == ["c2", "c1"]
+
+
+def test_save_turn_uses_explicit_title_for_new_conversation(store):
+    """首轮写入时若显式提供 title，应优先持久化该标题。"""
+
+    when = datetime(2026, 5, 22, tzinfo=timezone.utc)
+    _save_turn(
+        store,
+        conversation_id="c1",
+        user_content="请问图书馆几点关门？",
+        when=when,
+        title="图书馆关门时间",
+    )
+
+    result = store.list_conversations(user_id="u1", limit=10)
+    detail = store.get_conversation_messages("c1", user_id="u1")
+
+    assert result.items[0].title == "图书馆关门时间"
+    assert detail is not None
+    assert detail.title == "图书馆关门时间"
+
+
+def test_save_turn_keeps_original_title_for_follow_up_turns(store):
+    """后续 turn 即使传入新 title，也不应覆盖已存在的会话标题。"""
+
+    when = datetime(2026, 5, 22, tzinfo=timezone.utc)
+    _save_turn(
+        store,
+        conversation_id="c1",
+        user_content="请问图书馆几点关门？",
+        when=when,
+        title="图书馆关门时间",
+        user_message_id="m-c1-u-1",
+        assistant_message_id="m-c1-a-1",
+    )
+    _save_turn(
+        store,
+        conversation_id="c1",
+        user_content="那周末开放到几点？",
+        when=when + timedelta(minutes=1),
+        title="周末开放时间",
+        user_message_id="m-c1-u-2",
+        assistant_message_id="m-c1-a-2",
+    )
+
+    result = store.list_conversations(user_id="u1", limit=10)
+    detail = store.get_conversation_messages("c1", user_id="u1")
+
+    assert result.items[0].title == "图书馆关门时间"
+    assert detail is not None
+    assert detail.title == "图书馆关门时间"
 
 
 def test_get_conversation_messages_filters_by_user_id(store):
