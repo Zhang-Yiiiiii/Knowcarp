@@ -7,6 +7,7 @@ import type {
   PostReviewLogListResponse,
   PostReviewRunResult,
   PostReviewStatus,
+  ReviewCandidateListResponse,
 } from '../features/admin/types'
 import { ApiError, apiFetch } from './client'
 import { getToken } from '../features/auth/authStore'
@@ -62,15 +63,6 @@ export async function deleteEntry(baseUrl: string, id: string): Promise<void> {
     method: 'DELETE',
     headers: authHeaders(),
   })
-}
-
-/** 获取审核队列 */
-export async function fetchReviewQueue(
-  baseUrl: string,
-  page = 1,
-  pageSize = 20,
-): Promise<EntryListResponse> {
-  return fetchEntries(baseUrl, { status: 'pending', page, page_size: pageSize })
 }
 
 /** 批准。featured_comment_ids 把这些评论标精选 + 置顶，传空数组等价于不挑。 */
@@ -146,6 +138,15 @@ export async function fetchPostReviewStatus(
   baseUrl: string,
 ): Promise<PostReviewStatus> {
   return apiFetch<PostReviewStatus>(baseUrl, '/admin/post-review/status', {
+    headers: authHeaders(),
+  })
+}
+
+/** 审核工作区数据源：所有待审候选 + 完整上下文（原帖 / 评论原文 / 草稿 / 理由）。 */
+export async function fetchReviewCandidates(
+  baseUrl: string,
+): Promise<ReviewCandidateListResponse> {
+  return apiFetch<ReviewCandidateListResponse>(baseUrl, '/admin/post-review/candidates', {
     headers: authHeaders(),
   })
 }

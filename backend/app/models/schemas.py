@@ -459,3 +459,40 @@ class PostReviewStatusResponse(BaseModel):
     last_error: str | None = None
     interval_seconds: float
     llm_configured: bool
+
+
+class CandidateComment(BaseModel):
+    """审核工作区里展示的一条评论原文。"""
+
+    comment_id: str
+    author_name: str
+    content: str
+    like_count: int = 0
+    featured: bool = False
+
+
+class ReviewCandidate(BaseModel):
+    """审核工作区的一条待审候选——做决策所需的完整上下文一次给全。
+
+    管理员据此一屏决定要不要把这条 AI 从帖子里挖出来的问答放进知识库：
+    原帖全文 + 评论原文（采纳/忽略分组）+ AI 整理的问答草稿 + AI 判定理由。
+    """
+
+    entry_id: str
+    question: str
+    answer: str
+    reason: str
+    reviewed_at: datetime
+    post_id: str
+    post_title: str | None = None
+    post_content: str | None = None
+    post_missing: bool = False  # 原帖已被删时为 True
+    supporting_comments: list[CandidateComment] = Field(default_factory=list)
+    ignored_comments: list[CandidateComment] = Field(default_factory=list)
+
+
+class ReviewCandidateListResponse(BaseModel):
+    """审核工作区的待审候选列表。"""
+
+    items: list[ReviewCandidate] = Field(default_factory=list)
+    total: int

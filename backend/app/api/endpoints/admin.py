@@ -23,6 +23,7 @@ from app.api.dependencies import (
 from app.config import settings
 from app.models.schemas import (
     ApproveAction,
+    CandidateComment,
     CommentFeatureAction,
     KnowledgeEntryCreate,
     KnowledgeEntryItem,
@@ -32,6 +33,8 @@ from app.models.schemas import (
     PostReviewLogListResponse,
     PostReviewRunResponse,
     PostReviewStatusResponse,
+    ReviewCandidate,
+    ReviewCandidateListResponse,
     ReviewAction,
 )
 
@@ -253,6 +256,76 @@ def reject_entry(
 
 
 # ---- Post review pipeline ----
+
+def _flatten_comments(comments) -> dict:
+    """把 list_comments 的顶层+一层 reply 拍平成 comment_id → record 的字典。"""
+
+    flat: dict = {}
+    for comment in comments or []:
+        flat[comment.comment_id] = comment
+        for reply in getattr(comment, "replies", []) or []:
+            flat[reply.comment_id] = reply
+    return flat
+
+
+def _to_candidate_comment(record) -> CandidateComment:
+    return CandidateComment(
+        comment_id=record.comment_id,
+        author_name=record.author_name,
+        content=record.content,
+        like_count=record.like_count,
+        featured=getattr(record, "featured", False),
+    )
+
+
+@router.get("/post-review/candidates", response_model=ReviewCandidateListResponse)
+def list_review_candidates(
+    admin: dict = Depends(get_current_admin),
+    entry_store=Depends(get_knowledge_store),
+    review_store=Depends(get_post_review_store),
+    post_store=Depends(get_post_store),
+) -> ReviewCandidateListResponse:
+    """审核工作区数据源：所有待审（pending + source=post_review）候选的完整上下文。
+
+    每条把做决策所需的一切一次给全——原帖标题/正文、采纳/忽略评论原文、
+    AI 整理的问答草稿、AI 判定理由——前端逐条精审不必反复请求。
+    """
+
+    result = entry_store.list(status="pending", source="post_review", page=1, page_size=200)
+    candidates: list[ReviewCandidate] = []
+    for entry in result.items:
+        review = review_store.latest_by_entry(entry.id)
+        post = post_store.get_post(review.post_id) if review else None
+        comment_map = _flatten_comments(
+            post_store.list_comments(review.post_id) if review else None
+        )
+        supporting = (
+            [_to_candidate_comment(comment_map[cid]) for cid in review.supporting_comment_ids if cid in comment_map]
+            if review
+            else []
+        )
+        ignored = (
+            [_to_candidate_comment(comment_map[cid]) for cid in review.ignored_comment_ids if cid in comment_map]
+            if review
+            else []
+        )
+        candidates.append(
+            ReviewCandidate(
+                entry_id=entry.id,
+                question=entry.question,
+                answer=entry.answer,
+                reason=review.reason if review else "",
+                reviewed_at=review.reviewed_at if review else entry.created_at,
+                post_id=review.post_id if review else "",
+                post_title=post.title if post else None,
+                post_content=post.content if post else None,
+                post_missing=review is not None and post is None,
+                supporting_comments=supporting,
+                ignored_comments=ignored,
+            )
+        )
+    return ReviewCandidateListResponse(items=candidates, total=len(candidates))
+
 
 @router.post("/post-review/run", response_model=PostReviewRunResponse)
 def run_post_review(

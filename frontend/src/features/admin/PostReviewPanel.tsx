@@ -16,6 +16,8 @@ interface PostReviewPanelProps {
   status: PostReviewStatus | null
   onRun: () => void
   onPageChange: (page: number) => void
+  /** 隐藏顶部「运行 + 状态条」工具栏——日志 tab 只看历史，运行入口在工作区。 */
+  showToolbar?: boolean
 }
 
 export function PostReviewPanel({
@@ -29,6 +31,7 @@ export function PostReviewPanel({
   status,
   onRun,
   onPageChange,
+  showToolbar = true,
 }: PostReviewPanelProps) {
   const [expanded, setExpanded] = useState<string | null>(null)
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
@@ -37,11 +40,11 @@ export function PostReviewPanel({
 
   return (
     <div className="admin-table-wrapper">
+      {showToolbar && (
       <div className="post-review-toolbar">
         <p className="post-review-hint">
-          LLM 扫描有<strong>未审过评论</strong>的帖子（已审评论不重复送，省 token），把
-          「有确切答案、值得沉淀」的问答整理成草稿写入<strong>审核队列</strong>等你批准；
-          批准后即进入知识库检索。下面是每轮判定轨迹，展开可看采纳/忽略了哪些评论。
+          这里是历史审核轨迹（含被判无价值的）。待你拍板的有价值候选请去
+          <strong>审核工作区</strong>逐条处理。
         </p>
         <button
           className="admin-btn admin-btn-success"
@@ -52,8 +55,9 @@ export function PostReviewPanel({
           {running ? '审核中…' : '立即运行一轮审核'}
         </button>
       </div>
+      )}
 
-      <StatusBanner status={status} />
+      {showToolbar && <StatusBanner status={status} />}
 
       {error && <div className="admin-error">{error}</div>}
 

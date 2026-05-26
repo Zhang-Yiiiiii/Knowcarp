@@ -51,14 +51,22 @@ class _FakeIngestor:
 
 
 class _FakeAdminPostStore:
-    """admin 测试只关心 mark_comments_featured 调用；其他方法保留 stub。"""
+    """admin 测试用：记录 mark_comments_featured；可注入 get_post / list_comments 数据。"""
 
-    def __init__(self) -> None:
+    def __init__(self, posts=None, comments_by_post=None) -> None:
         self.featured_calls: list[tuple[list[str], bool]] = []
+        self._posts = posts or {}
+        self._comments = comments_by_post or {}
 
     def mark_comments_featured(self, comment_ids, *, featured=True):
         self.featured_calls.append((list(comment_ids), featured))
         return len(comment_ids)
+
+    def get_post(self, post_id, *, user_id=None):
+        return self._posts.get(post_id)
+
+    def list_comments(self, post_id, *, user_id=None, sort="default"):
+        return self._comments.get(post_id, [])
 
 
 class _FakePostStore:
@@ -89,14 +97,14 @@ def _comment(content: str, likes: int = 0) -> PostCommentRecord:
     )
 
 
-def _setup(tmp_path, *, llm=None, post_store=None):
+def _setup(tmp_path, *, llm=None, post_store=None, admin_post_store=None):
     config = global_settings.model_copy(
         update={"app_sqlite_path": tmp_path / "app.sqlite3"}
     )
     entry_store = KnowledgeEntryStore(config=config)
     review_store = PostReviewStore(config=config)
     ingestor = _FakeIngestor()
-    fake_post_store = _FakeAdminPostStore()
+    fake_post_store = admin_post_store or _FakeAdminPostStore()
 
     app.dependency_overrides[get_current_admin] = lambda: {"sub": "admin", "role": "admin"}
     app.dependency_overrides[get_knowledge_store] = lambda: entry_store
@@ -111,6 +119,80 @@ def _setup(tmp_path, *, llm=None, post_store=None):
         app.dependency_overrides[get_post_review_service] = lambda: service
 
     return TestClient(app), entry_store, review_store, ingestor, fake_post_store
+
+
+def test_review_candidates_returns_full_context(tmp_path) -> None:
+    """审核工作区聚合接口：每条待审候选带原帖 + 采纳/忽略评论原文 + 草稿 + 理由。"""
+
+    admin_store = _FakeAdminPostStore(
+        posts={"p1": _post("p1", title="杜卿C++评分", content="评分标准是怎样的？")},
+        comments_by_post={
+            "p1": [
+                _comment("平时做得好期末给高分", 9),
+                _comment("蹲一个"),
+            ]
+        },
+    )
+    client, entry_store, review_store, _, _ = _setup(tmp_path, admin_post_store=admin_store)
+    entry = entry_store.create(
+        entry_id="e1", question="杜卿C++评分标准？", answer="评分看平时表现",
+        keywords=[], source="post_review", status="pending",
+    )
+    review_store.record(
+        post_id="p1", comment_count=2, verdict="valuable", reason="评论给出具体说法",
+        knowledge_entry_id="e1",
+        reviewed_comment_ids=["c-平时做得好期末给高分", "c-蹲一个"],
+        supporting_comment_ids=["c-平时做得好期末给高分"],
+        ignored_comment_ids=["c-蹲一个"],
+    )
+
+    resp = client.get("/admin/post-review/candidates")
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["total"] == 1
+    cand = body["items"][0]
+    assert cand["entry_id"] == "e1"
+    assert cand["question"] == "杜卿C++评分标准？"
+    assert cand["answer"] == "评分看平时表现"
+    assert cand["reason"] == "评论给出具体说法"
+    assert cand["post_title"] == "杜卿C++评分"
+    assert cand["post_content"] == "评分标准是怎样的？"
+    assert cand["post_missing"] is False
+    # 采纳/忽略评论显示原文（不是 id）
+    assert [c["content"] for c in cand["supporting_comments"]] == ["平时做得好期末给高分"]
+    assert cand["supporting_comments"][0]["like_count"] == 9
+    assert [c["content"] for c in cand["ignored_comments"]] == ["蹲一个"]
+
+
+def test_review_candidates_marks_post_missing_when_deleted(tmp_path) -> None:
+    """原帖已被删 → post_missing=True，不报错。"""
+
+    admin_store = _FakeAdminPostStore(posts={}, comments_by_post={})
+    client, entry_store, review_store, _, _ = _setup(tmp_path, admin_post_store=admin_store)
+    entry_store.create(
+        entry_id="e1", question="q", answer="a", keywords=[],
+        source="post_review", status="pending",
+    )
+    review_store.record(
+        post_id="gone", comment_count=1, verdict="valuable", reason="r",
+        knowledge_entry_id="e1",
+    )
+
+    cand = client.get("/admin/post-review/candidates").json()["items"][0]
+    assert cand["post_missing"] is True
+    assert cand["supporting_comments"] == []
+
+
+def test_review_candidates_only_pending_post_review(tmp_path) -> None:
+    """只返回 pending + post_review 的候选，approved / admin 来源不在其中。"""
+
+    client, entry_store, _, _, _ = _setup(tmp_path)
+    entry_store.create(entry_id="e1", question="q1", answer="a", keywords=[], source="post_review", status="approved")
+    entry_store.create(entry_id="e2", question="q2", answer="a", keywords=[], source="admin", status="pending")
+
+    body = client.get("/admin/post-review/candidates").json()
+    assert body["total"] == 0
 
 
 def test_run_post_review_creates_pending_and_returns_summary(tmp_path) -> None:
