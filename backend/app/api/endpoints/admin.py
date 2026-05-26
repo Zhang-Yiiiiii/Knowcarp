@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.api.dependencies import PaginationParams, get_current_admin
+from app.persistence.user_store import UserRow
 from app.models.schemas import (
     KnowledgeEntryCreate,
     KnowledgeEntryItem,
@@ -49,7 +50,7 @@ def _make_id() -> str:
 @router.post("/entries", response_model=KnowledgeEntryItem)
 def create_entry(
     body: KnowledgeEntryCreate,
-    admin: dict = Depends(get_current_admin),
+    admin: UserRow = Depends(get_current_admin),
 ) -> KnowledgeEntryItem:
     entry = knowledge_entry_store.create(
         entry_id=_make_id(),
@@ -58,7 +59,7 @@ def create_entry(
         keywords=body.keywords,
         source=body.source,
         status="approved" if body.source == "admin" else "pending",
-        created_by=admin.get("sub"),
+        created_by=admin.username,
     )
     return _to_item(entry)
 
@@ -68,7 +69,7 @@ def list_entries(
     pagination: PaginationParams = Depends(),
     status: str | None = None,
     source: str | None = None,
-    admin: dict = Depends(get_current_admin),
+    admin: UserRow = Depends(get_current_admin),
 ) -> KnowledgeEntryListResponse:
     result = knowledge_entry_store.list(
         status=status,
@@ -87,7 +88,7 @@ def list_entries(
 @router.get("/entries/{entry_id}", response_model=KnowledgeEntryItem)
 def get_entry(
     entry_id: str,
-    admin: dict = Depends(get_current_admin),
+    admin: UserRow = Depends(get_current_admin),
 ) -> KnowledgeEntryItem:
     entry = knowledge_entry_store.get(entry_id)
     if entry is None:
@@ -99,7 +100,7 @@ def get_entry(
 def update_entry(
     entry_id: str,
     body: KnowledgeEntryUpdate,
-    admin: dict = Depends(get_current_admin),
+    admin: UserRow = Depends(get_current_admin),
 ) -> KnowledgeEntryItem:
     fields: dict[str, object] = {}
     if body.question is not None:
@@ -117,7 +118,7 @@ def update_entry(
 @router.delete("/entries/{entry_id}")
 def delete_entry(
     entry_id: str,
-    admin: dict = Depends(get_current_admin),
+    admin: UserRow = Depends(get_current_admin),
 ) -> dict:
     existed = knowledge_entry_store.delete(entry_id)
     if not existed:
@@ -130,7 +131,7 @@ def delete_entry(
 @router.get("/review-queue", response_model=KnowledgeEntryListResponse)
 def list_review_queue(
     pagination: PaginationParams = Depends(),
-    admin: dict = Depends(get_current_admin),
+    admin: UserRow = Depends(get_current_admin),
 ) -> KnowledgeEntryListResponse:
     result = knowledge_entry_store.list(
         status="pending",
@@ -148,7 +149,7 @@ def list_review_queue(
 @router.post("/entries/{entry_id}/approve", response_model=KnowledgeEntryItem)
 def approve_entry(
     entry_id: str,
-    admin: dict = Depends(get_current_admin),
+    admin: UserRow = Depends(get_current_admin),
 ) -> KnowledgeEntryItem:
     entry = knowledge_entry_store.get(entry_id)
     if entry is None:
@@ -159,7 +160,7 @@ def approve_entry(
     updated = knowledge_entry_store.update(
         entry_id,
         status="approved",
-        reviewed_by=admin.get("sub"),
+        reviewed_by=admin.username,
         reviewed_at=now.isoformat(),
     )
     return _to_item(updated)
@@ -169,7 +170,7 @@ def approve_entry(
 def reject_entry(
     entry_id: str,
     body: ReviewAction,
-    admin: dict = Depends(get_current_admin),
+    admin: UserRow = Depends(get_current_admin),
 ) -> KnowledgeEntryItem:
     entry = knowledge_entry_store.get(entry_id)
     if entry is None:
@@ -180,7 +181,7 @@ def reject_entry(
     updated = knowledge_entry_store.update(
         entry_id,
         status="rejected",
-        reviewed_by=admin.get("sub"),
+        reviewed_by=admin.username,
         reviewed_at=now.isoformat(),
         reject_reason=body.reason,
     )
