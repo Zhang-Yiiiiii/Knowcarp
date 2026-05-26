@@ -16,7 +16,7 @@ export function usePostReview(options: UsePostReviewOptions = {}) {
 
   const [logs, setLogs] = useState<PostReviewLog[]>([])
   const [total, setTotal] = useState(0)
-  const [page, setPage] = useState(1)
+  const [page, setPageRaw] = useState(1)
   const [loading, setLoading] = useState(true)
   const [running, setRunning] = useState(false)
   const [error, setError] = useState('')
@@ -47,7 +47,15 @@ export function usePostReview(options: UsePostReviewOptions = {}) {
     return () => controller.abort()
   }, [load])
 
+  // 翻页前 setLoading(true)，让加载反馈在 page 变化时也能展示。
+  // 不放在 effect body 内，避免触发 react-hooks/set-state-in-effect。
+  const setPage = useCallback((next: number) => {
+    setLoading(true)
+    setPageRaw(next)
+  }, [])
+
   const reload = useCallback(async () => {
+    setLoading(true)
     const controller = new AbortController()
     await load(controller.signal)
   }, [load])

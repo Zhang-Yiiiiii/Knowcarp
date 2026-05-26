@@ -37,7 +37,7 @@ async def lifespan(app: FastAPI):  # noqa: ARG001
             task.cancel()
             try:
                 await task
-            except (asyncio.CancelledError, BaseException):  # noqa: BLE001
+            except BaseException:  # noqa: BLE001 — 任何异常都不该让 lifespan 退出失败
                 pass
 
 
