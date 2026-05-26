@@ -13,6 +13,7 @@ import { EntryTable } from '../features/admin/EntryTable'
 import { ReviewWorkbench } from '../features/admin/ReviewWorkbench'
 import { PostReviewPanel } from '../features/admin/PostReviewPanel'
 import { UserManagement } from '../features/admin/UserManagement'
+import { CrawlerPanel } from '../features/admin/CrawlerPanel'
 import { useAdminEntries } from '../features/admin/useAdminEntries'
 import { useAdminUsers } from '../features/admin/useAdminUsers'
 import { usePostReview } from '../features/admin/usePostReview'
@@ -210,13 +211,7 @@ export function AdminPage() {
           />
         )}
 
-        {tab === 'crawler' && (
-          <div className="admin-placeholder">
-            <ServerIcon width={48} height={48} strokeWidth={1.2} />
-            <h4>数据采集与更新</h4>
-            <p>爬虫增量更新、站点管理与采集日志功能即将上线</p>
-          </div>
-        )}
+        {tab === 'crawler' && <CrawlerPanel />}
       </main>
     </div>
   )

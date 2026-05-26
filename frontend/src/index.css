@@ -4765,3 +4765,107 @@ button {
     transition-duration: 0.001ms !important;
   }
 }
+
+/* ===== 爬虫管理面板 ===== */
+.crawler-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.crawler-status-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 16px;
+}
+
+.crawler-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.crawler-stat-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.crawler-stat-value {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.crawler-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  width: fit-content;
+}
+
+.crawler-badge--running {
+  background: color-mix(in srgb, #10b981 16%, transparent);
+  color: #059669;
+}
+
+.crawler-badge--idle {
+  background: color-mix(in srgb, #94a3b8 16%, transparent);
+  color: #64748b;
+}
+
+.crawler-badge--ok {
+  background: color-mix(in srgb, #10b981 16%, transparent);
+  color: #059669;
+}
+
+.crawler-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.crawler-badge--running .crawler-dot {
+  animation: crawler-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes crawler-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+.crawler-error-hint {
+  display: block;
+  font-size: 12px;
+  color: #dc2626;
+  margin-top: 2px;
+  word-break: break-word;
+}
+
+.crawler-log-viewer {
+  margin: 0;
+  padding: 14px 16px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 12px;
+  font-family: var(--font-mono, 'Cascadia Code', 'Fira Code', monospace);
+  line-height: 1.5;
+  color: var(--text);
+  max-height: 520px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.admin-table-row--active {
+  background: color-mix(in srgb, var(--brand) 8%, transparent) !important;
+}

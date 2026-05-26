@@ -1,0 +1,147 @@
+// 爬虫管理 Hook：状态轮询 + 来源/日志拉取 + 触发采集。
+
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useSettings } from '../settings/useSettings'
+import {
+  type CrawlerStatusResponse,
+  type CrawlerSource,
+  type CrawlerLogEntry,
+  triggerCrawl,
+  fetchCrawlerStatus,
+  fetchCrawlerSources,
+  fetchCrawlerLogs,
+  fetchCrawlerLogContent,
+} from '../../api/crawlerApi'
+import { ApiError } from '../../api/client'
+
+const POLL_INTERVAL_MS = 3000
+
+export interface CrawlerState {
+  status: CrawlerStatusResponse | null
+  sources: CrawlerSource[]
+  logs: CrawlerLogEntry[]
+  logContent: string
+  logFilename: string
+  loading: boolean
+  error: string | null
+  triggering: boolean
+  triggerError: string | null
+}
+
+export function useCrawler() {
+  const { settings } = useSettings()
+  const baseUrl = settings.apiBaseUrl
+  const [state, setState] = useState<CrawlerState>({
+    status: null,
+    sources: [],
+    logs: [],
+    logContent: '',
+    logFilename: '',
+    loading: true,
+    error: null,
+    triggering: false,
+    triggerError: null,
+  })
+
+  const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const mounted = useRef(true)
+
+  // Load initial data
+  const load = useCallback(async () => {
+    try {
+      const [status, sources, logs] = await Promise.all([
+        fetchCrawlerStatus(baseUrl),
+        fetchCrawlerSources(baseUrl),
+        fetchCrawlerLogs(baseUrl),
+      ])
+      if (!mounted.current) return
+      setState((prev) => ({ ...prev, status, sources, logs, loading: false, error: null }))
+      return status
+    } catch (err) {
+      if (!mounted.current) return null
+      const msg = err instanceof ApiError ? err.message : '加载失败'
+      setState((prev) => ({ ...prev, loading: false, error: msg }))
+      return null
+    }
+  }, [baseUrl])
+
+  // Poll status while crawl is running
+  const startPolling = useCallback(() => {
+    const poll = async () => {
+      try {
+        const status = await fetchCrawlerStatus(baseUrl)
+        if (!mounted.current) return
+        setState((prev) => ({ ...prev, status }))
+        if (status.is_running) {
+          pollTimer.current = setTimeout(poll, POLL_INTERVAL_MS)
+        } else {
+          // Refresh sources & logs when done
+          const [sources, logs] = await Promise.all([
+            fetchCrawlerSources(baseUrl),
+            fetchCrawlerLogs(baseUrl),
+          ])
+          if (mounted.current) {
+            setState((prev) => ({ ...prev, sources, logs }))
+          }
+        }
+      } catch {
+        // Silently retry on next interval
+        if (mounted.current) {
+          pollTimer.current = setTimeout(poll, POLL_INTERVAL_MS)
+        }
+      }
+    }
+    poll()
+  }, [baseUrl])
+
+  // Initial load
+  useEffect(() => {
+    mounted.current = true
+    load().then((status) => {
+      if (status?.is_running) startPolling()
+    })
+    return () => {
+      mounted.current = false
+      if (pollTimer.current) clearTimeout(pollTimer.current)
+    }
+  }, [load, startPolling])
+
+  // Trigger crawl
+  const runCrawl = useCallback(async () => {
+    setState((prev) => ({ ...prev, triggering: true, triggerError: null }))
+    try {
+      await triggerCrawl(baseUrl)
+      setState((prev) => ({ ...prev, triggering: false }))
+      startPolling()
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : '启动失败'
+      setState((prev) => ({ ...prev, triggering: false, triggerError: msg }))
+    }
+  }, [baseUrl, startPolling])
+
+  // View log
+  const viewLog = useCallback(
+    async (filename: string) => {
+      setState((prev) => ({ ...prev, logFilename: filename, logContent: '' }))
+      try {
+        const result = await fetchCrawlerLogContent(baseUrl, filename)
+        if (mounted.current) {
+          setState((prev) => ({ ...prev, logContent: result.content }))
+        }
+      } catch (err) {
+        const msg = err instanceof ApiError ? err.message : '加载日志失败'
+        setState((prev) => ({ ...prev, logContent: `[错误] ${msg}` }))
+      }
+    },
+    [baseUrl],
+  )
+
+  const refresh = useCallback(() => {
+    setState((prev) => ({ ...prev, loading: true, error: null }))
+    load().then((status) => {
+      if (status?.is_running) startPolling()
+    })
+  }, [load, startPolling])
+
+  return { ...state, runCrawl, viewLog, refresh }
+}
