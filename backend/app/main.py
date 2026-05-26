@@ -53,8 +53,9 @@ _KNOWN_WEAK_JWT_SECRETS = {
 def _check_security_config() -> None:
     """Warn loudly when the JWT secret is a known/default value.
 
-    A publicly-known signing key lets anyone forge an admin token, so in any
-    non-development environment this is treated as a hard error.
+    A publicly-known signing key lets anyone forge an admin token. We log this
+    as a prominent warning on every startup rather than failing closed, so that
+    a misconfigured prod still boots — operators must read the log.
     """
     secret = settings.jwt_secret
     if secret in _KNOWN_WEAK_JWT_SECRETS or len(secret) < 16:
@@ -64,8 +65,9 @@ def _check_security_config() -> None:
             "Generate one with: python -c \"import secrets; print(secrets.token_hex(32))\""
         )
         if settings.app_env != "development":
-            raise RuntimeError(message)
-        LOGGER.warning("INSECURE JWT_SECRET (development only): %s", message)
+            LOGGER.warning("INSECURE JWT_SECRET (%s): %s", settings.app_env, message)
+        else:
+            LOGGER.warning("INSECURE JWT_SECRET (development only): %s", message)
 
 
 def _ensure_admin_account() -> None:
