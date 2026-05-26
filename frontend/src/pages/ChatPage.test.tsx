@@ -34,6 +34,25 @@ function createTextStream(chunks: string[]): ReadableStream<Uint8Array> {
   })
 }
 
+function createControlledTextStream() {
+  const encoder = new TextEncoder()
+  let controller: ReadableStreamDefaultController<Uint8Array> | null = null
+
+  return {
+    stream: new ReadableStream<Uint8Array>({
+      start(nextController) {
+        controller = nextController
+      },
+    }),
+    push(chunk: string) {
+      controller?.enqueue(encoder.encode(chunk))
+    },
+    close() {
+      controller?.close()
+    },
+  }
+}
+
 /** 给排行榜 GET 请求返回的默认空响应，避免污染聊天断言。 */
 const EMPTY_LEADERBOARD_RESPONSE = {
   ok: true,
@@ -130,6 +149,9 @@ describe('ChatPage', () => {
           'event: conversation.started\n',
           'data: {"conversation_id":"conv-1","user_message_id":"u-1",',
           '"assistant_message_id":"a-1","knowledge_base_id":"campus_knowledge","mode":"rag+llm"}\n\n',
+          'event: message.status\n',
+          'data: {"conversation_id":"conv-1","message_id":"a-1",',
+          '"phase":"responding","label":"正在组织回答"}\n\n',
           'event: message.delta\n',
           'data: {"conversation_id":"conv-1","message_id":"a-1",',
           '"delta":"图书馆借阅区开放到 22:00。"}\n\n',
@@ -163,6 +185,73 @@ describe('ChatPage', () => {
         !String(url).includes('/chat/messages/stream'),
       ),
     ).toBe(false)
+  })
+
+  it('流式阶段状态会在页面中展示，并把回答按 Markdown 渲染', async () => {
+    localStorage.setItem(
+      SETTINGS_STORAGE_KEY,
+      JSON.stringify({ chatStreamEnabled: true }),
+    )
+    const controlled = createControlledTextStream()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) =>
+        Promise.resolve(
+          url.includes('/reco/leaderboard')
+            ? EMPTY_LEADERBOARD_RESPONSE
+            : {
+                ok: true,
+                status: 200,
+                body: controlled.stream,
+              },
+        ),
+      ),
+    )
+    const user = userEvent.setup()
+    renderChatPage()
+
+    await user.type(screen.getByLabelText('消息输入框'), '图书馆几点关门？')
+    await user.click(screen.getByRole('button', { name: '发送' }))
+
+    await Promise.resolve()
+    controlled.push('event: conversation.started\n')
+    controlled.push(
+      'data: {"conversation_id":"conv-1","user_message_id":"u-1","assistant_message_id":"a-1","knowledge_base_id":"campus_knowledge","mode":"rag+llm"}\n\n',
+    )
+    controlled.push('event: message.status\n')
+    controlled.push(
+      'data: {"conversation_id":"conv-1","message_id":"a-1","phase":"retrieving","label":"正在检索知识库"}\n\n',
+    )
+
+    expect(await screen.findByText('正在检索知识库')).toBeInTheDocument()
+
+    controlled.push('event: message.status\n')
+    controlled.push(
+      'data: {"conversation_id":"conv-1","message_id":"a-1","phase":"tool_calling","label":"正在调用工具 · retrieve_campus_knowledge","tool_name":"retrieve_campus_knowledge"}\n\n',
+    )
+
+    expect(
+      await screen.findByText('正在调用工具 · retrieve_campus_knowledge'),
+    ).toBeInTheDocument()
+
+    controlled.push('event: message.status\n')
+    controlled.push(
+      'data: {"conversation_id":"conv-1","message_id":"a-1","phase":"responding","label":"正在组织回答"}\n\n',
+    )
+    controlled.push('event: message.delta\n')
+    controlled.push(
+      'data: {"conversation_id":"conv-1","message_id":"a-1","delta":"## 借阅区\\n- 开放到 22:00。"}\n\n',
+    )
+    controlled.push('event: message.completed\n')
+    controlled.push(
+      'data: {"conversation_id":"conv-1","message":{"message_id":"a-1","role":"assistant","content":"## 借阅区\\n- 开放到 22:00。","created_at":"2026-05-21T00:00:00Z","parent_message_id":"u-1"},"mode":"rag+llm","knowledge_base_id":"campus_knowledge","sources":[],"finish_reason":"stop"}\n\n',
+    )
+    controlled.close()
+
+    expect(
+      await screen.findByRole('heading', { level: 2, name: '借阅区' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('开放到 22:00。')).toBeInTheDocument()
   })
 
   it('点击排行榜条目会把样例问题预填到输入框', async () => {

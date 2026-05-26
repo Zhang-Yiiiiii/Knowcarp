@@ -56,6 +56,20 @@ export interface ChatMessageDeltaData {
   delta: string
 }
 
+export type ChatMessagePhase =
+  | 'thinking'
+  | 'retrieving'
+  | 'tool_calling'
+  | 'responding'
+
+export interface ChatMessageStatusData {
+  conversation_id: string
+  message_id: string
+  phase: ChatMessagePhase
+  label: string
+  tool_name?: string
+}
+
 export interface ChatStreamErrorData {
   detail: string
 }
@@ -68,6 +82,11 @@ export interface ChatConversationStartedEvent {
 export interface ChatMessageDeltaEvent {
   event: 'message.delta'
   data: ChatMessageDeltaData
+}
+
+export interface ChatMessageStatusEvent {
+  event: 'message.status'
+  data: ChatMessageStatusData
 }
 
 export interface ChatMessageCompletedEvent {
@@ -83,6 +102,7 @@ export interface ChatStreamErrorEvent {
 export type ChatStreamEvent =
   | ChatConversationStartedEvent
   | ChatMessageDeltaEvent
+  | ChatMessageStatusEvent
   | ChatMessageCompletedEvent
   | ChatStreamErrorEvent
 
