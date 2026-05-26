@@ -201,12 +201,13 @@ data: {"detail":"错误信息"}
 
 ### 3.5 会话列表接口
 
-`GET /chat/conversations?user_id=frontend-demo-user&limit=10`
+`GET /chat/conversations?user_id=frontend-demo-user&limit=10&q=图书馆`
 
 查询参数：
 
 - `user_id`：可选，按调用方用户标识过滤会话
 - `limit`：可选，返回数量上限，默认 `20`，最大 `100`
+- `q`：可选，按会话标题和最近一条 assistant 摘要做模糊搜索；空串按未传处理
 
 响应体：
 
@@ -230,7 +231,11 @@ data: {"detail":"错误信息"}
 
 ### 3.6 会话消息历史接口
 
-`GET /chat/conversations/{conversation_id}/messages`
+`GET /chat/conversations/{conversation_id}/messages?user_id=frontend-demo-user`
+
+查询参数：
+
+- `user_id`：可选，按调用方用户标识过滤；传入后只允许读取该用户自己的会话
 
 响应体：
 
@@ -265,7 +270,22 @@ data: {"detail":"错误信息"}
 }
 ```
 
-### 3.7 热点问题接口
+当会话不存在，或传入的 `user_id` 与该会话不匹配时，接口返回 `404`。
+
+### 3.7 会话删除接口
+
+`DELETE /chat/conversations/{conversation_id}?user_id=frontend-demo-user`
+
+查询参数：
+
+- `user_id`：可选，按调用方用户标识过滤；传入后只允许删除该用户自己的会话
+
+响应：
+
+- 成功时返回 `204 No Content`
+- 会话不存在，或传入的 `user_id` 与该会话不匹配时返回 `404`
+
+### 3.8 热点问题接口
 
 `GET /qa/hot-questions?limit=10`
 
@@ -284,7 +304,7 @@ data: {"detail":"错误信息"}
 }
 ```
 
-### 3.8 帖子信息流接口
+### 3.9 帖子信息流接口
 
 `GET /reco/recommendations?user_id=frontend-demo-user&limit=10&scene=feed&sort=recommended`
 

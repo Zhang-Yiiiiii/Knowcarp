@@ -94,8 +94,9 @@ class _FakeConversationStore:
 
     def __init__(self) -> None:
         self.saved_turns: list[dict] = []
-        self.list_calls: list[tuple[str | None, int]] = []
-        self.message_calls: list[str] = []
+        self.list_calls: list[tuple[str | None, int, str | None]] = []
+        self.message_calls: list[tuple[str, str | None]] = []
+        self.delete_calls: list[tuple[str, str | None]] = []
         self.list_result = ConversationListResponse(items=[])
         self.messages: dict[str, ConversationMessagesResponse] = {}
 
@@ -107,16 +108,28 @@ class _FakeConversationStore:
         *,
         user_id: str | None = None,
         limit: int = 20,
+        query: str | None = None,
     ) -> ConversationListResponse:
-        self.list_calls.append((user_id, limit))
+        self.list_calls.append((user_id, limit, query))
         return self.list_result
 
     def get_conversation_messages(
         self,
         conversation_id: str,
+        *,
+        user_id: str | None = None,
     ) -> ConversationMessagesResponse | None:
-        self.message_calls.append(conversation_id)
+        self.message_calls.append((conversation_id, user_id))
         return self.messages.get(conversation_id)
+
+    def delete_conversation(
+        self,
+        conversation_id: str,
+        *,
+        user_id: str | None = None,
+    ) -> bool:
+        self.delete_calls.append((conversation_id, user_id))
+        return self.messages.pop(conversation_id, None) is not None
 
 
 def test_campus_agent_uses_agent_runtime_when_llm_is_configured(
@@ -499,10 +512,10 @@ def test_campus_agent_lists_persisted_conversations() -> None:
     )
     agent = CampusAgent(conversation_store_=conversation_store)
 
-    response = agent.list_conversations(limit=5, user_id="user-1")
+    response = agent.list_conversations(limit=5, user_id="user-1", query="图书馆")
 
     assert response.items[0].conversation_id == "conv-1"
-    assert conversation_store.list_calls == [("user-1", 5)]
+    assert conversation_store.list_calls == [("user-1", 5, "图书馆")]
 
 
 def test_campus_agent_returns_persisted_conversation_messages() -> None:
@@ -536,8 +549,28 @@ def test_campus_agent_returns_persisted_conversation_messages() -> None:
     )
     agent = CampusAgent(conversation_store_=conversation_store)
 
-    response = agent.get_conversation_messages("conv-1")
+    response = agent.get_conversation_messages("conv-1", user_id="user-1")
 
     assert response.messages[0].role == "user"
     assert response.messages[1].role == "assistant"
-    assert conversation_store.message_calls == ["conv-1"]
+    assert conversation_store.message_calls == [("conv-1", "user-1")]
+
+
+def test_campus_agent_deletes_persisted_conversation() -> None:
+    """Delete persisted conversations through the conversation store."""
+
+    conversation_store = _FakeConversationStore()
+    conversation_store.messages["conv-1"] = ConversationMessagesResponse(
+        conversation_id="conv-1",
+        user_id="user-1",
+        knowledge_base_id="campus_knowledge",
+        title="图书馆几点关门？",
+        created_at="2026-05-20T00:00:00Z",
+        updated_at="2026-05-20T00:01:00Z",
+        messages=[],
+    )
+    agent = CampusAgent(conversation_store_=conversation_store)
+
+    agent.delete_conversation("conv-1", user_id="user-1")
+
+    assert conversation_store.delete_calls == [("conv-1", "user-1")]

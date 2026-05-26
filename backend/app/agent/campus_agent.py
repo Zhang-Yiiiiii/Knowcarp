@@ -140,24 +140,44 @@ class CampusAgent:
         self,
         limit: int = 20,
         user_id: str | None = None,
+        query: str | None = None,
     ) -> ConversationListResponse:
         """Return persisted conversations ordered by latest activity."""
 
         return self._conversation_store.list_conversations(
             user_id=user_id,
             limit=limit,
+            query=query,
         )
 
     def get_conversation_messages(
         self,
         conversation_id: str,
+        user_id: str | None = None,
     ) -> ConversationMessagesResponse:
         """Return one persisted conversation with its full message history."""
 
-        result = self._conversation_store.get_conversation_messages(conversation_id)
+        result = self._conversation_store.get_conversation_messages(
+            conversation_id,
+            user_id=user_id,
+        )
         if result is None:
             raise RuntimeError(f"会话 {conversation_id} 不存在。")
         return result
+
+    def delete_conversation(
+        self,
+        conversation_id: str,
+        user_id: str | None = None,
+    ) -> None:
+        """Delete one persisted conversation owned by the current user."""
+
+        deleted = self._conversation_store.delete_conversation(
+            conversation_id,
+            user_id=user_id,
+        )
+        if not deleted:
+            raise RuntimeError(f"会话 {conversation_id} 不存在。")
 
     def _chat_with_agent(
         self,

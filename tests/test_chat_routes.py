@@ -25,6 +25,11 @@ from app.models.schemas import (
 class _FakeCampusAgent:
     """Minimal fake agent used by route tests."""
 
+    def __init__(self) -> None:
+        self.list_calls: list[tuple[str | None, int, str | None]] = []
+        self.message_calls: list[tuple[str, str | None]] = []
+        self.delete_calls: list[tuple[str, str | None]] = []
+
     def chat(self, request) -> ChatResponse:
         return ChatResponse(
             conversation_id=request.conversation_id or "conv-route-1",
@@ -91,26 +96,41 @@ class _FakeCampusAgent:
         del limit
         return {"items": []}
 
-    def list_conversations(self, limit: int = 20, user_id: str | None = None):
-        del limit, user_id
-        return ConversationListResponse(
-            items=[
-                ConversationSummary(
-                    conversation_id="conv-route-1",
-                    user_id="user-route-1",
-                    knowledge_base_id="campus_knowledge",
-                    title="图书馆几点关门？",
-                    created_at="2026-05-20T00:00:00Z",
-                    updated_at="2026-05-20T00:01:00Z",
-                    last_message_at="2026-05-20T00:01:00Z",
-                    last_message_preview="图书馆借阅区开放到 22:00。",
-                    message_count=2,
-                )
+    def list_conversations(
+        self,
+        limit: int = 20,
+        user_id: str | None = None,
+        query: str | None = None,
+    ):
+        self.list_calls.append((user_id, limit, query))
+        items = [
+            ConversationSummary(
+                conversation_id="conv-route-1",
+                user_id="user-route-1",
+                knowledge_base_id="campus_knowledge",
+                title="图书馆几点关门？",
+                created_at="2026-05-20T00:00:00Z",
+                updated_at="2026-05-20T00:01:00Z",
+                last_message_at="2026-05-20T00:01:00Z",
+                last_message_preview="图书馆借阅区开放到 22:00。",
+                message_count=2,
+            )
+        ]
+        if query:
+            items = [
+                item
+                for item in items
+                if query in item.title or query in item.last_message_preview
             ]
-        )
+        return ConversationListResponse(items=items)
 
-    def get_conversation_messages(self, conversation_id: str):
-        if conversation_id != "conv-route-1":
+    def get_conversation_messages(
+        self,
+        conversation_id: str,
+        user_id: str | None = None,
+    ):
+        self.message_calls.append((conversation_id, user_id))
+        if conversation_id != "conv-route-1" or user_id == "other-user":
             raise RuntimeError(f"会话 {conversation_id} 不存在。")
 
         return ConversationMessagesResponse(
@@ -139,17 +159,27 @@ class _FakeCampusAgent:
             ],
         )
 
+    def delete_conversation(
+        self,
+        conversation_id: str,
+        user_id: str | None = None,
+    ) -> None:
+        self.delete_calls.append((conversation_id, user_id))
+        if conversation_id != "conv-route-1" or user_id == "other-user":
+            raise RuntimeError(f"会话 {conversation_id} 不存在。")
 
-def _build_client() -> TestClient:
+
+def _build_client() -> tuple[TestClient, _FakeCampusAgent]:
     app = create_app()
-    app.dependency_overrides[get_campus_agent] = lambda: _FakeCampusAgent()
-    return TestClient(app)
+    fake_agent = _FakeCampusAgent()
+    app.dependency_overrides[get_campus_agent] = lambda: fake_agent
+    return TestClient(app), fake_agent
 
 
 def test_create_chat_message_route() -> None:
     """Return the assistant message payload from the sync chat endpoint."""
 
-    client = _build_client()
+    client, _ = _build_client()
 
     response = client.post(
         "/chat/messages",
@@ -169,7 +199,7 @@ def test_create_chat_message_route() -> None:
 def test_stream_chat_message_route() -> None:
     """Serialize chat events as SSE chunks for the stream endpoint."""
 
-    client = _build_client()
+    client, _ = _build_client()
 
     with client.stream(
         "POST",
@@ -192,7 +222,7 @@ def test_stream_chat_message_route() -> None:
 def test_list_chat_conversations_route() -> None:
     """Return persisted conversation summaries for the frontend."""
 
-    client = _build_client()
+    client, fake_agent = _build_client()
 
     response = client.get(
         "/chat/conversations",
@@ -203,26 +233,86 @@ def test_list_chat_conversations_route() -> None:
     payload = response.json()
     assert payload["items"][0]["conversation_id"] == "conv-route-1"
     assert payload["items"][0]["message_count"] == 2
+    assert fake_agent.list_calls == [("user-route-1", 5, None)]
+
+
+def test_list_chat_conversations_route_supports_query_filter() -> None:
+    """Forward the optional q parameter to the conversation list use case."""
+
+    client, fake_agent = _build_client()
+
+    response = client.get(
+        "/chat/conversations",
+        params={"user_id": "user-route-1", "limit": 5, "q": "图书馆"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["items"][0]["conversation_id"] == "conv-route-1"
+    assert fake_agent.list_calls == [("user-route-1", 5, "图书馆")]
 
 
 def test_get_chat_conversation_messages_route() -> None:
     """Return persisted message history for one conversation."""
 
-    client = _build_client()
+    client, fake_agent = _build_client()
 
-    response = client.get("/chat/conversations/conv-route-1/messages")
+    response = client.get(
+        "/chat/conversations/conv-route-1/messages",
+        params={"user_id": "user-route-1"},
+    )
 
     assert response.status_code == 200
     payload = response.json()
     assert payload["conversation_id"] == "conv-route-1"
     assert payload["messages"][0]["role"] == "user"
     assert payload["messages"][1]["role"] == "assistant"
+    assert fake_agent.message_calls == [("conv-route-1", "user-route-1")]
+
+
+def test_get_chat_conversation_messages_route_returns_404_for_other_user() -> None:
+    """Hide conversation existence when the user_id does not own it."""
+
+    client, _ = _build_client()
+
+    response = client.get(
+        "/chat/conversations/conv-route-1/messages",
+        params={"user_id": "other-user"},
+    )
+
+    assert response.status_code == 404
+
+
+def test_delete_chat_conversation_route() -> None:
+    """Delete persisted conversations for the current frontend user."""
+
+    client, fake_agent = _build_client()
+
+    response = client.delete(
+        "/chat/conversations/conv-route-1",
+        params={"user_id": "user-route-1"},
+    )
+
+    assert response.status_code == 204
+    assert fake_agent.delete_calls == [("conv-route-1", "user-route-1")]
+
+
+def test_delete_chat_conversation_route_returns_404_for_other_user() -> None:
+    """Return not found when deleting a conversation not owned by the user."""
+
+    client, _ = _build_client()
+
+    response = client.delete(
+        "/chat/conversations/conv-route-1",
+        params={"user_id": "other-user"},
+    )
+
+    assert response.status_code == 404
 
 
 def test_cors_preflight_allows_configured_frontend_origin() -> None:
     """Answer CORS preflight requests for the configured frontend origin."""
 
-    client = _build_client()
+    client, _ = _build_client()
     origin = settings.cors_origins[0]
 
     response = client.options(
@@ -241,7 +331,7 @@ def test_cors_preflight_allows_configured_frontend_origin() -> None:
 def test_stream_chat_sets_anti_buffering_headers() -> None:
     """Set anti-buffering headers so SSE survives reverse proxies like Nginx."""
 
-    client = _build_client()
+    client, _ = _build_client()
 
     with client.stream(
         "POST",
