@@ -3,12 +3,16 @@
 
 import { useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
+import { adminLoginApi } from '../api/adminApi'
 import { ApiError } from '../api/client'
 import { KoiMark } from '../components/icons'
 import { useAuth } from '../features/auth/useAuth'
+import { useSettings } from '../features/settings/useSettings'
+import { login as setAuth } from '../features/auth/authStore'
 
 export function LoginPage({ adminRedirect = false }: { adminRedirect?: boolean }) {
-  const { isAuthenticated, login } = useAuth()
+  const { isAuthenticated, isAdmin, login } = useAuth()
+  const { settings } = useSettings()
   const navigate = useNavigate()
   const redirectTo = adminRedirect ? '/admin' : '/chat'
 
@@ -17,8 +21,12 @@ export function LoginPage({ adminRedirect = false }: { adminRedirect?: boolean }
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
 
-  if (isAuthenticated) {
-    return <Navigate to={redirectTo} replace />
+  // 管理员登录页：已经是管理员则直接进，否则允许重新登录
+  if (adminRedirect && isAdmin) {
+    return <Navigate to="/admin" replace />
+  }
+  if (!adminRedirect && isAuthenticated) {
+    return <Navigate to="/chat" replace />
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -32,7 +40,20 @@ export function LoginPage({ adminRedirect = false }: { adminRedirect?: boolean }
 
     setLoading(true)
     try {
-      await login(username.trim(), password)
+      if (adminRedirect) {
+        // 管理员登录走独立接口 POST /admin/login
+        const baseUrl = settings.apiBaseUrl
+        const resp = await adminLoginApi(baseUrl, username.trim(), password)
+        const payload = JSON.parse(atob(resp.access_token.split('.')[1]))
+        setAuth(resp.access_token, {
+          id: parseInt(payload.sub) || 0,
+          username: payload.username || username.trim(),
+          displayName: '管理员',
+          avatar: '', role: 'admin', createdAt: '',
+        })
+      } else {
+        await login(username.trim(), password)
+      }
       navigate(redirectTo, { replace: true })
     } catch (err) {
       if (err instanceof ApiError) {
@@ -46,8 +67,9 @@ export function LoginPage({ adminRedirect = false }: { adminRedirect?: boolean }
   }
 
   return (
-    <div className="login-page">
-      <div className="login-card">
+    <div className={`login-page${adminRedirect ? ' login-page--admin' : ''}`}>
+      <div className={`login-card${adminRedirect ? ' login-card--admin' : ''}`}>
+        {adminRedirect && <div className="login-admin-banner">管理后台</div>}
         <div className="login-header">
           <span className="app-brand-badge" aria-hidden="true">
             <KoiMark />
@@ -87,10 +109,12 @@ export function LoginPage({ adminRedirect = false }: { adminRedirect?: boolean }
           </button>
         </form>
 
-        <div className="login-footer">
-          没有账户？
-          <Link to="/register" className="login-link">立即注册</Link>
-        </div>
+        {!adminRedirect && (
+          <div className="login-footer">
+            没有账户？
+            <Link to="/register" className="login-link">立即注册</Link>
+          </div>
+        )}
       </div>
     </div>
   )

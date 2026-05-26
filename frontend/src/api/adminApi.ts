@@ -1,4 +1,4 @@
-// 管理员 API 封装：知识条目 CRUD + 审核队列
+// 管理员 API 封装：知识条目 CRUD + 审核队列 + 管理登录
 
 import type {
   EntryListResponse,
@@ -8,6 +8,23 @@ import type {
 } from '../features/admin/types'
 import { apiFetch } from './client'
 import { getToken } from '../features/auth/authStore'
+
+interface AdminLoginResponse {
+  access_token: string
+  token_type: string
+}
+
+/** POST /admin/login — 管理员专用登录，不走用户 /auth/login */
+export async function adminLoginApi(
+  baseUrl: string,
+  username: string,
+  password: string,
+): Promise<AdminLoginResponse> {
+  return apiFetch<AdminLoginResponse>(baseUrl, '/admin/login', {
+    method: 'POST',
+    body: JSON.stringify({ username, password }),
+  })
+}
 
 function authHeaders(): Record<string, string> {
   const token = getToken()

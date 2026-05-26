@@ -20,7 +20,12 @@ from app.api.dependencies import (
     get_post_review_store,
     get_post_store,
 )
+from app.auth.admin import verify_admin
+from app.auth.jwt import create_access_token
+from app.auth.rate_limit import login_limiter
 from app.models.schemas import (
+    LoginRequest,
+    LoginResponse,
     ApproveAction,
     KnowledgeEntryCreate,
     KnowledgeEntryItem,
@@ -33,6 +38,32 @@ from app.models.schemas import (
 )
 
 router = APIRouter(prefix="/admin")
+
+
+# ---- admin-only login (decoupled from user /auth/login) ----
+
+@router.post("/login", response_model=LoginResponse)
+def admin_login(request: LoginRequest) -> LoginResponse:
+    """Dedicated admin login — only checks .env admin credentials.
+
+    Completely decoupled from the users table and regular /auth/login.
+    Issues a JWT linked to the real admin user record in the database.
+    """
+    if login_limiter.is_blocked(request.username):
+        raise HTTPException(status_code=429, detail="登录尝试过于频繁，请 15 分钟后再试")
+
+    if not verify_admin(request.username, request.password):
+        login_limiter.record_failure(request.username)
+        raise HTTPException(status_code=401, detail="管理员凭据错误")
+
+    login_limiter.record_success(request.username)
+
+    from app.persistence.user_store import user_store as us
+    us.ensure_admin()
+    admin = us.get_by_username(request.username)
+    user_id = admin.id if admin else 0
+    token = create_access_token(user_id=user_id, username=request.username, role="admin")
+    return LoginResponse(access_token=token)
 
 
 def _to_item(entry) -> KnowledgeEntryItem:

@@ -88,6 +88,14 @@ def login(request: LoginRequest, ip: str | None = None):
     user = user_store.get_by_username(request.username)
 
     if user is not None:
+        # 管理员账号在普通登录入口不可见——无论密码是否正确都返回相同错误
+        if user.role == "admin":
+            fake_verify()
+            remaining = login_limiter.record_failure(client_ip)
+            raise HTTPException(
+                status_code=401,
+                detail=f"用户名或密码错误（剩余尝试次数：{remaining}）",
+            )
         if not verify_password(request.password, user.password):
             remaining = login_limiter.record_failure(client_ip)
             raise HTTPException(
@@ -100,20 +108,7 @@ def login(request: LoginRequest, ip: str | None = None):
         token = create_access_token(user.id, user.username, user.role)
         return AuthResponse(access_token=token, user=_user_to_public(user))
 
-    # ---- legacy admin fallback ----
-    from app.auth.admin import verify_admin
-
-    if verify_admin(request.username, request.password):
-        user_store.ensure_admin()
-        admin = user_store.get_by_username(request.username)
-        login_limiter.record_success(client_ip)
-        if admin is None:
-            token = create_access_token(0, request.username, "admin")
-            return LoginResponse(access_token=token)
-        token = create_access_token(admin.id, admin.username, admin.role)
-        return AuthResponse(access_token=token, user=_user_to_public(admin))
-
-    # Neither DB nor legacy admin matched
+    # No match — fake verify for timing defence
     fake_verify()
     remaining = login_limiter.record_failure(client_ip)
     raise HTTPException(
