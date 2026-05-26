@@ -63,3 +63,14 @@ export interface PostReviewRunResult {
   reviewed: number
   valuable: number
 }
+
+/** 帖子 LLM 审核流水线的运行时状态（GET /admin/post-review/status）。 */
+export interface PostReviewStatus {
+  running: boolean
+  last_run_at: string | null
+  last_summary: PostReviewRunResult | null
+  last_error: string | null
+  interval_seconds: number
+  /** LLM_API_KEY 是否配好：未配则定时任务不启动、手动 run 也会失败。 */
+  llm_configured: boolean
+}

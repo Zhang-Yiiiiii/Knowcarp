@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
+import { setCommentsFeatured } from '../../api/adminApi'
 import { ApiError } from '../../api/client'
 import {
   createPostComment,
@@ -13,6 +14,7 @@ import type {
   PostCommentResponse,
   PostCommentSort,
 } from '../../api/types'
+import { useAuth } from '../auth/useAuth'
 import type { PostViewModel } from './types'
 
 type CommentsState =
@@ -46,6 +48,7 @@ export function PostComments({
   const [replyTarget, setReplyTarget] = useState<PostCommentResponse | null>(null)
   const [replyDraft, setReplyDraft] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const { isAdmin } = useAuth()
 
   const requestKey = buildRequestKey(apiBaseUrl, userId, post.postId, sort)
 
@@ -136,6 +139,14 @@ export function PostComments({
     setState((current) => updateCommentLike(current, next.comment_id, next.like_count, next.liked_by_me))
   }
 
+  const toggleCommentFeatured = async (comment: PostCommentResponse) => {
+    const targetFeatured = !comment.featured
+    await setCommentsFeatured(apiBaseUrl, [comment.comment_id], targetFeatured)
+    setState((current) =>
+      updateCommentFeatured(current, comment.comment_id, targetFeatured),
+    )
+  }
+
   const comments = useMemo(() => renderState.items, [renderState.items])
 
   return (
@@ -213,6 +224,7 @@ export function PostComments({
                 setReplyTarget(target)
                 setReplyDraft('')
               }}
+              onToggleFeatured={isAdmin ? toggleCommentFeatured : undefined}
               replyDraft={replyTarget?.comment_id === comment.comment_id ? replyDraft : ''}
               replyTarget={replyTarget}
               setReplyDraft={setReplyDraft}
@@ -230,6 +242,7 @@ function CommentItem({
   comment,
   onLike,
   onReply,
+  onToggleFeatured,
   replyTarget,
   replyDraft,
   setReplyDraft,
@@ -239,6 +252,7 @@ function CommentItem({
   comment: PostCommentResponse
   onLike: (comment: PostCommentResponse) => void
   onReply: (comment: PostCommentResponse) => void
+  onToggleFeatured?: (comment: PostCommentResponse) => Promise<void>
   replyTarget: PostCommentResponse | null
   replyDraft: string
   setReplyDraft: (value: string) => void
@@ -247,7 +261,12 @@ function CommentItem({
 }) {
   return (
     <article className="post-comment-item" aria-label={`评论：${comment.author_name}`}>
-      <CommentBody comment={comment} onLike={onLike} onReply={onReply} />
+      <CommentBody
+        comment={comment}
+        onLike={onLike}
+        onReply={onReply}
+        onToggleFeatured={onToggleFeatured}
+      />
       {replyTarget?.comment_id === comment.comment_id ? (
         <form className="post-comment-form post-comment-form--reply" onSubmit={submitReply}>
           <span className="post-comment-avatar" aria-hidden="true">
@@ -285,6 +304,7 @@ function CommentItem({
                 comment={reply}
                 onLike={onLike}
                 onReply={() => onReply(comment)}
+                onToggleFeatured={onToggleFeatured}
                 replyToName={comment.author_name}
               />
             </article>
@@ -299,11 +319,13 @@ function CommentBody({
   comment,
   onLike,
   onReply,
+  onToggleFeatured,
   replyToName,
 }: {
   comment: PostCommentResponse
   onLike: (comment: PostCommentResponse) => void
   onReply: (comment: PostCommentResponse) => void
+  onToggleFeatured?: (comment: PostCommentResponse) => Promise<void>
   replyToName?: string
 }) {
   const likeLabel = comment.liked_by_me
@@ -350,6 +372,18 @@ function CommentBody({
           >
             💬 {replyName}
           </button>
+          {onToggleFeatured && (
+            <button
+              aria-label={comment.featured ? '取消精选评论' : '标为精选评论'}
+              className={`post-comment-action post-comment-action--admin${comment.featured ? ' post-comment-action--active' : ''}`}
+              type="button"
+              onClick={() => {
+                void onToggleFeatured(comment)
+              }}
+            >
+              {comment.featured ? '⭐ 取消精选' : '☆ 设为精选'}
+            </button>
+          )}
         </div>
       </div>
     </div>
@@ -431,6 +465,36 @@ function updateCommentItemLike(
       reply.comment_id === commentId
         ? { ...reply, like_count: likeCount, liked_by_me: likedByMe }
         : reply,
+    ),
+  }
+}
+
+function updateCommentFeatured(
+  state: CommentsState,
+  commentId: string,
+  featured: boolean,
+): CommentsState {
+  if (state.status !== 'success') {
+    return state
+  }
+  return {
+    ...state,
+    items: state.items.map((comment) => updateCommentItemFeatured(comment, commentId, featured)),
+  }
+}
+
+function updateCommentItemFeatured(
+  comment: PostCommentResponse,
+  commentId: string,
+  featured: boolean,
+): PostCommentResponse {
+  if (comment.comment_id === commentId) {
+    return { ...comment, featured }
+  }
+  return {
+    ...comment,
+    replies: comment.replies.map((reply) =>
+      reply.comment_id === commentId ? { ...reply, featured } : reply,
     ),
   }
 }

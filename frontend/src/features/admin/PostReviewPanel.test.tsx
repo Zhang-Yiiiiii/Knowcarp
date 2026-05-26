@@ -22,7 +22,7 @@ const valuableLog: PostReviewLog = {
 }
 
 function renderPanel(overrides: Partial<Parameters<typeof PostReviewPanel>[0]> = {}) {
-  const props = {
+  const props: Parameters<typeof PostReviewPanel>[0] = {
     logs: [valuableLog],
     total: 1,
     page: 1,
@@ -30,6 +30,7 @@ function renderPanel(overrides: Partial<Parameters<typeof PostReviewPanel>[0]> =
     loading: false,
     running: false,
     error: '',
+    status: null,
     onRun: vi.fn(),
     onPageChange: vi.fn(),
     ...overrides,
@@ -87,5 +88,56 @@ describe('PostReviewPanel', () => {
     expect(screen.queryByText('✓ 采纳：')).toBeTruthy()
     fireEvent.click(reasonCell)
     expect(screen.queryByText('✓ 采纳：')).toBeNull()
+  })
+
+  it('LLM key 未配 → 显示黄色警告 + 禁用运行按钮', () => {
+    renderPanel({
+      status: {
+        running: false,
+        last_run_at: null,
+        last_summary: null,
+        last_error: null,
+        interval_seconds: 21600,
+        llm_configured: false,
+      },
+    })
+    expect(
+      screen.getByText(/LLM_API_KEY/),
+    ).toBeTruthy()
+    const btn = screen.getByText('立即运行一轮审核') as HTMLButtonElement
+    expect(btn.disabled).toBe(true)
+  })
+
+  it('已配 LLM + 跑过 → 展示间隔 / 上次 / 本轮统计', () => {
+    renderPanel({
+      status: {
+        running: false,
+        last_run_at: '2026-05-26T10:00:00Z',
+        last_summary: { scanned: 8, reviewed: 3, valuable: 1 },
+        last_error: null,
+        interval_seconds: 21600,
+        llm_configured: true,
+      },
+    })
+    // 间隔 / 上次 / 本轮统计分散在多个 span，用整体 textContent 断言避开元素切分
+    const text = document.body.textContent ?? ''
+    expect(text).toContain('6 小时')
+    expect(text).toContain('上次：')
+    expect(text).toContain('扫 8 帖')
+    expect(text).toContain('新候选 1')
+  })
+
+  it('上次跑挂时显示错误信息', () => {
+    renderPanel({
+      status: {
+        running: false,
+        last_run_at: '2026-05-26T10:00:00Z',
+        last_summary: null,
+        last_error: 'LLM 连接超时',
+        interval_seconds: 21600,
+        llm_configured: true,
+      },
+    })
+    expect(screen.getByText(/上次失败：LLM 连接超时/)).toBeTruthy()
   })
 })

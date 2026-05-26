@@ -1,12 +1,13 @@
 // 审核队列：待审核条目的批准 / 驳回
 //
-// 帖子审核来的 entry（source=post_review）批准时弹「精选评论选择器」：
-// 拉对应帖子评论 + 复选框预勾 LLM supporting 候选，admin 可调，确认后把勾选的
-// comment id 列表随 approve 一起发，后端把这些评论标 featured + 置顶。
+// 帖子审核来源（source=post_review）的 entry 批准时弹「精选评论选择器」：
+// Picker 内部按 entry_id 单查最新审核记录（避开「池子只装 50 条」漏过旧 entry 的问题），
+// 拉对应帖子评论 + 复选框预勾 LLM supporting；admin 可调，确认后随 approve 一起发，
+// 后端把这些评论标 featured + 置顶。
 
 import { useState } from 'react'
 import { ApproveCandidatePicker } from './ApproveCandidatePicker'
-import type { KnowledgeEntry, PostReviewLog } from './types'
+import type { KnowledgeEntry } from './types'
 import { useSettings } from '../settings/useSettings'
 
 interface ReviewQueueProps {
@@ -16,8 +17,6 @@ interface ReviewQueueProps {
   pageSize: number
   loading: boolean
   error: string
-  /** entry.id → 对应的最近一条 LLM 审核记录（拿 post_id + supporting_comment_ids）。 */
-  reviewLogsByEntryId?: Record<string, PostReviewLog>
   onPageChange: (page: number) => void
   onApprove: (id: string, featuredCommentIds?: string[]) => Promise<void>
   onReject: (id: string, reason?: string) => Promise<void>
@@ -30,7 +29,6 @@ export function ReviewQueue({
   pageSize,
   loading,
   error,
-  reviewLogsByEntryId = {},
   onPageChange,
   onApprove,
   onReject,
@@ -61,94 +59,96 @@ export function ReviewQueue({
           ) : entries.length === 0 ? (
             <tr><td colSpan={4} className="admin-empty">审核队列为空</td></tr>
           ) : (
-            entries.flatMap((entry) => [
-              <tr key={entry.id}>
-                <td className="admin-cell-title">{entry.question}</td>
-                <td className="admin-cell-preview">{truncate(entry.answer, 100)}</td>
-                <td className="admin-cell-preview">{entry.keywords.join(', ') || '—'}</td>
-                <td className="admin-actions">
-                  {rejectId === entry.id ? (
-                    <>
-                      <input
-                        type="text"
-                        className="admin-reject-input"
-                        placeholder="驳回原因（可选）"
-                        value={rejectReason}
-                        onChange={(e) => setRejectReason(e.target.value)}
-                        autoFocus
-                      />
-                      <button
-                        className="admin-btn admin-btn-sm admin-btn-danger"
-                        disabled={!!actionId}
-                        onClick={async () => {
-                          setActionId(entry.id)
-                          await onReject(entry.id, rejectReason || undefined)
-                          setActionId(null)
-                          setRejectId(null)
-                          setRejectReason('')
-                        }}
-                      >
-                        确认驳回
-                      </button>
-                      <button
-                        className="admin-btn admin-btn-sm"
-                        onClick={() => { setRejectId(null); setRejectReason('') }}
-                      >
-                        取消
-                      </button>
-                    </>
-                  ) : pickerEntryId === entry.id ? null : (
-                    <>
-                      {reviewLogsByEntryId[entry.id] ? (
+            entries.flatMap((entry) => {
+              const isPostReview = entry.source === 'post_review'
+              return [
+                <tr key={entry.id}>
+                  <td className="admin-cell-title">{entry.question}</td>
+                  <td className="admin-cell-preview">{truncate(entry.answer, 100)}</td>
+                  <td className="admin-cell-preview">{entry.keywords.join(', ') || '—'}</td>
+                  <td className="admin-actions">
+                    {rejectId === entry.id ? (
+                      <>
+                        <input
+                          type="text"
+                          className="admin-reject-input"
+                          placeholder="驳回原因（可选）"
+                          value={rejectReason}
+                          onChange={(e) => setRejectReason(e.target.value)}
+                          autoFocus
+                        />
                         <button
-                          className="admin-btn admin-btn-sm admin-btn-success"
-                          disabled={actionId === entry.id}
-                          onClick={() => setPickerEntryId(entry.id)}
-                        >
-                          批准 + 选精选评论
-                        </button>
-                      ) : (
-                        <button
-                          className="admin-btn admin-btn-sm admin-btn-success"
-                          disabled={actionId === entry.id}
+                          className="admin-btn admin-btn-sm admin-btn-danger"
+                          disabled={!!actionId}
                           onClick={async () => {
                             setActionId(entry.id)
-                            await onApprove(entry.id)
+                            await onReject(entry.id, rejectReason || undefined)
                             setActionId(null)
+                            setRejectId(null)
+                            setRejectReason('')
                           }}
                         >
-                          批准
+                          确认驳回
                         </button>
-                      )}
-                      <button
-                        className="admin-btn admin-btn-sm admin-btn-danger"
-                        onClick={() => setRejectId(entry.id)}
-                      >
-                        驳回
-                      </button>
-                    </>
-                  )}
-                </td>
-              </tr>,
-              pickerEntryId === entry.id && reviewLogsByEntryId[entry.id] ? (
-                <tr key={`${entry.id}-picker`} className="approve-picker-row">
-                  <td colSpan={4}>
-                    <ApproveCandidatePicker
-                      baseUrl={settings.apiBaseUrl}
-                      postId={reviewLogsByEntryId[entry.id].post_id}
-                      supportingIds={reviewLogsByEntryId[entry.id].supporting_comment_ids}
-                      onCancel={() => setPickerEntryId(null)}
-                      onConfirm={async (ids) => {
-                        setActionId(entry.id)
-                        await onApprove(entry.id, ids)
-                        setActionId(null)
-                        setPickerEntryId(null)
-                      }}
-                    />
+                        <button
+                          className="admin-btn admin-btn-sm"
+                          onClick={() => { setRejectId(null); setRejectReason('') }}
+                        >
+                          取消
+                        </button>
+                      </>
+                    ) : pickerEntryId === entry.id ? null : (
+                      <>
+                        {isPostReview ? (
+                          <button
+                            className="admin-btn admin-btn-sm admin-btn-success"
+                            disabled={actionId === entry.id}
+                            onClick={() => setPickerEntryId(entry.id)}
+                          >
+                            批准 + 选精选评论
+                          </button>
+                        ) : (
+                          <button
+                            className="admin-btn admin-btn-sm admin-btn-success"
+                            disabled={actionId === entry.id}
+                            onClick={async () => {
+                              setActionId(entry.id)
+                              await onApprove(entry.id)
+                              setActionId(null)
+                            }}
+                          >
+                            批准
+                          </button>
+                        )}
+                        <button
+                          className="admin-btn admin-btn-sm admin-btn-danger"
+                          onClick={() => setRejectId(entry.id)}
+                        >
+                          驳回
+                        </button>
+                      </>
+                    )}
                   </td>
-                </tr>
-              ) : null,
-            ].filter(Boolean))
+                </tr>,
+                pickerEntryId === entry.id ? (
+                  <tr key={`${entry.id}-picker`} className="approve-picker-row">
+                    <td colSpan={4}>
+                      <ApproveCandidatePicker
+                        baseUrl={settings.apiBaseUrl}
+                        entryId={entry.id}
+                        onCancel={() => setPickerEntryId(null)}
+                        onConfirm={async (ids) => {
+                          setActionId(entry.id)
+                          await onApprove(entry.id, ids)
+                          setActionId(null)
+                          setPickerEntryId(null)
+                        }}
+                      />
+                    </td>
+                  </tr>
+                ) : null,
+              ].filter(Boolean)
+            })
           )}
         </tbody>
       </table>
