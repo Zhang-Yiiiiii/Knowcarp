@@ -16,6 +16,7 @@ export function App() {
     <ToastProvider>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/admin/login" element={<LoginPage adminRedirect />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route element={<MainLayout />}>
           <Route index element={<Navigate to="/chat" replace />} />

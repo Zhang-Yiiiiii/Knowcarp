@@ -7,9 +7,10 @@ import { ApiError } from '../api/client'
 import { KoiMark } from '../components/icons'
 import { useAuth } from '../features/auth/useAuth'
 
-export function LoginPage() {
+export function LoginPage({ adminRedirect = false }: { adminRedirect?: boolean }) {
   const { isAuthenticated, login } = useAuth()
   const navigate = useNavigate()
+  const redirectTo = adminRedirect ? '/admin' : '/chat'
 
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -17,7 +18,7 @@ export function LoginPage() {
   const [loading, setLoading] = useState(false)
 
   if (isAuthenticated) {
-    return <Navigate to="/chat" replace />
+    return <Navigate to={redirectTo} replace />
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -32,7 +33,7 @@ export function LoginPage() {
     setLoading(true)
     try {
       await login(username.trim(), password)
-      navigate('/chat', { replace: true })
+      navigate(redirectTo, { replace: true })
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message)
@@ -52,7 +53,7 @@ export function LoginPage() {
             <KoiMark />
           </span>
           <h1>博学小鲤</h1>
-          <p>欢迎回来</p>
+          <p>{adminRedirect ? '管理员登录' : '欢迎回来'}</p>
         </div>
 
         <form className="login-form" onSubmit={handleSubmit}>
