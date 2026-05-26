@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import { SidebarPanelIcon } from './SidebarPanelIcon'
 import type { ChatConversationSummary } from './types'
 
@@ -30,6 +31,37 @@ export function ChatSessionSidebar({
   onOpenConversation,
   onDeleteConversation,
 }: ChatSessionSidebarProps) {
+  const [menuConversationId, setMenuConversationId] = useState<string | null>(
+    null,
+  )
+  const actionMenuRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (menuConversationId === null) {
+      return
+    }
+
+    function handlePointerDown(event: PointerEvent) {
+      if (actionMenuRef.current?.contains(event.target as Node)) {
+        return
+      }
+      setMenuConversationId(null)
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setMenuConversationId(null)
+      }
+    }
+
+    document.addEventListener('pointerdown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [menuConversationId])
+
   return (
     <aside className="chat-sidebar" aria-label="历史会话">
       <div className="chat-sidebar-header">
@@ -64,7 +96,7 @@ export function ChatSessionSidebar({
       </label>
 
       <div className="chat-sidebar-section-header">
-        <h2 className="chat-sidebar-section-title">会话历史</h2>
+        <p className="chat-sidebar-section-title">最近</p>
         <p
           className={
             error
@@ -92,9 +124,17 @@ export function ChatSessionSidebar({
             {conversations.map((conversation) => {
               const isActive = conversation.id === activeConversationId
               const isDeleting = deletingConversationId === conversation.id
+              const isMenuOpen = menuConversationId === conversation.id
 
               return (
-                <li className="chat-sidebar-row" key={conversation.id}>
+                <li
+                  className={
+                    isMenuOpen
+                      ? 'chat-sidebar-row chat-sidebar-row--menu-open'
+                      : 'chat-sidebar-row'
+                  }
+                  key={conversation.id}
+                >
                   <button
                     type="button"
                     className={
@@ -103,10 +143,16 @@ export function ChatSessionSidebar({
                         : 'chat-sidebar-item'
                     }
                     aria-current={isActive ? 'page' : undefined}
-                    onClick={() => onOpenConversation(conversation.id)}
+                    onClick={() => {
+                      setMenuConversationId(null)
+                      onOpenConversation(conversation.id)
+                    }}
                     disabled={disabled}
                   >
-                    <span className="chat-sidebar-item-title">
+                    <span
+                      className="chat-sidebar-item-title"
+                      title={conversation.title}
+                    >
                       {conversation.title}
                     </span>
                     <span className="chat-sidebar-item-meta">
@@ -115,18 +161,49 @@ export function ChatSessionSidebar({
                     </span>
                   </button>
 
-                  <button
-                    type="button"
-                    className="chat-sidebar-delete"
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      onDeleteConversation(conversation.id)
-                    }}
-                    aria-label={`删除会话 ${conversation.title}`}
-                    disabled={disabled || isDeleting}
+                  <div
+                    className="chat-sidebar-row-actions"
+                    ref={isMenuOpen ? actionMenuRef : undefined}
                   >
-                    {isDeleting ? '删除中…' : '删除'}
-                  </button>
+                    <button
+                      type="button"
+                      className="chat-sidebar-menu-trigger"
+                      aria-label={`会话操作 ${conversation.title}`}
+                      aria-haspopup="menu"
+                      aria-expanded={isMenuOpen}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        setMenuConversationId((currentId) =>
+                          currentId === conversation.id ? null : conversation.id,
+                        )
+                      }}
+                      disabled={disabled || isDeleting}
+                    >
+                      <OverflowMenuIcon />
+                    </button>
+
+                    {isMenuOpen ? (
+                      <div
+                        className="chat-sidebar-menu"
+                        role="menu"
+                        aria-label={`${conversation.title} 操作菜单`}
+                      >
+                        <button
+                          type="button"
+                          className="chat-sidebar-menu-item chat-sidebar-menu-item--danger"
+                          role="menuitem"
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            setMenuConversationId(null)
+                            onDeleteConversation(conversation.id)
+                          }}
+                          disabled={disabled || isDeleting}
+                        >
+                          {isDeleting ? '删除中…' : '删除'}
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
                 </li>
               )
             })}
@@ -134,6 +211,21 @@ export function ChatSessionSidebar({
         )}
       </div>
     </aside>
+  )
+}
+
+function OverflowMenuIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="chat-sidebar-menu-icon"
+      viewBox="0 0 20 20"
+      fill="currentColor"
+    >
+      <circle cx="4" cy="10" r="1.5" />
+      <circle cx="10" cy="10" r="1.5" />
+      <circle cx="16" cy="10" r="1.5" />
+    </svg>
   )
 }
 

@@ -301,9 +301,7 @@ describe('ChatPage', () => {
     renderChatPage()
 
     expect(screen.getByText(/你好，我是博学小鲤/)).toBeInTheDocument()
-    expect(
-      within(getSidebar()).getByRole('heading', { name: '会话历史' }),
-    ).toBeInTheDocument()
+    expect(within(getSidebar()).getByText('最近')).toBeInTheDocument()
   })
 
   it('从 draft query 参数预填输入框且不会自动发送', () => {
@@ -538,7 +536,10 @@ describe('ChatPage', () => {
 
     expect(await findTextInChat('图书馆借阅区开放到 22:00。')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: '删除会话 图书馆几点关门？' }))
+    await user.click(
+      screen.getByRole('button', { name: '会话操作 图书馆几点关门？' }),
+    )
+    await user.click(screen.getByRole('menuitem', { name: '删除' }))
 
     await waitFor(() => {
       expect(within(getSidebar()).queryByText('图书馆几点关门？')).not.toBeInTheDocument()
@@ -559,7 +560,10 @@ describe('ChatPage', () => {
 
     expect(await findTextInChat('图书馆借阅区开放到 22:00。')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: '删除会话 图书馆几点关门？' }))
+    await user.click(
+      screen.getByRole('button', { name: '会话操作 图书馆几点关门？' }),
+    )
+    await user.click(screen.getByRole('menuitem', { name: '删除' }))
 
     expect(await screen.findByText('删除会话失败，请确认后端已更新并重试。')).toBeInTheDocument()
     expect(within(getSidebar()).getByText('图书馆几点关门？')).toBeInTheDocument()
