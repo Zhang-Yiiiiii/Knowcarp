@@ -21,7 +21,7 @@ export interface UseConversationHistoryResult {
   error: string | null
   deletingConversationId: string | null
   reload: () => Promise<void>
-  removeConversation: (conversationId: string) => Promise<void>
+  removeConversation: (conversationId: string) => Promise<boolean>
 }
 
 export function useConversationHistory({
@@ -87,16 +87,19 @@ export function useConversationHistory({
         setConversations((prev) =>
           prev.filter((conversation) => conversation.id !== conversationId),
         )
-        await loadConversations(searchText)
+        return true
       } catch (err) {
         const message =
-          err instanceof ApiError ? err.message : '删除会话失败，请稍后重试。'
+          err instanceof ApiError
+            ? mapDeleteConversationError(err)
+            : '删除会话失败，请稍后重试。'
         setError(message)
+        return false
       } finally {
         setDeletingConversationId(null)
       }
     },
-    [apiBaseUrl, loadConversations, searchText, userId],
+    [apiBaseUrl, userId],
   )
 
   return {
@@ -109,4 +112,11 @@ export function useConversationHistory({
     reload,
     removeConversation,
   }
+}
+
+function mapDeleteConversationError(error: ApiError): string {
+  if (error.status === 404) {
+    return '删除会话失败，请确认后端已更新并重试。'
+  }
+  return error.message
 }

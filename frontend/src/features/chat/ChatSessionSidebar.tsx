@@ -33,28 +33,22 @@ export function ChatSessionSidebar({
   return (
     <aside className="chat-sidebar" aria-label="历史会话">
       <div className="chat-sidebar-header">
-        <div>
-          <p className="chat-sidebar-eyebrow">会话历史</p>
-          <h2 className="chat-sidebar-title">最近的校园问答</h2>
-        </div>
-        <div className="chat-sidebar-actions">
-          <button
-            className="chat-sidebar-new"
-            type="button"
-            onClick={onStartNewConversation}
-            disabled={disabled}
-          >
-            新对话
-          </button>
-          <button
-            className="chat-sidebar-icon-button"
-            type="button"
-            aria-label="收起边栏"
-            onClick={onCloseSidebar}
-          >
-            <SidebarPanelIcon direction="close" />
-          </button>
-        </div>
+        <button
+          className="chat-sidebar-new"
+          type="button"
+          onClick={onStartNewConversation}
+          disabled={disabled}
+        >
+          新对话
+        </button>
+        <button
+          className="chat-sidebar-icon-button"
+          type="button"
+          aria-label="收起边栏"
+          onClick={onCloseSidebar}
+        >
+          <SidebarPanelIcon direction="close" />
+        </button>
       </div>
 
       <label className="chat-sidebar-search" htmlFor="chat-session-search">
@@ -69,13 +63,22 @@ export function ChatSessionSidebar({
         />
       </label>
 
-      <div className="chat-sidebar-body">
-        {error && (
-          <p className="chat-sidebar-error" role="alert">
-            {error}
-          </p>
-        )}
+      <div className="chat-sidebar-section-header">
+        <h2 className="chat-sidebar-section-title">会话历史</h2>
+        <p
+          className={
+            error
+              ? 'chat-sidebar-status chat-sidebar-status--error'
+              : 'chat-sidebar-status'
+          }
+          role={error ? 'alert' : undefined}
+          aria-live="polite"
+        >
+          {error ?? '\u00a0'}
+        </p>
+      </div>
 
+      <div className="chat-sidebar-body">
         {isLoading && conversations.length === 0 && (
           <p className="chat-sidebar-empty">加载中…</p>
         )}
@@ -115,7 +118,10 @@ export function ChatSessionSidebar({
                   <button
                     type="button"
                     className="chat-sidebar-delete"
-                    onClick={() => onDeleteConversation(conversation.id)}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      onDeleteConversation(conversation.id)
+                    }}
                     aria-label={`删除会话 ${conversation.title}`}
                     disabled={disabled || isDeleting}
                   >

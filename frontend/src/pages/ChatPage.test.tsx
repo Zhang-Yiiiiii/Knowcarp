@@ -104,6 +104,14 @@ function createNoContentResponse() {
   }
 }
 
+function createErrorResponse(status: number, detail: string) {
+  return {
+    ok: false,
+    status,
+    json: async () => ({ detail }),
+  }
+}
+
 function createConversationFixtures() {
   return {
     items: [
@@ -194,6 +202,8 @@ function createConversationFixtures() {
 function createChatPageFetchMock(options?: {
   chatResponse?: Record<string, unknown>
   streamResponse?: ReadableStream<Uint8Array>
+  deleteErrorStatus?: number
+  deleteErrorDetail?: string
 }) {
   const fixtures = createConversationFixtures()
 
@@ -236,6 +246,14 @@ function createChatPageFetchMock(options?: {
       !pathname.endsWith('/messages') &&
       method === 'DELETE'
     ) {
+      if (options?.deleteErrorStatus) {
+        return Promise.resolve(
+          createErrorResponse(
+            options.deleteErrorStatus,
+            options.deleteErrorDetail ?? 'Not Found',
+          ),
+        )
+      }
       const conversationId = pathname.split('/')[3]
       fixtures.items = fixtures.items.filter(
         (item) => item.conversation_id !== conversationId,
@@ -283,7 +301,9 @@ describe('ChatPage', () => {
     renderChatPage()
 
     expect(screen.getByText(/你好，我是博学小鲤/)).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '最近的校园问答' })).toBeInTheDocument()
+    expect(
+      within(getSidebar()).getByRole('heading', { name: '会话历史' }),
+    ).toBeInTheDocument()
   })
 
   it('从 draft query 参数预填输入框且不会自动发送', () => {
@@ -524,5 +544,25 @@ describe('ChatPage', () => {
       expect(within(getSidebar()).queryByText('图书馆几点关门？')).not.toBeInTheDocument()
     })
     expect(await screen.findByText(/你好，我是博学小鲤/)).toBeInTheDocument()
+  })
+
+  it('删除失败时保留当前会话并展示稳定错误提示', async () => {
+    vi.stubGlobal(
+      'fetch',
+      createChatPageFetchMock({
+        deleteErrorStatus: 404,
+        deleteErrorDetail: 'Not Found',
+      }),
+    )
+    const user = userEvent.setup()
+    renderChatPage('/chat?conversation_id=conv-1')
+
+    expect(await findTextInChat('图书馆借阅区开放到 22:00。')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '删除会话 图书馆几点关门？' }))
+
+    expect(await screen.findByText('删除会话失败，请确认后端已更新并重试。')).toBeInTheDocument()
+    expect(within(getSidebar()).getByText('图书馆几点关门？')).toBeInTheDocument()
+    expect(screen.getByText('图书馆借阅区开放到 22:00。')).toBeInTheDocument()
   })
 })

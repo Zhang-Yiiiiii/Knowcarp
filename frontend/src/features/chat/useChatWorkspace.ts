@@ -173,8 +173,8 @@ export function useChatWorkspace({
 
   const deleteConversationById = useCallback(
     async (conversationId: string) => {
-      await history.removeConversation(conversationId)
-      if (conversationId === activeConversationId) {
+      const removed = await history.removeConversation(conversationId)
+      if (removed && conversationId === activeConversationId) {
         startNewConversation()
       }
     },
