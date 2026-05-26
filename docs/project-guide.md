@@ -139,6 +139,9 @@ knowledgeBase 原始输出
 - [backend/app/api/endpoints/admin.py](backend/app/api/endpoints/admin.py) + [backend/app/persistence/knowledge_store.py](backend/app/persistence/knowledge_store.py)
   负责管理员知识库后台：条目增删改查、`source`/`status` 字段、待审核队列
   （`GET /admin/review-queue`）与 `approve` / `reject` 状态流转，持久化在业务 SQLite。
+  **`update` / `delete` 联动 RAG 索引**：改 approved 条目重新插入（doc_id 稳定覆盖），
+  删条目 `delete_ref_doc` 清索引、并把帖子审核来源的 `ingested` 翻回 0（帖子可再被审）——
+  避免「SQLite 改/删了但检索还命中旧内容」。
 
 - [backend/app/auth/](backend/app/auth/) + [backend/app/api/endpoints/auth.py](backend/app/api/endpoints/auth.py)
   负责管理员登录鉴权：`jwt.py` 签发/校验 JWT，`admin.py` 校验单一管理员账号，
@@ -149,15 +152,23 @@ knowledgeBase 原始输出
   `{answer_found, post_draft}`，未命中时生成帖子草稿建议，随 `ChatResponse.grounding`
   返回供前端引导用户发帖求助；`top_score` 低于地板阈值直接判没找到，LLM 失败默认不打扰。
 
-- 帖子问答 LLM 审核入库流水线（喂候选 → 审核队列 → 通过入库）：
+- 帖子问答 LLM 审核入库流水线（喂候选 → 逐条精审 → 通过入库）：
   [backend/app/services/post_review.py](backend/app/services/post_review.py)（候选筛选状态机 +
-  LLM 判定 + 写库，含定时 loop）、
+  LLM 判定 + 写库 + 运行时状态，含定时 loop）、
   [backend/app/persistence/post_review_store.py](backend/app/persistence/post_review_store.py)
-  （审核记录一表两用：候选状态 + 后台可见轨迹）、
+  （审核记录一表两用：候选状态 + 后台可见轨迹，存 reviewed/supporting/ignored 评论 id）、
   [backend/app/services/knowledge_ingest.py](backend/app/services/knowledge_ingest.py)
   （approved 条目 → RAG 索引：approve 增量 `index.insert`，rebuild 合并所有 approved，
-  SQLite 是真相源）。对外 `POST /admin/post-review/run`（手动触发）、
-  `GET /admin/post-review/logs`（审核轨迹），定时任务由 `main.lifespan` 拉起。
+  SQLite 是真相源；`forget_entry` 反向删索引 + 清审核终态）。对外端点：
+  - `GET /admin/post-review/candidates`：审核工作区数据源，返回每条待审候选的完整上下文
+    （原帖 title/content + 采纳/忽略评论原文 + 草稿 + 理由），原帖删则 `post_missing=true`；
+  - `POST /admin/post-review/run`：手动触发一轮审核；
+  - `GET /admin/post-review/status`：运行时状态（running / last_run_at / last_summary /
+    last_error / interval_seconds / llm_configured）；
+  - `GET /admin/post-review/logs` + `.../logs/by-entry/{id}`：审核轨迹（全量 / 按 entry 单查）；
+  - `POST /admin/comments/feature`：批量标 / 取消标精选评论。
+  定时任务由 `main.lifespan` 拉起；`get_post_review_service` 是应用级 singleton（后台任务
+  与 status 接口共享运行时状态）。
 
 - [backend/app/reco/](backend/app/reco/)（排行榜部分）
   「问的最多」排行榜流水线：sanitizer（清洗去噪）→ pii（LLM 判定剔除隐私）→
@@ -183,7 +194,9 @@ knowledgeBase 原始输出
 - [frontend](frontend)
   负责 React + Vite 前端，包含聊天、帖子和设置三板块以及管理员后台；帖子页对接推荐信息流、
   行为埋点和帖子互动接口；聊天页含「问的最多」排行榜面板与「答不上引导发帖」贡献卡片；
-  管理员后台对接登录鉴权、知识库条目管理与审核队列。
+  管理员后台分四区——知识条目管理、**审核工作区**（逐条精审待审候选，含原帖/评论原文/
+  可编辑草稿，长文用可滚动输入框）、**审核日志**（只读历史轨迹）、爬虫管理（占位）；
+  帖子区评论 admin 视角可切换精选、已入库帖子有标识。
 
 ### 3.3 Agent 角色与提示词策略
 

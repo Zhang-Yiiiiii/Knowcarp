@@ -401,6 +401,13 @@ class ApproveAction(BaseModel):
     featured_comment_ids: list[str] = Field(default_factory=list)
 
 
+class CommentFeatureAction(BaseModel):
+    """Payload for /admin/comments/feature：批量设置精选状态（标 / 取消标）。"""
+
+    comment_ids: list[str] = Field(min_length=1)
+    featured: bool
+
+
 class PostReviewRunResponse(BaseModel):
     """一轮帖子 LLM 审核的统计结果。"""
 
@@ -441,3 +448,51 @@ class PostReviewLogListResponse(BaseModel):
     total: int
     page: int
     page_size: int
+
+
+class PostReviewStatusResponse(BaseModel):
+    """帖子 LLM 审核流水线的运行时状态，供 admin 后台展示。"""
+
+    running: bool
+    last_run_at: datetime | None = None
+    last_summary: PostReviewRunResponse | None = None
+    last_error: str | None = None
+    interval_seconds: float
+    llm_configured: bool
+
+
+class CandidateComment(BaseModel):
+    """审核工作区里展示的一条评论原文。"""
+
+    comment_id: str
+    author_name: str
+    content: str
+    like_count: int = 0
+    featured: bool = False
+
+
+class ReviewCandidate(BaseModel):
+    """审核工作区的一条待审候选——做决策所需的完整上下文一次给全。
+
+    管理员据此一屏决定要不要把这条 AI 从帖子里挖出来的问答放进知识库：
+    原帖全文 + 评论原文（采纳/忽略分组）+ AI 整理的问答草稿 + AI 判定理由。
+    """
+
+    entry_id: str
+    question: str
+    answer: str
+    reason: str
+    reviewed_at: datetime
+    post_id: str
+    post_title: str | None = None
+    post_content: str | None = None
+    post_missing: bool = False  # 原帖已被删时为 True
+    supporting_comments: list[CandidateComment] = Field(default_factory=list)
+    ignored_comments: list[CandidateComment] = Field(default_factory=list)
+
+
+class ReviewCandidateListResponse(BaseModel):
+    """审核工作区的待审候选列表。"""
+
+    items: list[ReviewCandidate] = Field(default_factory=list)
+    total: int

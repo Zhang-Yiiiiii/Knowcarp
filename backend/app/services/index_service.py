@@ -173,15 +173,37 @@ class IndexService:
             return False
         self.configure()
         index = self.load_index()
-        index.insert(
-            self.knowledge_entry_document(
-                entry_id=entry_id,
-                question=question,
-                answer=answer,
-                keywords=keywords,
-                source=source,
-            )
+        # 先按稳定 ref_doc_id 删旧 nodes 再插——upsert 语义。llama-index 的
+        # index.insert() 并不按 doc_id 去重：它把文档切成全新 node_id 的 nodes 追加，
+        # 只更新 docstore 里的 document hash。若 PUT 改过 approved 条目后直接再 insert，
+        # 旧内容的 nodes 会残留在向量库里继续被检索到（脏检索）。delete_ref_doc 对
+        # 不存在的 ref_doc 是 no-op，所以首次插入同样安全、整体幂等。
+        doc = self.knowledge_entry_document(
+            entry_id=entry_id,
+            question=question,
+            answer=answer,
+            keywords=keywords,
+            source=source,
         )
+        index.delete_ref_doc(doc.doc_id, delete_from_docstore=True)
+        index.insert(doc)
+        index.storage_context.persist(persist_dir=str(settings.index_dir))
+        return True
+
+    def delete_knowledge_entry(self, entry_id: str) -> bool:
+        """从索引中删除指定 entry 的 Document 并持久化。
+
+        用 ``knowledge_entry_document`` 里设置的稳定 ``doc_id=kb-entry-{entry_id}``
+        定位，调 ``index.delete_ref_doc`` 把这一条相关的所有 nodes 也一并清掉。
+        索引未就绪时返回 ``False``（不报错）——SQLite 已经把 entry 删了，下次
+        rebuild 时 ``approved_documents`` 自然不会包含它。
+        """
+
+        if not self.has_index():
+            return False
+        self.configure()
+        index = self.load_index()
+        index.delete_ref_doc(f"kb-entry-{entry_id}", delete_from_docstore=True)
         index.storage_context.persist(persist_dir=str(settings.index_dir))
         return True
 

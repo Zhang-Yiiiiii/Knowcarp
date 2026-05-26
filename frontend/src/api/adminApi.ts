@@ -3,10 +3,13 @@
 import type {
   EntryListResponse,
   KnowledgeEntry,
+  PostReviewLog,
   PostReviewLogListResponse,
   PostReviewRunResult,
+  PostReviewStatus,
+  ReviewCandidateListResponse,
 } from '../features/admin/types'
-import { apiFetch } from './client'
+import { ApiError, apiFetch } from './client'
 import { getToken } from '../features/auth/authStore'
 
 function authHeaders(): Record<string, string> {
@@ -62,15 +65,6 @@ export async function deleteEntry(baseUrl: string, id: string): Promise<void> {
   })
 }
 
-/** 获取审核队列 */
-export async function fetchReviewQueue(
-  baseUrl: string,
-  page = 1,
-  pageSize = 20,
-): Promise<EntryListResponse> {
-  return fetchEntries(baseUrl, { status: 'pending', page, page_size: pageSize })
-}
-
 /** 批准。featured_comment_ids 把这些评论标精选 + 置顶，传空数组等价于不挑。 */
 export async function approveEntry(
   baseUrl: string,
@@ -119,4 +113,53 @@ export async function fetchPostReviewLogs(
     `/admin/post-review/logs?${qs.toString()}`,
     { headers: authHeaders() },
   )
+}
+
+/** 按 entry_id 单查最近一条审核记录（避开 logs 池 pageSize 上限）。 */
+export async function fetchPostReviewLogByEntry(
+  baseUrl: string,
+  entryId: string,
+): Promise<PostReviewLog | null> {
+  try {
+    return await apiFetch<PostReviewLog>(
+      baseUrl,
+      `/admin/post-review/logs/by-entry/${encodeURIComponent(entryId)}`,
+      { headers: authHeaders() },
+    )
+  } catch (err) {
+    // 没关联审核记录时后端返回 404；admin 手动新增 entry 没 review log，正常情况
+    if (err instanceof ApiError && err.status === 404) return null
+    throw err
+  }
+}
+
+/** 后台审核流水线运行时状态。 */
+export async function fetchPostReviewStatus(
+  baseUrl: string,
+): Promise<PostReviewStatus> {
+  return apiFetch<PostReviewStatus>(baseUrl, '/admin/post-review/status', {
+    headers: authHeaders(),
+  })
+}
+
+/** 审核工作区数据源：所有待审候选 + 完整上下文（原帖 / 评论原文 / 草稿 / 理由）。 */
+export async function fetchReviewCandidates(
+  baseUrl: string,
+): Promise<ReviewCandidateListResponse> {
+  return apiFetch<ReviewCandidateListResponse>(baseUrl, '/admin/post-review/candidates', {
+    headers: authHeaders(),
+  })
+}
+
+/** 批量设置精选评论（标 / 取消标）。 */
+export async function setCommentsFeatured(
+  baseUrl: string,
+  commentIds: string[],
+  featured: boolean,
+): Promise<{ affected: number }> {
+  return apiFetch<{ affected: number }>(baseUrl, '/admin/comments/feature', {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify({ comment_ids: commentIds, featured }),
+  })
 }
