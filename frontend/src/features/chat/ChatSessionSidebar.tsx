@@ -89,7 +89,7 @@ export function ChatSessionSidebar({
           id="chat-session-search"
           type="search"
           value={searchText}
-          placeholder="按标题或最近回复搜索"
+          placeholder="按标题、消息或语义搜索"
           onChange={(event) => onSearchTextChange(event.target.value)}
           disabled={disabled}
         />
