@@ -84,6 +84,60 @@ export async function approveEntry(
   })
 }
 
+// ---------- 用户管理 ----------
+
+export interface UserItem {
+  id: number
+  username: string
+  display_name: string
+  avatar: string
+  role: string
+  created_at: string
+}
+
+export interface UserListResponse {
+  items: UserItem[]
+  total: number
+  page: number
+  page_size: number
+}
+
+export async function fetchUsers(
+  baseUrl: string,
+  params?: { search?: string; status?: string; role?: string; page?: number; page_size?: number },
+): Promise<UserListResponse> {
+  const qs = new URLSearchParams()
+  if (params?.search) qs.set('search', params.search)
+  if (params?.status) qs.set('status', params.status)
+  if (params?.role) qs.set('role', params.role)
+  if (params?.page) qs.set('page', String(params.page))
+  if (params?.page_size) qs.set('page_size', String(params.page_size))
+  const path = `/admin/users${qs.toString() ? '?' + qs.toString() : ''}`
+  return apiFetch<UserListResponse>(baseUrl, path, { headers: authHeaders() })
+}
+
+export async function updateUserApi(
+  baseUrl: string,
+  userId: number,
+  data: { role?: string; status?: string; display_name?: string },
+): Promise<UserItem> {
+  return apiFetch<UserItem>(baseUrl, `/admin/users/${userId}`, {
+    method: 'PUT',
+    headers: authHeaders(),
+    body: JSON.stringify(data),
+  })
+}
+
+export async function disableUserApi(
+  baseUrl: string,
+  userId: number,
+): Promise<void> {
+  await apiFetch(baseUrl, `/admin/users/${userId}`, {
+    method: 'DELETE',
+    headers: authHeaders(),
+  })
+}
+
 /** 驳回 */
 export async function rejectEntry(
   baseUrl: string,

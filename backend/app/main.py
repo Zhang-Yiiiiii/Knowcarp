@@ -19,9 +19,11 @@ LOGGER = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):  # noqa: ARG001
-    """启动时预热知识库并拉起排行榜背景任务。"""
+    """启动时预热知识库、同步管理员账户并拉起排行榜背景任务。"""
 
     await asyncio.to_thread(_warm_up_knowledge_index)
+    await asyncio.to_thread(_ensure_admin_account)
+    task = _start_leaderboard_background_task()
     tasks = [
         t
         for t in (
@@ -39,6 +41,16 @@ async def lifespan(app: FastAPI):  # noqa: ARG001
                 await task
             except BaseException:  # noqa: BLE001 — 任何异常都不该让 lifespan 退出失败
                 pass
+
+
+def _ensure_admin_account() -> None:
+    """Sync the configured admin account to the users table on startup."""
+    try:
+        from app.persistence.user_store import user_store
+
+        user_store.ensure_admin()
+    except Exception:
+        LOGGER.exception("admin account sync failed; admin login may not work")
 
 
 def _warm_up_knowledge_index() -> None:

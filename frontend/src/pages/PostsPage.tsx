@@ -11,6 +11,7 @@ import { PostActions } from '../features/posts/PostActions'
 import { PostComments } from '../features/posts/PostComments'
 import { PostModal } from '../features/posts/PostModal'
 import type { PostViewModel } from '../features/posts/types'
+import { useAuth } from '../features/auth/useAuth'
 import { useSettings } from '../features/settings/useSettings'
 
 const RECOMMENDATION_LIMIT = 10
@@ -91,6 +92,13 @@ type RecommendationState =
 
 export function PostsPage() {
   const { settings } = useSettings()
+  const { userId: authUserId, isAuthenticated } = useAuth()
+  // 已登录用户用真实 ID，未登录访客用本地生成的 visitor ID
+  const effectiveUserId = isAuthenticated && authUserId != null
+    ? String(authUserId)
+    : settings.userId
+  const [recommendationSort, setRecommendationSort] =
+    useState<RecommendationSort>('recommended')
   const [searchParams] = useSearchParams()
   // 聊天页贡献卡片发帖后会带 ?highlight=<postId> 新标签页跳来：默认切到「最新」流以便定位刚发的帖。
   const highlightId = searchParams.get('highlight')
@@ -101,7 +109,7 @@ export function PostsPage() {
   const [recommendations, setRecommendations] = useState<RecommendationState>({
     status: 'loading',
     baseUrl: settings.apiBaseUrl,
-    userId: settings.userId,
+    userId: effectiveUserId,
     sort: 'recommended',
     items: [],
     error: null,
@@ -140,7 +148,7 @@ export function PostsPage() {
   useEffect(() => {
     let ignore = false
     const baseUrl = settings.apiBaseUrl
-    const userId = settings.userId
+    const userId = effectiveUserId
     const sort = recommendationSort
 
     fetchRecommendations(baseUrl, {
@@ -179,7 +187,7 @@ export function PostsPage() {
     return () => {
       ignore = true
     }
-  }, [recommendationSort, settings.apiBaseUrl, settings.userId, showConsumedPosts])
+  }, [recommendationSort, settings.apiBaseUrl, effectiveUserId, showConsumedPosts])
 
   useEffect(() => {
     if (recommendations.status !== 'success' || recommendations.items.length === 0) {
@@ -271,7 +279,7 @@ export function PostsPage() {
 
           <RecommendationList
             apiBaseUrl={settings.apiBaseUrl}
-            userId={settings.userId}
+            userId={effectiveUserId}
             sort={recommendationSort}
             state={recommendations}
             highlightId={highlightId}
@@ -279,7 +287,7 @@ export function PostsPage() {
             expandedBodyPostId={expandedBodyPostId}
             onExpandBody={(postId) => setExpandedBodyPostId(postId)}
             onTrackPostEvent={(postId, eventType) =>
-              void sendPostEvents(settings.apiBaseUrl, settings.userId, [
+              void sendPostEvents(settings.apiBaseUrl, effectiveUserId, [
                 { postId, eventType },
               ])
             }
@@ -325,7 +333,7 @@ export function PostsPage() {
       {activeModal?.type === 'publish' ? (
         <PublishPostPanel
           apiBaseUrl={settings.apiBaseUrl}
-          userId={settings.userId}
+          userId={effectiveUserId}
           onClose={() => setActiveModal(null)}
           onPublished={(post) => {
             addPublishedPost(post)
@@ -337,7 +345,7 @@ export function PostsPage() {
         <DeletePostDialog
           apiBaseUrl={settings.apiBaseUrl}
           item={deleteTarget}
-          userId={settings.userId}
+          userId={effectiveUserId}
           onClose={() => setDeleteTarget(null)}
           onDeleted={(postId) => {
             removeDeletedPost(postId)

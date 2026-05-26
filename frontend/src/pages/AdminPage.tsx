@@ -2,6 +2,18 @@
 // Ref: lobehub/lobe-chat 侧边栏导航 + ant-design/pro-components ProTable actionRef 模式
 
 import type { ReactNode } from 'react'
+import { useState } from 'react'
+import { BookIcon, ClipboardIcon, ServerIcon, UsersIcon } from '../components/icons'
+import { EntryForm } from '../features/admin/EntryForm'
+import { EntryTable } from '../features/admin/EntryTable'
+import { ReviewQueue } from '../features/admin/ReviewQueue'
+import { UserManagement } from '../features/admin/UserManagement'
+import { useAdminEntries } from '../features/admin/useAdminEntries'
+import { useAdminUsers } from '../features/admin/useAdminUsers'
+import { useAuth } from '../features/auth/useAuth'
+import { useToast } from '../components/toast'
+
+type Tab = 'entries' | 'review' | 'users' | 'crawler'
 import { useMemo, useState } from 'react'
 import { BookIcon, ClipboardIcon, ServerIcon, SparkleIcon } from '../components/icons'
 import { EntryForm } from '../features/admin/EntryForm'
@@ -29,6 +41,7 @@ export function AdminPage() {
 
   const allEntries = useAdminEntries({ pageSize: 10 })
   const reviewEntries = useAdminEntries({ pageSize: 10, status: 'pending' })
+  const adminUsers = useAdminUsers()
   // 拉一个相对大些的 logs 池供审核队列查 entry → post_id / supporting；够 MVP 用
   const postReview = usePostReview({ pageSize: 50 })
 
@@ -48,6 +61,7 @@ export function AdminPage() {
   const sidebar: SidebarItem[] = [
     { key: 'entries', label: '知识条目', icon: <BookIcon /> },
     { key: 'review', label: '审核队列', icon: <ClipboardIcon />, count: reviewEntries.total },
+    { key: 'users', label: '用户管理', icon: <UsersIcon /> },
     { key: 'post-review', label: '帖子审核', icon: <SparkleIcon /> },
     { key: 'crawler', label: '爬虫管理', icon: <ServerIcon /> },
   ]
@@ -67,6 +81,7 @@ export function AdminPage() {
                 setTab(item.key)
                 if (item.key === 'review') reviewEntries.reload()
                 if (item.key === 'entries') allEntries.reload()
+                if (item.key === 'users') adminUsers.reload()
                 if (item.key === 'post-review') postReview.reload()
               }}
             >
@@ -151,6 +166,23 @@ export function AdminPage() {
           />
         )}
 
+        {tab === 'users' && (
+          <UserManagement
+            users={adminUsers.users}
+            total={adminUsers.total}
+            page={adminUsers.page}
+            pageSize={adminUsers.pageSize}
+            loading={adminUsers.loading}
+            error={adminUsers.error}
+            search={adminUsers.search}
+            onSearch={adminUsers.onSearch}
+            status={adminUsers.status}
+            onStatusFilter={adminUsers.onStatusFilter}
+            role={adminUsers.role}
+            onRoleFilter={adminUsers.onRoleFilter}
+            onPageChange={adminUsers.onPageChange}
+            onSetRole={adminUsers.setRole}
+            onDisable={adminUsers.disable}
         {tab === 'post-review' && (
           <PostReviewPanel
             logs={postReview.logs}
