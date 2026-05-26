@@ -3,15 +3,17 @@
 
 import type { ReactNode } from 'react'
 import { useState } from 'react'
-import { BookIcon, ClipboardIcon, ServerIcon } from '../components/icons'
+import { BookIcon, ClipboardIcon, ServerIcon, UsersIcon } from '../components/icons'
 import { EntryForm } from '../features/admin/EntryForm'
 import { EntryTable } from '../features/admin/EntryTable'
 import { ReviewQueue } from '../features/admin/ReviewQueue'
+import { UserManagement } from '../features/admin/UserManagement'
 import { useAdminEntries } from '../features/admin/useAdminEntries'
+import { useAdminUsers } from '../features/admin/useAdminUsers'
 import { useAuth } from '../features/auth/useAuth'
 import { useToast } from '../components/toast'
 
-type Tab = 'entries' | 'review' | 'crawler'
+type Tab = 'entries' | 'review' | 'users' | 'crawler'
 
 interface SidebarItem {
   key: Tab
@@ -27,10 +29,12 @@ export function AdminPage() {
 
   const allEntries = useAdminEntries({ pageSize: 10 })
   const reviewEntries = useAdminEntries({ pageSize: 10, status: 'pending' })
+  const adminUsers = useAdminUsers()
 
   const sidebar: SidebarItem[] = [
     { key: 'entries', label: '知识条目', icon: <BookIcon /> },
     { key: 'review', label: '审核队列', icon: <ClipboardIcon />, count: reviewEntries.total },
+    { key: 'users', label: '用户管理', icon: <UsersIcon />, count: adminUsers.total },
     { key: 'crawler', label: '爬虫管理', icon: <ServerIcon /> },
   ]
 
@@ -49,6 +53,7 @@ export function AdminPage() {
                 setTab(item.key)
                 if (item.key === 'review') reviewEntries.reload()
                 if (item.key === 'entries') allEntries.reload()
+                if (item.key === 'users') adminUsers.reload()
               }}
             >
               <span className="admin-sidebar-icon">{item.icon}</span>
@@ -123,6 +128,24 @@ export function AdminPage() {
               await reviewEntries.reject(id, reason)
               toast('info', '已驳回')
             }}
+          />
+        )}
+
+        {tab === 'users' && (
+          <UserManagement
+            users={adminUsers.users}
+            total={adminUsers.total}
+            page={adminUsers.page}
+            pageSize={adminUsers.pageSize}
+            loading={adminUsers.loading}
+            error={adminUsers.error}
+            search={adminUsers.search}
+            onSearch={adminUsers.onSearch}
+            status={adminUsers.status}
+            onStatusFilter={adminUsers.onStatusFilter}
+            onPageChange={adminUsers.onPageChange}
+            onSetRole={adminUsers.setRole}
+            onDisable={adminUsers.disable}
           />
         )}
 

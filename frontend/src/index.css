@@ -3029,6 +3029,70 @@ button {
   word-break: break-all;
 }
 
+.admin-cell-mono {
+  font-family: 'SF Mono', 'Cascadia Code', 'JetBrains Mono', monospace;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.admin-cell-name {
+  font-weight: 550;
+  color: var(--text);
+}
+
+.admin-status-select {
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--text-2);
+  background: var(--bg-input);
+  cursor: pointer;
+  outline: none;
+}
+
+.admin-role-select {
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font-size: 12px;
+  color: var(--text-2);
+  background: var(--bg-input);
+  cursor: pointer;
+  outline: none;
+}
+
+.admin-action-btn {
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.admin-action-btn:hover:not(:disabled) {
+  border-color: currentColor;
+}
+
+.admin-action-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.admin-action-btn--danger {
+  color: #e5484d;
+  border-color: transparent;
+}
+
+.admin-action-btn--danger:hover:not(:disabled) {
+  background: #fef2f2;
+  border-color: #e5484d;
+}
+}
+
 .admin-cell-title {
   font-weight: 550;
   color: var(--text);
