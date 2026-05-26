@@ -226,7 +226,33 @@ def test_insert_knowledge_entry_inserts_and_persists(monkeypatch, tmp_path) -> N
     assert "体测时间" in doc.text and "第 12 周" in doc.text
     assert doc.metadata["entry_id"] == "e1"
     assert doc.metadata["source"] == "post_review"
+    # 必须填 file_name + source_path——sources 面板按它们显示出处
+    assert doc.metadata["file_name"] == "帖子审核入库"
+    assert doc.metadata["source_path"] == "knowledge_entries/e1"
     assert fake_index.persist_calls == [str(index_dir)]
+
+
+def test_knowledge_entry_document_file_name_per_source() -> None:
+    """不同 source 的 file_name 标签：admin/post_review/user_contribution 区分。"""
+
+    admin_doc = IndexService.knowledge_entry_document(
+        entry_id="a", question="q", answer="a", source="admin"
+    )
+    post_doc = IndexService.knowledge_entry_document(
+        entry_id="b", question="q", answer="a", source="post_review"
+    )
+    contrib_doc = IndexService.knowledge_entry_document(
+        entry_id="c", question="q", answer="a", source="user_contribution"
+    )
+    unknown_doc = IndexService.knowledge_entry_document(
+        entry_id="d", question="q", answer="a", source="something-new"
+    )
+
+    assert admin_doc.metadata["file_name"] == "管理员新增"
+    assert post_doc.metadata["file_name"] == "帖子审核入库"
+    assert contrib_doc.metadata["file_name"] == "用户贡献"
+    # 未知 source 回落到 admin 标签，避免空标签
+    assert unknown_doc.metadata["file_name"] == "管理员新增"
 
 
 def test_insert_knowledge_entry_skips_when_no_index(monkeypatch, tmp_path) -> None:

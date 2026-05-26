@@ -15,6 +15,14 @@ from app.models.schemas import BuildIndexResponse
 from app.utils.time_utils import utc_now
 
 
+# 审核入库条目在 sources 面板里的出处标签——按 entry.source 区分来源类型
+_ENTRY_FILE_NAME: dict[str, str] = {
+    "admin": "管理员新增",
+    "post_review": "帖子审核入库",
+    "user_contribution": "用户贡献",
+}
+
+
 class IndexService:
     """Coordinate index configuration, build, and load operations."""
 
@@ -117,13 +125,20 @@ class IndexService:
         keywords: list[str] | None = None,
         source: str = "admin",
     ) -> Document:
-        """把一条知识条目转成可索引的 Document（FAQ 风格文本 + 溯源 metadata）。"""
+        """把一条知识条目转成可索引的 Document（FAQ 风格文本 + 溯源 metadata）。
+
+        `file_name` / `source_path` 必须填——前端 sources 面板按这两个字段显示出处，
+        不填的话审核入库的条目在 sources 列表里会显示成一行没有标签的纯片段。
+        """
 
         text = f"问题：{question}\n答案：{answer}"
+        file_name = _ENTRY_FILE_NAME.get(source, _ENTRY_FILE_NAME["admin"])
         metadata: dict[str, str] = {
             "origin": "knowledge_entry",
             "entry_id": entry_id,
             "source": source,
+            "file_name": file_name,
+            "source_path": f"knowledge_entries/{entry_id}",
         }
         if keywords:
             metadata["keywords"] = ", ".join(keywords)
