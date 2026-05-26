@@ -21,6 +21,7 @@ LOGGER = logging.getLogger(__name__)
 async def lifespan(app: FastAPI):  # noqa: ARG001
     """启动时预热知识库、同步管理员账户并拉起排行榜背景任务。"""
 
+    _check_security_config()
     await asyncio.to_thread(_warm_up_knowledge_index)
     await asyncio.to_thread(_ensure_admin_account)
     tasks = [
@@ -40,6 +41,31 @@ async def lifespan(app: FastAPI):  # noqa: ARG001
                 await task
             except BaseException:  # noqa: BLE001 — 任何异常都不该让 lifespan 退出失败
                 pass
+
+
+_KNOWN_WEAK_JWT_SECRETS = {
+    "knowcarp-dev-secret",
+    "knowcarp-jwt-secret-2026",
+    "",
+}
+
+
+def _check_security_config() -> None:
+    """Warn loudly when the JWT secret is a known/default value.
+
+    A publicly-known signing key lets anyone forge an admin token, so in any
+    non-development environment this is treated as a hard error.
+    """
+    secret = settings.jwt_secret
+    if secret in _KNOWN_WEAK_JWT_SECRETS or len(secret) < 16:
+        message = (
+            "JWT_SECRET is unset, a known default, or too short. "
+            "Anyone who knows it can forge admin tokens. "
+            "Generate one with: python -c \"import secrets; print(secrets.token_hex(32))\""
+        )
+        if settings.app_env != "development":
+            raise RuntimeError(message)
+        LOGGER.warning("INSECURE JWT_SECRET (development only): %s", message)
 
 
 def _ensure_admin_account() -> None:

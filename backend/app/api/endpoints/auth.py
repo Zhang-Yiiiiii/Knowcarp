@@ -3,7 +3,7 @@
 Ref: minsh30/Auth-RBAC-API (routes/auth.py)
 """
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 
@@ -64,7 +64,7 @@ def register(data: RegisterRequest) -> AuthResponse:
 # ---- login ----
 
 @router.post("/auth/login")
-def login(request: LoginRequest, ip: str | None = None):
+def login(request: LoginRequest, http_request: Request):
     """Login — works for both regular users and the pre-configured admin.
 
     Lookup order:
@@ -76,7 +76,15 @@ def login(request: LoginRequest, ip: str | None = None):
       - Timing-safe password comparison (bcrypt + secrets.compare_digest).
       - Fake hash when user not found (anti-enumeration).
     """
-    client_ip = ip or "127.0.0.1"
+    # Derive the client IP server-side; never trust a client-supplied value.
+    # Honour the first X-Forwarded-For hop when behind a trusted proxy.
+    forwarded = http_request.headers.get("x-forwarded-for")
+    if forwarded:
+        client_ip = forwarded.split(",")[0].strip()
+    elif http_request.client is not None:
+        client_ip = http_request.client.host
+    else:
+        client_ip = "unknown"
 
     # Rate limit check
     if login_limiter.is_blocked(client_ip):

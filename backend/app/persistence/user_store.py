@@ -145,8 +145,10 @@ class UserStore:
             updates["password"] = hash_password(str(kwargs["password"]))
         if not updates:
             return False
-        updates["updated_at"] = "datetime('now')"
+        # updated_at must be set via the SQL function inline — binding the
+        # string "datetime('now')" as a parameter stores the literal text.
         set_clause = ", ".join(f"{k} = ?" for k in updates)
+        set_clause += ", updated_at = datetime('now')"
         values = list(updates.values()) + [user_id]
         self._ensure_schema()
         with self._connect() as conn:
