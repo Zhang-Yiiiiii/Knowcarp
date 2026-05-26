@@ -86,3 +86,26 @@ class TestMe:
     def test_me_with_invalid_token_returns_401(self, c: TestClient):
         res = c.get("/auth/me", headers={"Authorization": "Bearer invalid.token.here"})
         assert res.status_code == 401
+
+
+class TestRefresh:
+    def test_refresh_returns_new_access_token(self, c: TestClient):
+        from app.auth.jwt import create_refresh_token
+
+        u = _uname("ref")
+        reg = c.post("/auth/register", json={"username": u, "password": "pw123456"})
+        uid = reg.json()["user"]["id"]
+        refresh = create_refresh_token(uid)
+        res = c.post("/auth/refresh", json={"refresh_token": refresh})
+        assert res.status_code == 200
+        assert "access_token" in res.json()
+
+    def test_refresh_with_access_token_fails(self, c: TestClient):
+        reg = c.post("/auth/register", json={"username": _uname("ref2"), "password": "pw123456"})
+        access = reg.json()["access_token"]
+        res = c.post("/auth/refresh", json={"refresh_token": access})
+        assert res.status_code == 401
+
+    def test_refresh_with_invalid_token_fails(self, c: TestClient):
+        res = c.post("/auth/refresh", json={"refresh_token": "not.a.token"})
+        assert res.status_code == 401
