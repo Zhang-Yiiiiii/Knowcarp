@@ -40,7 +40,11 @@ class PostInteractionState:
 
 @dataclass(frozen=True)
 class PostCommentRecord:
-    """A post comment row with user-specific liked state and replies."""
+    """A post comment row with user-specific liked state and replies.
+
+    `featured` 标记 admin approve 关联知识条目时勾选「这条评论是关键信息」的评论；
+    前端展示时给徽章 + 置顶到评论列表顶部。
+    """
 
     comment_id: str
     post_id: str
@@ -53,6 +57,7 @@ class PostCommentRecord:
     reply_count: int
     replies: list["PostCommentRecord"]
     post_comment_count: int | None = None
+    featured: bool = False
 
 
 @dataclass(frozen=True)
@@ -575,6 +580,7 @@ class PostStore:
                     content TEXT NOT NULL,
                     created_at TEXT NOT NULL,
                     like_count INTEGER NOT NULL DEFAULT 0,
+                    featured INTEGER NOT NULL DEFAULT 0,
                     FOREIGN KEY(post_id)
                         REFERENCES posts(post_id)
                         ON DELETE CASCADE,
@@ -620,6 +626,7 @@ class PostStore:
                 """
             )
             self._ensure_post_author_user_id_column(connection)
+            self._ensure_post_comment_featured_column(connection)
             seed_data = self._load_seed_data()
             inserted_post_ids = self._seed_posts(connection, seed_data.posts)
             self._seed_comments_for_posts(connection, inserted_post_ids, seed_data.comments)
@@ -749,6 +756,18 @@ class PostStore:
         }
         if "author_user_id" not in columns:
             connection.execute("ALTER TABLE posts ADD COLUMN author_user_id TEXT")
+
+    def _ensure_post_comment_featured_column(self, connection: Connection) -> None:
+        """为旧库的 post_comments 表补齐精选评论标记列。"""
+
+        columns = {
+            str(row["name"])
+            for row in connection.execute("PRAGMA table_info(post_comments)").fetchall()
+        }
+        if "featured" not in columns:
+            connection.execute(
+                "ALTER TABLE post_comments ADD COLUMN featured INTEGER NOT NULL DEFAULT 0"
+            )
 
     def _seed_post_changed(
         self,
@@ -972,13 +991,33 @@ class PostStore:
             liked_by_me=bool(row["liked_by_me"]),
         )
 
+    def mark_comments_featured(
+        self,
+        comment_ids: list[str],
+        *,
+        featured: bool = True,
+    ) -> int:
+        """批量标记 / 取消精选评论。返回受影响行数（不存在的 id 自动忽略）。"""
+
+        if not comment_ids:
+            return 0
+        self._ensure_schema()
+        flag = 1 if featured else 0
+        placeholders = ",".join("?" * len(comment_ids))
+        with self._connect() as connection:
+            cursor = connection.execute(
+                f"UPDATE post_comments SET featured = ? WHERE comment_id IN ({placeholders})",
+                [flag, *comment_ids],
+            )
+            return int(cursor.rowcount or 0)
+
     def _comment_select_sql(self, *, where: str) -> str:
         """Build the shared comment select with per-user liked state."""
 
         return f"""
             SELECT comments.comment_id, comments.post_id, comments.parent_comment_id,
                    comments.author_name, comments.content, comments.created_at,
-                   comments.like_count,
+                   comments.like_count, comments.featured,
                    CASE
                        WHEN ? IS NOT NULL AND likes.user_id IS NOT NULL THEN 1
                        ELSE 0
@@ -996,13 +1035,19 @@ class PostStore:
         """
 
     def _comment_order_sql(self, sort: str) -> str:
-        """Return comment ordering SQL for the public sort option."""
+        """Return comment ordering SQL for the public sort option.
+
+        精选评论始终置顶（featured DESC 在最前），其它字段按 sort 决定。
+        """
 
         if sort == "latest":
-            return " ORDER BY comments.created_at DESC, comments.comment_id ASC"
+            return (
+                " ORDER BY comments.featured DESC, comments.created_at DESC,"
+                " comments.comment_id ASC"
+            )
         return (
-            " ORDER BY comments.like_count DESC, comments.created_at DESC,"
-            " comments.comment_id ASC"
+            " ORDER BY comments.featured DESC, comments.like_count DESC,"
+            " comments.created_at DESC, comments.comment_id ASC"
         )
 
     def _comment_row(
@@ -1081,6 +1126,7 @@ class PostStore:
             reply_count=int(row["reply_count"]),
             replies=replies,
             post_comment_count=post_comment_count,
+            featured=bool(row["featured"]) if "featured" in row.keys() else False,
         )
 
     def _author_name_for_user(self, user_id: str) -> str:

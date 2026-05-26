@@ -5,7 +5,7 @@ export interface KnowledgeEntry {
   question: string
   answer: string
   keywords: string[]
-  source: 'admin' | 'user_contribution' | 'post_review'
+  source: 'admin' | 'user_contribution' | 'post_review' | string
   status: 'approved' | 'pending' | 'rejected'
   reviewed_by: string | null
   reviewed_at: string | null
@@ -41,6 +41,14 @@ export interface PostReviewLog {
   draft_board: string | null
   knowledge_entry_id: string | null
   ingested: boolean
+  /** 对应 knowledge_entries.status：用于面板显示真实「待审批 / 已驳回 / 已入库」。 */
+  entry_status: 'pending' | 'approved' | 'rejected' | null
+  /** 本轮 LLM 实际看了哪些评论的 comment_id。 */
+  reviewed_comment_ids: string[]
+  /** LLM 综合答案时采纳的评论 id。 */
+  supporting_comment_ids: string[]
+  /** LLM 判为噪音/无关的评论 id。 */
+  ignored_comment_ids: string[]
 }
 
 export interface PostReviewLogListResponse {

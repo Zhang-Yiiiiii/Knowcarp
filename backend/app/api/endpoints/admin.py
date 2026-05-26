@@ -18,8 +18,10 @@ from app.api.dependencies import (
     get_knowledge_store,
     get_post_review_service,
     get_post_review_store,
+    get_post_store,
 )
 from app.models.schemas import (
+    ApproveAction,
     KnowledgeEntryCreate,
     KnowledgeEntryItem,
     KnowledgeEntryListResponse,
@@ -50,7 +52,7 @@ def _to_item(entry) -> KnowledgeEntryItem:
     )
 
 
-def _to_log_item(record) -> PostReviewLogItem:
+def _to_log_item(record, entry_status: str | None) -> PostReviewLogItem:
     return PostReviewLogItem(
         id=record.id,
         post_id=record.post_id,
@@ -63,6 +65,10 @@ def _to_log_item(record) -> PostReviewLogItem:
         draft_board=record.draft_board,
         knowledge_entry_id=record.knowledge_entry_id,
         ingested=record.ingested,
+        entry_status=entry_status,
+        reviewed_comment_ids=record.reviewed_comment_ids,
+        supporting_comment_ids=record.supporting_comment_ids,
+        ignored_comment_ids=record.ignored_comment_ids,
     )
 
 
@@ -185,9 +191,11 @@ def list_review_queue(
 @router.post("/entries/{entry_id}/approve", response_model=KnowledgeEntryItem)
 def approve_entry(
     entry_id: str,
+    body: ApproveAction = ApproveAction(),
     admin: dict = Depends(get_current_admin),
     store=Depends(get_knowledge_store),
     ingestor=Depends(get_knowledge_ingestor),
+    post_store=Depends(get_post_store),
 ) -> KnowledgeEntryItem:
     entry = store.get(entry_id)
     if entry is None:
@@ -202,6 +210,9 @@ def approve_entry(
         reviewed_at=now.isoformat(),
     )
     ingestor.ingest_entry(updated)  # 通过即入库：增量插入索引 + 帖子来源标记终态
+    # 把 admin 勾选的评论标为精选（不存在的 id 自动忽略，无副作用）
+    if body.featured_comment_ids:
+        post_store.mark_comments_featured(body.featured_comment_ids, featured=True)
     return _to_item(updated)
 
 
@@ -250,12 +261,24 @@ def list_post_review_logs(
     pagination: PaginationParams = Depends(),
     admin: dict = Depends(get_current_admin),
     review_store=Depends(get_post_review_store),
+    entry_store=Depends(get_knowledge_store),
 ) -> PostReviewLogListResponse:
-    """查看 LLM 审核轨迹（含被判无价值的），供管理员了解审核依据。"""
+    """查看 LLM 审核轨迹（含被判无价值的），供管理员了解审核依据。
+
+    join knowledge_entries.status 把对应 entry 的真实状态带出来，让面板能正确显示
+    「已驳回 / 已入库 / 待审批 / —」——避免 reject 后面板还停留在「待审批」。
+    """
 
     result = review_store.list_logs(page=pagination.page, page_size=pagination.page_size)
+    items: list[PostReviewLogItem] = []
+    for record in result.items:
+        entry_status: str | None = None
+        if record.knowledge_entry_id:
+            entry = entry_store.get(record.knowledge_entry_id)
+            entry_status = entry.status if entry is not None else None
+        items.append(_to_log_item(record, entry_status))
     return PostReviewLogListResponse(
-        items=[_to_log_item(r) for r in result.items],
+        items=items,
         total=result.total,
         page=pagination.page,
         page_size=pagination.page_size,

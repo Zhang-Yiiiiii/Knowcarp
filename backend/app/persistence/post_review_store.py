@@ -149,6 +149,21 @@ class PostReviewStore:
             ).fetchone()
         return row is not None
 
+    def which_posts_ingested(self, post_ids: list[str]) -> set[str]:
+        """批量查：给定 post_id 列表里，哪些已经被审核入库（用于 feed 卡片打标）。"""
+
+        if not post_ids:
+            return set()
+        self._ensure_schema()
+        placeholders = ",".join("?" * len(post_ids))
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"""SELECT DISTINCT post_id FROM post_reviews
+                    WHERE ingested = 1 AND post_id IN ({placeholders})""",
+                tuple(post_ids),
+            ).fetchall()
+        return {str(row["post_id"]) for row in rows}
+
     def mark_ingested(self, knowledge_entry_id: str) -> bool:
         """Flag the review tied to an approved knowledge entry as ingested."""
 

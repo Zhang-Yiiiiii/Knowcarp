@@ -187,6 +187,7 @@ class RecoItemModel(BaseModel):
     comment_count: int = 0
     liked_by_me: bool = False
     created_at: str | None = None
+    ingested: bool = False  # 该帖是否有审核入库的知识条目（前端给特殊样式）
 
 
 class RecommendationResponse(BaseModel):
@@ -229,6 +230,7 @@ class PostDetailResponse(BaseModel):
     like_count: int = 0
     comment_count: int = 0
     liked_by_me: bool = False
+    ingested: bool = False  # 该帖是否有审核入库的知识条目（前端给特殊样式 + 文案）
 
 
 class PostCreateRequest(BaseModel):
@@ -279,6 +281,7 @@ class PostCommentResponse(BaseModel):
     reply_count: int = 0
     replies: list["PostCommentResponse"] = Field(default_factory=list)
     post_comment_count: int | None = None
+    featured: bool = False  # admin 在 approve 时勾选的精选评论，前端徽章 + 置顶
 
 
 class PostCommentListResponse(BaseModel):
@@ -388,6 +391,16 @@ class ReviewAction(BaseModel):
     reason: str | None = Field(default=None, max_length=500)
 
 
+class ApproveAction(BaseModel):
+    """Payload for approve action.
+
+    `featured_comment_ids`：approve 时把这些评论标为精选 + 置顶。前端 approve 界面
+    预勾 LLM supporting 候选，admin 可调；不传或空表示「不挑精选评论」。
+    """
+
+    featured_comment_ids: list[str] = Field(default_factory=list)
+
+
 class PostReviewRunResponse(BaseModel):
     """一轮帖子 LLM 审核的统计结果。"""
 
@@ -397,7 +410,12 @@ class PostReviewRunResponse(BaseModel):
 
 
 class PostReviewLogItem(BaseModel):
-    """一条帖子 LLM 审核记录（后台可见的审核轨迹）。"""
+    """一条帖子 LLM 审核记录（后台可见的审核轨迹）。
+
+    `entry_status` 由 endpoint 端按 knowledge_entry_id join knowledge_entries.status
+    带出，前端按它显示「待审批 / 已入库 / 已驳回 / —」的真实状态，
+    避免 reject 后面板还停留在「待审批」。
+    """
 
     id: str
     post_id: str
@@ -410,6 +428,10 @@ class PostReviewLogItem(BaseModel):
     draft_board: str | None = None
     knowledge_entry_id: str | None = None
     ingested: bool
+    entry_status: str | None = None
+    reviewed_comment_ids: list[str] = Field(default_factory=list)
+    supporting_comment_ids: list[str] = Field(default_factory=list)
+    ignored_comment_ids: list[str] = Field(default_factory=list)
 
 
 class PostReviewLogListResponse(BaseModel):

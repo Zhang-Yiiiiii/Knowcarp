@@ -71,11 +71,16 @@ export async function fetchReviewQueue(
   return fetchEntries(baseUrl, { status: 'pending', page, page_size: pageSize })
 }
 
-/** 批准 */
-export async function approveEntry(baseUrl: string, id: string): Promise<KnowledgeEntry> {
+/** 批准。featured_comment_ids 把这些评论标精选 + 置顶，传空数组等价于不挑。 */
+export async function approveEntry(
+  baseUrl: string,
+  id: string,
+  featuredCommentIds: string[] = [],
+): Promise<KnowledgeEntry> {
   return apiFetch<KnowledgeEntry>(baseUrl, `/admin/entries/${id}/approve`, {
     method: 'POST',
     headers: authHeaders(),
+    body: JSON.stringify({ featured_comment_ids: featuredCommentIds }),
   })
 }
 
