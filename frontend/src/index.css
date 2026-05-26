@@ -2877,6 +2877,254 @@ button {
   cursor: not-allowed;
 }
 
+/* ---------- 用户管理（卡片行） ---------- */
+
+.um-root {
+  animation: um-in 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes um-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+
+.um-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.um-search {
+  flex: 1;
+  padding: 9px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--bg-input);
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.um-search:focus {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--ring);
+}
+
+.um-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.um-filter {
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--text-2);
+  background: var(--bg-input);
+  outline: none;
+  cursor: pointer;
+}
+
+.um-total {
+  font-size: 13px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.um-error {
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  background: color-mix(in srgb, #ef4444 8%, transparent);
+  border: 1px solid color-mix(in srgb, #ef4444 25%, transparent);
+  border-radius: 10px;
+  font-size: 13px;
+  color: #dc2626;
+}
+
+/* 列表 */
+.um-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  background: var(--border);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.um-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 20px;
+  background: var(--bg-card);
+  transition: background 0.15s;
+}
+.um-row:hover { background: color-mix(in srgb, var(--brand) 3%, var(--bg-card)); }
+.um-row--admin {
+  border-left: 3px solid var(--brand);
+  padding-left: 17px;
+}
+
+.um-row--skeleton { pointer-events: none; }
+
+.um-avatar {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--brand) 50%, #818cf8), var(--brand));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 650;
+  color: #fff;
+}
+
+.um-avatar-skel {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--bg-hover);
+}
+
+.um-avatar-skel {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--bg-hover);
+}
+
+.um-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.um-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.um-role-badge {
+  flex-shrink: 0;
+  display: inline-flex;
+  padding: 2px 10px;
+  border-radius: 100px;
+  font-size: 11px;
+  font-weight: 550;
+  color: var(--text-3);
+  background: var(--bg-hover);
+}
+.um-role-badge--admin {
+  color: var(--brand);
+  background: var(--brand-soft);
+  font-weight: 600;
+}
+
+.um-meta {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.um-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.um-role-select {
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font-size: 12px;
+  color: var(--text-2);
+  background: var(--bg-input);
+  outline: none;
+  cursor: pointer;
+}
+
+.um-disable-btn {
+  padding: 5px 12px;
+  border: 1px solid color-mix(in srgb, #e5484d 30%, transparent);
+  border-radius: 7px;
+  background: transparent;
+  color: #e5484d;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.um-disable-btn:hover:not(:disabled) {
+  background: #fef2f2;
+  border-color: #e5484d;
+}
+.um-disable-btn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+.um-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 48px 20px;
+  background: var(--bg-card);
+  color: var(--text-3);
+  font-size: 14px;
+}
+
+/* 骨架 */
+.um-skel-line {
+  height: 10px;
+  border-radius: 4px;
+  background: var(--bg-hover);
+  animation: um-shimmer 1.5s infinite;
+}
+.um-skel-line--name { width: 120px; margin-bottom: 8px; }
+.um-skel-line--meta { width: 200px; }
+
+@keyframes um-shimmer {
+  0%, 100% { opacity: 0.4; }
+  50%      { opacity: 0.8; }
+}
+
+/* 分页 */
+.um-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.um-page-btn {
+  padding: 6px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-card);
+  color: var(--text-2);
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.um-page-btn:hover:not(:disabled) { border-color: var(--brand); color: var(--brand); }
+.um-page-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
+.um-page-info {
+  font-size: 13px;
+  color: var(--text-3);
+}
+
 /* ---------- 管理员后台 ---------- */
 
 .admin-page {
@@ -3562,17 +3810,16 @@ button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 6px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--brand);
-  background: linear-gradient(135deg,
-    color-mix(in srgb, var(--brand) 18%, var(--surface)) 0%,
-    color-mix(in srgb, var(--brand) 10%, var(--surface)) 100%
-  );
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  font-size: 10px;
+  font-weight: 550;
+  color: var(--text-3);
+  background: var(--bg-hover);
   border-radius: 999px;
+  margin-left: auto;
+}
   border: 1px solid color-mix(in srgb, var(--brand) 25%, transparent);
 }
 

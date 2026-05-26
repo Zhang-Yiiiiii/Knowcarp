@@ -8,6 +8,24 @@ import { readFileSync } from 'node:fs'
 import { SETTINGS_STORAGE_KEY, resetSettingsStore } from '../features/settings/settingsStore'
 import { PostsPage } from './PostsPage'
 import * as clipboard from '../utils/clipboard'
+
+// Mock useAuth — not authenticated, fall back to settings.userId
+vi.mock('../features/auth/useAuth', () => ({
+  useAuth: () => ({
+    userId: null,
+    isAuthenticated: false,
+    isAdmin: false,
+    user: null,
+    token: null,
+    username: null,
+    displayName: '游客',
+    avatar: '',
+    login: vi.fn(),
+    register: vi.fn(),
+    logout: vi.fn(),
+    getToken: () => null,
+  }),
+}))
 type FakePathResponse =
   | unknown
   | {
