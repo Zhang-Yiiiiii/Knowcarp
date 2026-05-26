@@ -170,15 +170,104 @@ def test_run_rereviews_after_new_comments_when_last_not_valuable(tmp_path) -> No
     assert (summary.reviewed, summary.valuable) == (1, 1)
 
 
-def test_run_skips_when_no_new_comments(tmp_path) -> None:
-    posts = _FakePostStore([_post("p1", comment_count=2)], {"p1": [_comment("x")]})
+def test_run_skips_when_all_comments_already_reviewed(tmp_path) -> None:
+    """评论级增量：已审过的评论不再重复审，没新评论时整轮 LLM 0 调用。"""
+
+    posts = _FakePostStore([_post("p1", comment_count=1)], {"p1": [_comment("x")]})
     llm = FakeLLMClient(default=PostReviewVerdict(valuable=True, reason="x", question="q", answer="a"))
     service, review_store, _ = _service(tmp_path, posts=posts, llm=llm)
-    review_store.record(post_id="p1", comment_count=2, verdict="not_valuable", reason="没变")
+    # 预置：这条 c-x 已经在上一轮被审过了
+    review_store.record(
+        post_id="p1",
+        comment_count=1,
+        verdict="not_valuable",
+        reason="上轮就这条",
+        reviewed_comment_ids=["c-x"],
+    )
 
     summary = service.run()
 
     assert summary.reviewed == 0
+
+
+def test_run_only_reviews_new_comments_after_rejected_entry(tmp_path) -> None:
+    """rejected entry 之后新增评论：LLM 只看新评论、不重复消耗旧评论。"""
+
+    # 已审评论 c-old；新评论 c-new
+    new_comment = _comment("现在有答案了")
+    posts = _FakePostStore([_post("p1", comment_count=2)], {"p1": [new_comment]})
+    captured: list[str] = []
+
+    class _SpyLLM(LLMClient):
+        def invoke_json(self, *, prompt, schema):
+            captured.append(prompt)
+            return PostReviewVerdict(
+                valuable=True, reason="新评论有价值", question="q", answer="a",
+                supporting_comment_ids=["c-现在有答案了"],
+            )
+
+    service, review_store, _ = _service(tmp_path, posts=posts, llm=_SpyLLM())
+    # 预置：上轮判 not_valuable，已审 c-old；entry 不建（rejected 等价场景）
+    review_store.record(
+        post_id="p1", comment_count=1, verdict="not_valuable", reason="老评论没用",
+        reviewed_comment_ids=["c-old"],
+    )
+
+    summary = service.run()
+
+    assert summary.reviewed == 1
+    prompt = captured[0]
+    assert "c-现在有答案了" in prompt
+    assert "c-old" not in prompt  # 已审评论不重复送进 LLM
+    assert "老评论没用" in prompt  # 上轮 reason 作为上下文进 prompt
+
+
+def test_record_stores_reviewed_and_classification(tmp_path) -> None:
+    """run() 把 reviewed_comment_ids + supporting/ignored 写进审核记录。"""
+
+    posts = _FakePostStore(
+        [_post("p1", comment_count=3)],
+        {"p1": [_comment("蹲"), _comment("呵呵"), _comment("杜卿只要平时做得好就给的高")]},
+    )
+    llm = FakeLLMClient(
+        default=PostReviewVerdict(
+            valuable=True, reason="r", question="q", answer="a",
+            supporting_comment_ids=["c-杜卿只要平时做得好就给的高"],
+            ignored_comment_ids=["c-蹲", "c-呵呵"],
+        )
+    )
+    service, review_store, _ = _service(tmp_path, posts=posts, llm=llm)
+
+    service.run()
+
+    latest = review_store.get_latest("p1")
+    assert latest is not None
+    assert set(latest.reviewed_comment_ids) == {"c-蹲", "c-呵呵", "c-杜卿只要平时做得好就给的高"}
+    assert latest.supporting_comment_ids == ["c-杜卿只要平时做得好就给的高"]
+    assert set(latest.ignored_comment_ids) == {"c-蹲", "c-呵呵"}
+
+
+def test_classifier_caps_to_real_ids_and_treats_leftover_as_ignored(tmp_path) -> None:
+    """LLM 编造的 id 被丢弃，未分类的评论自动并入 ignored（闭包断言）。"""
+
+    posts = _FakePostStore(
+        [_post("p1", comment_count=2)], {"p1": [_comment("a"), _comment("b")]}
+    )
+    llm = FakeLLMClient(
+        default=PostReviewVerdict(
+            valuable=False, reason="r",
+            supporting_comment_ids=["c-a", "c-fake"],  # c-fake 不存在
+            ignored_comment_ids=[],  # 漏分了 c-b
+        )
+    )
+    service, review_store, _ = _service(tmp_path, posts=posts, llm=llm)
+
+    service.run()
+
+    latest = review_store.get_latest("p1")
+    assert latest is not None
+    assert latest.supporting_comment_ids == ["c-a"]  # 编造的被丢
+    assert latest.ignored_comment_ids == ["c-b"]  # 漏分的并入 ignored
 
 
 def test_llm_failure_skips_post_without_record(tmp_path) -> None:

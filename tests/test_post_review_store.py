@@ -121,3 +121,31 @@ def test_mark_ingested_flips_has_ingested(store: PostReviewStore) -> None:
 
 def test_mark_ingested_unknown_entry_returns_false(store: PostReviewStore) -> None:
     assert store.mark_ingested("ghost") is False
+
+
+def test_record_round_trip_comment_id_classification(store: PostReviewStore) -> None:
+    store.record(
+        post_id="p1",
+        comment_count=4,
+        verdict="valuable",
+        reason="r",
+        reviewed_comment_ids=["c-1", "c-2", "c-3", "c-4"],
+        supporting_comment_ids=["c-3"],
+        ignored_comment_ids=["c-1", "c-2"],
+    )
+    latest = store.get_latest("p1")
+    assert latest is not None
+    assert latest.reviewed_comment_ids == ["c-1", "c-2", "c-3", "c-4"]
+    assert latest.supporting_comment_ids == ["c-3"]
+    assert latest.ignored_comment_ids == ["c-1", "c-2"]
+
+
+def test_list_by_post_returns_chronological(store: PostReviewStore) -> None:
+    store.record(post_id="p1", comment_count=1, verdict="not_valuable", reason="r1")
+    store.record(post_id="p1", comment_count=3, verdict="valuable", reason="r2")
+    store.record(post_id="p2", comment_count=1, verdict="not_valuable", reason="other")
+
+    records = store.list_by_post("p1")
+
+    assert [r.verdict for r in records] == ["not_valuable", "valuable"]
+    assert store.list_by_post("nonexistent") == []
