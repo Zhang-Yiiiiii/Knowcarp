@@ -1,13 +1,12 @@
-// 用户菜单：头像 + 下拉（个人设置 / 管理后台 / 退出）
+// 用户菜单：头像 + 下拉（个人资料 / 退出）
 // Ref: LobeChat UserAvatar 下拉菜单交互
 
 import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../features/auth/useAuth'
-import { AdminIcon } from './icons'
 
 export function UserMenu() {
-  const { displayName, avatar, isAdmin, logout } = useAuth()
+  const { displayName, avatar, logout } = useAuth()
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -58,15 +57,6 @@ export function UserMenu() {
             >
               个人资料
             </button>
-            {isAdmin && (
-              <button
-                onClick={() => { navigate('/admin'); setOpen(false) }}
-                className="user-menu-item"
-              >
-                <AdminIcon width={14} height={14} />
-                <span>管理后台</span>
-              </button>
-            )}
             <button
               onClick={handleLogout}
               className="user-menu-item user-menu-item--danger"
