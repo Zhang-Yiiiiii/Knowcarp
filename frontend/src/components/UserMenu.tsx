@@ -6,7 +6,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../features/auth/useAuth'
 
 export function UserMenu() {
-  const { displayName, avatar, logout } = useAuth()
+  const { displayName, avatar, isAdmin, logout } = useAuth()
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -52,7 +52,7 @@ export function UserMenu() {
           </div>
           <div className="user-menu-dropdown-items">
             <button
-              onClick={() => { navigate('/profile'); setOpen(false) }}
+              onClick={() => { navigate(isAdmin ? '/admin/profile' : '/profile'); setOpen(false) }}
               className="user-menu-item"
             >
               个人资料

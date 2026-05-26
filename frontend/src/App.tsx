@@ -7,6 +7,7 @@ import { boards } from './boards'
 import { LoginPage } from './pages/LoginPage'
 import { RegisterPage } from './pages/RegisterPage'
 import { ProfilePage } from './pages/ProfilePage'
+import { AdminProfilePage } from './pages/AdminProfilePage'
 import { AdminPage } from './pages/AdminPage'
 import { AuthGuard } from './features/auth/AuthGuard'
 import { ToastProvider } from './components/toast'
@@ -28,6 +29,14 @@ export function App() {
             element={
               <AuthGuard>
                 <ProfilePage />
+              </AuthGuard>
+            }
+          />
+          <Route
+            path="/admin/profile"
+            element={
+              <AuthGuard requireAdmin>
+                <AdminProfilePage />
               </AuthGuard>
             }
           />

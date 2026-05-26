@@ -2897,6 +2897,32 @@ button {
   cursor: not-allowed;
 }
 
+.ap-link {
+  display: block;
+  padding: 12px 16px;
+  margin: 0 -16px;
+  color: var(--text-1);
+  text-decoration: none;
+  border-radius: 8px;
+  transition: background 0.15s;
+}
+.ap-link + .profile-divider {
+  margin-left: 0;
+}
+.ap-link:hover {
+  background: color-mix(in srgb, var(--brand) 4%, transparent);
+}
+.ap-link-title {
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--text);
+}
+.ap-link-sub {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
 /* ---------- 用户管理（卡片行） ---------- */
 
 .um-root {
