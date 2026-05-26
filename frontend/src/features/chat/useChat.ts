@@ -2,11 +2,11 @@
 
 import { useCallback, useState } from 'react'
 import type { ChatMessage, ChatMessageActivity } from './types'
+import { mapGrounding, mapSources } from './messageMappers'
 import { sendMessage, sendMessageStream } from '../../api/chatApi'
 import type {
   ChatMessageStatusData,
   ChatResponse,
-  SourceSnippet,
 } from '../../api/types'
 import { ApiError } from '../../api/client'
 import { generateId } from '../../utils/id'
@@ -33,6 +33,10 @@ export interface UseChatResult {
   isSending: boolean
   error: string | null
   send: (content: string) => Promise<void>
+  hydrateConversation: (
+    conversationId: string,
+    messages: ChatMessage[],
+  ) => void
   reset: () => void
 }
 
@@ -165,34 +169,24 @@ export function useChat({
     setError(null)
   }, [])
 
-  return { messages, conversationId, isSending, error, send, reset }
-}
+  const hydrateConversation = useCallback(
+    (nextConversationId: string, nextMessages: ChatMessage[]) => {
+      setConversationId(nextConversationId)
+      setMessages(nextMessages)
+      setIsSending(false)
+      setError(null)
+    },
+    [],
+  )
 
-function mapSources(sources: SourceSnippet[]): ChatMessage['sources'] {
-  return sources.map((source) => ({
-    fileName: source.file_name,
-    snippet: source.snippet,
-    score: source.score,
-  }))
-}
-
-// 后端 grounding（snake_case，可空）映射成 ChatMessage 的 camelCase 结构。
-function mapGrounding(
-  grounding: ChatResponse['grounding'],
-): ChatMessage['grounding'] {
-  if (!grounding) {
-    return undefined
-  }
   return {
-    answerFound: grounding.answer_found,
-    topScore: grounding.top_score,
-    contributionSuggestion: grounding.contribution_suggestion
-      ? {
-          title: grounding.contribution_suggestion.title,
-          content: grounding.contribution_suggestion.content,
-          board: grounding.contribution_suggestion.board,
-        }
-      : null,
+    messages,
+    conversationId,
+    isSending,
+    error,
+    send,
+    hydrateConversation,
+    reset,
   }
 }
 

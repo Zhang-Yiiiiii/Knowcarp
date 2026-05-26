@@ -34,6 +34,17 @@ export interface ChatGrounding {
   contributionSuggestion: ContributionSuggestion | null
 }
 
+/** 左侧会话边栏展示的一条历史会话摘要。 */
+export interface ChatConversationSummary {
+  id: string
+  title: string
+  preview: string
+  createdAt: string
+  updatedAt: string
+  lastMessageAt: string
+  messageCount: number
+}
+
 /** 聊天界面上展示的一条消息。 */
 export interface ChatMessage {
   id: string

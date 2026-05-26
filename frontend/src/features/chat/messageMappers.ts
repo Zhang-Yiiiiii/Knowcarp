@@ -1,0 +1,64 @@
+import type {
+  ChatResponse,
+  ConversationMessage,
+  ConversationSummary,
+  SourceSnippet,
+} from '../../api/types'
+import type { ChatConversationSummary, ChatMessage } from './types'
+
+export function mapSources(sources: SourceSnippet[]): ChatMessage['sources'] {
+  return sources.map((source) => ({
+    fileName: source.file_name,
+    snippet: source.snippet,
+    score: source.score,
+  }))
+}
+
+// 后端 grounding（snake_case，可空）映射成 ChatMessage 的 camelCase 结构。
+export function mapGrounding(
+  grounding: ChatResponse['grounding'],
+): ChatMessage['grounding'] {
+  if (!grounding) {
+    return undefined
+  }
+  return {
+    answerFound: grounding.answer_found,
+    topScore: grounding.top_score,
+    contributionSuggestion: grounding.contribution_suggestion
+      ? {
+          title: grounding.contribution_suggestion.title,
+          content: grounding.contribution_suggestion.content,
+          board: grounding.contribution_suggestion.board,
+        }
+      : null,
+  }
+}
+
+export function mapConversationSummary(
+  summary: ConversationSummary,
+): ChatConversationSummary {
+  return {
+    id: summary.conversation_id,
+    title: summary.title,
+    preview: summary.last_message_preview,
+    createdAt: summary.created_at,
+    updatedAt: summary.updated_at,
+    lastMessageAt: summary.last_message_at,
+    messageCount: summary.message_count,
+  }
+}
+
+export function mapConversationMessages(
+  messages: ConversationMessage[],
+): ChatMessage[] {
+  return messages.map((message) => ({
+    id: message.message_id,
+    role: message.role,
+    content: message.content,
+    status: 'sent',
+    createdAt: message.created_at,
+    mode: message.mode ?? undefined,
+    sources:
+      message.role === 'assistant' ? mapSources(message.sources) : undefined,
+  }))
+}

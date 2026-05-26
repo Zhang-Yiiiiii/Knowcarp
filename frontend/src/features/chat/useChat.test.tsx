@@ -323,6 +323,38 @@ describe('useChat', () => {
     expect(result.current.conversationId).toBeNull()
   })
 
+  it('hydrateConversation 用历史消息替换当前线程', () => {
+    const { result } = renderHook(() => useChat(options))
+
+    act(() => {
+      result.current.hydrateConversation('conv-history', [
+        {
+          id: 'msg-user-1',
+          role: 'user',
+          content: '图书馆几点关门？',
+          status: 'sent',
+          createdAt: '2026-05-21T00:00:00Z',
+        },
+        {
+          id: 'msg-asst-1',
+          role: 'assistant',
+          content: '图书馆借阅区开放到 22:00。',
+          status: 'sent',
+          createdAt: '2026-05-21T00:00:01Z',
+          mode: 'rag+llm',
+          sources: [],
+        },
+      ])
+    })
+
+    expect(result.current.conversationId).toBe('conv-history')
+    expect(result.current.messages).toHaveLength(2)
+    expect(result.current.messages[1]).toMatchObject({
+      role: 'assistant',
+      content: '图书馆借阅区开放到 22:00。',
+    })
+  })
+
   it('把后端 grounding 映射为 camelCase 挂到 assistant 消息', async () => {
     vi.stubGlobal(
       'fetch',

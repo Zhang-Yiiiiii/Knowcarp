@@ -1,15 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import userEvent from '@testing-library/user-event'
 import { ChatPage } from './ChatPage'
-import { SETTINGS_STORAGE_KEY } from '../features/settings/settingsStore'
+import {
+  resetSettingsStore,
+  SETTINGS_STORAGE_KEY,
+} from '../features/settings/settingsStore'
 
 beforeEach(() => {
   localStorage.clear()
+  resetSettingsStore()
 })
 
 afterEach(() => {
+  resetSettingsStore()
   vi.unstubAllGlobals()
 })
 
@@ -19,6 +24,24 @@ function renderChatPage(path = '/chat') {
       <ChatPage />
     </MemoryRouter>,
   )
+}
+
+function getChatSection() {
+  return screen.getByRole('region', { name: '聊天' })
+}
+
+function getSidebar() {
+  return screen.getByRole('complementary', { name: '历史会话' })
+}
+
+async function findTextInChat(text: string | RegExp) {
+  const elements = await screen.findAllByText(text)
+  const chatSection = getChatSection()
+  const match = elements.find((element) => chatSection.contains(element))
+  if (!match) {
+    throw new Error(`聊天主区未找到文本：${String(text)}`)
+  }
+  return match
 }
 
 function createTextStream(chunks: string[]): ReadableStream<Uint8Array> {
@@ -65,19 +88,206 @@ const EMPTY_LEADERBOARD_RESPONSE = {
   }),
 }
 
+function createJsonResponse(payload: unknown) {
+  return {
+    ok: true,
+    status: 200,
+    json: async () => payload,
+  }
+}
+
+function createNoContentResponse() {
+  return {
+    ok: true,
+    status: 204,
+    json: async () => undefined,
+  }
+}
+
+function createConversationFixtures() {
+  return {
+    items: [
+      {
+        conversation_id: 'conv-1',
+        user_id: 'web-1',
+        knowledge_base_id: 'campus_knowledge',
+        title: '图书馆几点关门？',
+        created_at: '2026-05-21T00:00:00Z',
+        updated_at: '2026-05-21T00:01:00Z',
+        last_message_at: '2026-05-21T00:01:00Z',
+        last_message_preview: '图书馆借阅区开放到 22:00。',
+        message_count: 2,
+      },
+      {
+        conversation_id: 'conv-2',
+        user_id: 'web-1',
+        knowledge_base_id: 'campus_knowledge',
+        title: '食堂几点关门？',
+        created_at: '2026-05-22T00:00:00Z',
+        updated_at: '2026-05-22T00:01:00Z',
+        last_message_at: '2026-05-22T00:01:00Z',
+        last_message_preview: '大学城食堂通常到 21:30。',
+        message_count: 2,
+      },
+    ],
+    details: {
+      'conv-1': {
+        conversation_id: 'conv-1',
+        user_id: 'web-1',
+        knowledge_base_id: 'campus_knowledge',
+        title: '图书馆几点关门？',
+        created_at: '2026-05-21T00:00:00Z',
+        updated_at: '2026-05-21T00:01:00Z',
+        messages: [
+          {
+            message_id: 'msg-user-1',
+            role: 'user',
+            content: '图书馆几点关门？',
+            created_at: '2026-05-21T00:00:00Z',
+            parent_message_id: null,
+            mode: null,
+            sources: [],
+          },
+          {
+            message_id: 'msg-asst-1',
+            role: 'assistant',
+            content: '图书馆借阅区开放到 22:00。',
+            created_at: '2026-05-21T00:00:01Z',
+            parent_message_id: 'msg-user-1',
+            mode: 'rag+llm',
+            sources: [],
+          },
+        ],
+      },
+      'conv-2': {
+        conversation_id: 'conv-2',
+        user_id: 'web-1',
+        knowledge_base_id: 'campus_knowledge',
+        title: '食堂几点关门？',
+        created_at: '2026-05-22T00:00:00Z',
+        updated_at: '2026-05-22T00:01:00Z',
+        messages: [
+          {
+            message_id: 'msg-user-2',
+            role: 'user',
+            content: '食堂几点关门？',
+            created_at: '2026-05-22T00:00:00Z',
+            parent_message_id: null,
+            mode: null,
+            sources: [],
+          },
+          {
+            message_id: 'msg-asst-2',
+            role: 'assistant',
+            content: '大学城食堂通常到 21:30。',
+            created_at: '2026-05-22T00:00:01Z',
+            parent_message_id: 'msg-user-2',
+            mode: 'rag+llm',
+            sources: [],
+          },
+        ],
+      },
+    },
+  }
+}
+
+function createChatPageFetchMock(options?: {
+  chatResponse?: Record<string, unknown>
+  streamResponse?: ReadableStream<Uint8Array>
+}) {
+  const fixtures = createConversationFixtures()
+
+  return vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+    const requestUrl = new URL(url)
+    const { pathname, searchParams } = requestUrl
+    const method = init?.method ?? 'GET'
+
+    if (pathname === '/reco/leaderboard') {
+      return Promise.resolve(EMPTY_LEADERBOARD_RESPONSE)
+    }
+
+    if (pathname === '/chat/conversations' && method === 'GET') {
+      const query = searchParams.get('q')?.trim() ?? ''
+      const items = query
+        ? fixtures.items.filter(
+            (item) =>
+              item.title.includes(query) ||
+              item.last_message_preview.includes(query),
+          )
+        : fixtures.items
+      return Promise.resolve(createJsonResponse({ items }))
+    }
+
+    if (
+      pathname.startsWith('/chat/conversations/') &&
+      pathname.endsWith('/messages') &&
+      method === 'GET'
+    ) {
+      const conversationId = pathname.split('/')[3]
+      return Promise.resolve(
+        createJsonResponse(
+          fixtures.details[conversationId as keyof typeof fixtures.details],
+        ),
+      )
+    }
+
+    if (
+      pathname.startsWith('/chat/conversations/') &&
+      !pathname.endsWith('/messages') &&
+      method === 'DELETE'
+    ) {
+      const conversationId = pathname.split('/')[3]
+      fixtures.items = fixtures.items.filter(
+        (item) => item.conversation_id !== conversationId,
+      )
+      delete fixtures.details[conversationId as keyof typeof fixtures.details]
+      return Promise.resolve(createNoContentResponse())
+    }
+
+    if (pathname === '/chat/messages/stream') {
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        body: options?.streamResponse,
+      })
+    }
+
+    if (pathname === '/chat/messages' && method === 'POST') {
+      return Promise.resolve(
+        createJsonResponse(
+          options?.chatResponse ?? {
+            conversation_id: 'conv-3',
+            message: {
+              message_id: 'a-3',
+              role: 'assistant',
+              content: '图书馆借阅区开放到 22:00。',
+              created_at: '2026-05-21T00:00:00Z',
+              parent_message_id: 'u-1',
+            },
+            mode: 'rag+llm',
+            knowledge_base_id: 'campus_knowledge',
+            sources: [],
+            finish_reason: 'stop',
+          },
+        ),
+      )
+    }
+
+    return Promise.resolve(EMPTY_LEADERBOARD_RESPONSE)
+  })
+}
+
 describe('ChatPage', () => {
   it('初始展示空状态引导语', () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue(EMPTY_LEADERBOARD_RESPONSE),
-    )
+    vi.stubGlobal('fetch', createChatPageFetchMock())
     renderChatPage()
 
     expect(screen.getByText(/你好，我是博学小鲤/)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '最近的校园问答' })).toBeInTheDocument()
   })
 
   it('从 draft query 参数预填输入框且不会自动发送', () => {
-    const fetchMock = vi.fn().mockResolvedValue(EMPTY_LEADERBOARD_RESPONSE)
+    const fetchMock = createChatPageFetchMock()
     vi.stubGlobal('fetch', fetchMock)
 
     renderChatPage(
@@ -94,42 +304,15 @@ describe('ChatPage', () => {
   })
 
   it('发送问题后展示用户消息与 assistant 回复', async () => {
-    const chatResponse = {
-      ok: true,
-      status: 200,
-      json: async () => ({
-        conversation_id: 'conv-1',
-        message: {
-          message_id: 'a-1',
-          role: 'assistant',
-          content: '图书馆借阅区开放到 22:00。',
-          created_at: '2026-05-21T00:00:00Z',
-          parent_message_id: 'u-1',
-        },
-        mode: 'rag+llm',
-        knowledge_base_id: 'campus_knowledge',
-        sources: [],
-        finish_reason: 'stop',
-      }),
-    }
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockImplementation((url: string) =>
-        Promise.resolve(
-          url.includes('/reco/leaderboard') ? EMPTY_LEADERBOARD_RESPONSE : chatResponse,
-        ),
-      ),
-    )
+    vi.stubGlobal('fetch', createChatPageFetchMock())
     const user = userEvent.setup()
     renderChatPage()
 
     await user.type(screen.getByLabelText('消息输入框'), '图书馆几点关门？')
     await user.click(screen.getByRole('button', { name: '发送' }))
 
-    expect(
-      await screen.findByText('图书馆借阅区开放到 22:00。'),
-    ).toBeInTheDocument()
-    expect(screen.getByText('图书馆几点关门？')).toBeInTheDocument()
+    expect(await findTextInChat('图书馆借阅区开放到 22:00。')).toBeInTheDocument()
+    expect(await findTextInChat('图书馆几点关门？')).toBeInTheDocument()
   })
 
   it('开启聊天流式输出后走流式接口并展示回答', async () => {
@@ -137,32 +320,24 @@ describe('ChatPage', () => {
       SETTINGS_STORAGE_KEY,
       JSON.stringify({ chatStreamEnabled: true }),
     )
-    const fetchMock = vi.fn().mockImplementation((url: string) => {
-      if (url.includes('/reco/leaderboard')) {
-        return Promise.resolve(EMPTY_LEADERBOARD_RESPONSE)
-      }
-
-      return Promise.resolve({
-        ok: true,
-        status: 200,
-        body: createTextStream([
-          'event: conversation.started\n',
-          'data: {"conversation_id":"conv-1","user_message_id":"u-1",',
-          '"assistant_message_id":"a-1","knowledge_base_id":"campus_knowledge","mode":"rag+llm"}\n\n',
-          'event: message.status\n',
-          'data: {"conversation_id":"conv-1","message_id":"a-1",',
-          '"phase":"responding","label":"正在组织回答"}\n\n',
-          'event: message.delta\n',
-          'data: {"conversation_id":"conv-1","message_id":"a-1",',
-          '"delta":"图书馆借阅区开放到 22:00。"}\n\n',
-          'event: message.completed\n',
-          'data: {"conversation_id":"conv-1","message":{"message_id":"a-1",',
-          '"role":"assistant","content":"图书馆借阅区开放到 22:00。",',
-          '"created_at":"2026-05-21T00:00:00Z","parent_message_id":"u-1"},',
-          '"mode":"rag+llm","knowledge_base_id":"campus_knowledge",',
-          '"sources":[],"finish_reason":"stop"}\n\n',
-        ]),
-      })
+    const fetchMock = createChatPageFetchMock({
+      streamResponse: createTextStream([
+        'event: conversation.started\n',
+        'data: {"conversation_id":"conv-1","user_message_id":"u-1",',
+        '"assistant_message_id":"a-1","knowledge_base_id":"campus_knowledge","mode":"rag+llm"}\n\n',
+        'event: message.status\n',
+        'data: {"conversation_id":"conv-1","message_id":"a-1",',
+        '"phase":"responding","label":"正在组织回答"}\n\n',
+        'event: message.delta\n',
+        'data: {"conversation_id":"conv-1","message_id":"a-1",',
+        '"delta":"图书馆借阅区开放到 22:00。"}\n\n',
+        'event: message.completed\n',
+        'data: {"conversation_id":"conv-1","message":{"message_id":"a-1",',
+        '"role":"assistant","content":"图书馆借阅区开放到 22:00。",',
+        '"created_at":"2026-05-21T00:00:00Z","parent_message_id":"u-1"},',
+        '"mode":"rag+llm","knowledge_base_id":"campus_knowledge",',
+        '"sources":[],"finish_reason":"stop"}\n\n',
+      ]),
     })
     vi.stubGlobal('fetch', fetchMock)
     const user = userEvent.setup()
@@ -171,9 +346,7 @@ describe('ChatPage', () => {
     await user.type(screen.getByLabelText('消息输入框'), '图书馆几点关门？')
     await user.click(screen.getByRole('button', { name: '发送' }))
 
-    expect(
-      await screen.findByText('图书馆借阅区开放到 22:00。'),
-    ).toBeInTheDocument()
+    expect(await findTextInChat('图书馆借阅区开放到 22:00。')).toBeInTheDocument()
     expect(
       fetchMock.mock.calls.some(([url]) =>
         String(url).includes('/chat/messages/stream'),
@@ -195,17 +368,7 @@ describe('ChatPage', () => {
     const controlled = createControlledTextStream()
     vi.stubGlobal(
       'fetch',
-      vi.fn().mockImplementation((url: string) =>
-        Promise.resolve(
-          url.includes('/reco/leaderboard')
-            ? EMPTY_LEADERBOARD_RESPONSE
-            : {
-                ok: true,
-                status: 200,
-                body: controlled.stream,
-              },
-        ),
-      ),
+      createChatPageFetchMock({ streamResponse: controlled.stream }),
     )
     const user = userEvent.setup()
     renderChatPage()
@@ -223,7 +386,7 @@ describe('ChatPage', () => {
       'data: {"conversation_id":"conv-1","message_id":"a-1","phase":"retrieving","label":"正在检索知识库"}\n\n',
     )
 
-    expect(await screen.findByText('正在检索知识库')).toBeInTheDocument()
+    expect(await findTextInChat('正在检索知识库')).toBeInTheDocument()
 
     controlled.push('event: message.status\n')
     controlled.push(
@@ -231,7 +394,7 @@ describe('ChatPage', () => {
     )
 
     expect(
-      await screen.findByText('正在调用工具 · retrieve_campus_knowledge'),
+      await findTextInChat('正在调用工具 · retrieve_campus_knowledge'),
     ).toBeInTheDocument()
 
     controlled.push('event: message.status\n')
@@ -257,22 +420,27 @@ describe('ChatPage', () => {
   it('点击排行榜条目会把样例问题预填到输入框', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: async () => ({
-          window: 'daily',
-          data_source: 'real',
-          computed_at: null,
-          items: [
-            {
-              rank: 1,
-              representative: '图书馆关门时间',
-              count: 5,
-              sample_question: '图书馆几点关门？',
-            },
-          ],
-        }),
+      vi.fn().mockImplementation((url: string) => {
+        if (url.includes('/reco/leaderboard')) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({
+              window: 'daily',
+              data_source: 'real',
+              computed_at: null,
+              items: [
+                {
+                  rank: 1,
+                  representative: '图书馆关门时间',
+                  count: 5,
+                  sample_question: '图书馆几点关门？',
+                },
+              ],
+            }),
+          })
+        }
+        return Promise.resolve(createJsonResponse({ items: createConversationFixtures().items }))
       }),
     )
     const user = userEvent.setup()
@@ -283,5 +451,61 @@ describe('ChatPage', () => {
 
     const input = screen.getByLabelText<HTMLTextAreaElement>('消息输入框')
     expect(input.value).toBe('图书馆几点关门？')
+  })
+
+  it('点击左侧历史会话会加载该会话消息', async () => {
+    vi.stubGlobal('fetch', createChatPageFetchMock())
+    const user = userEvent.setup()
+    renderChatPage()
+
+    await user.click(await within(getSidebar()).findByText('图书馆几点关门？'))
+
+    expect(await findTextInChat('图书馆借阅区开放到 22:00。')).toBeInTheDocument()
+  })
+
+  it('搜索会话时会带上 q 查询参数', async () => {
+    const fetchMock = createChatPageFetchMock()
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+    renderChatPage()
+
+    await user.type(screen.getByLabelText('搜索会话'), '图书馆')
+
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(([url]) =>
+          String(url).includes('/chat/conversations') &&
+          String(url).includes('q=%E5%9B%BE%E4%B9%A6%E9%A6%86'),
+        ),
+      ).toBe(true)
+    })
+  })
+
+  it('点击侧栏新对话会清空当前线程但保留历史列表', async () => {
+    vi.stubGlobal('fetch', createChatPageFetchMock())
+    const user = userEvent.setup()
+    renderChatPage('/chat?conversation_id=conv-1')
+
+    expect(await findTextInChat('图书馆借阅区开放到 22:00。')).toBeInTheDocument()
+
+    await user.click(within(getSidebar()).getByRole('button', { name: '新对话' }))
+
+    expect(await screen.findByText(/你好，我是博学小鲤/)).toBeInTheDocument()
+    expect(within(getSidebar()).getByText('图书馆几点关门？')).toBeInTheDocument()
+  })
+
+  it('删除当前会话后会从侧栏移除并回到空白线程', async () => {
+    vi.stubGlobal('fetch', createChatPageFetchMock())
+    const user = userEvent.setup()
+    renderChatPage('/chat?conversation_id=conv-1')
+
+    expect(await findTextInChat('图书馆借阅区开放到 22:00。')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '删除会话 图书馆几点关门？' }))
+
+    await waitFor(() => {
+      expect(within(getSidebar()).queryByText('图书馆几点关门？')).not.toBeInTheDocument()
+    })
+    expect(await screen.findByText(/你好，我是博学小鲤/)).toBeInTheDocument()
   })
 })

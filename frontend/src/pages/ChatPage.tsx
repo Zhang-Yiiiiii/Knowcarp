@@ -3,9 +3,10 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { ChatSessionSidebar } from '../features/chat/ChatSessionSidebar'
 import { ChatInput } from '../features/chat/ChatInput'
 import { MessageList } from '../features/chat/MessageList'
-import { useChat } from '../features/chat/useChat'
+import { useChatWorkspace } from '../features/chat/useChatWorkspace'
 import type { ChatMessage, ContributionSuggestion } from '../features/chat/types'
 import { ContributionCard } from '../features/contribution/ContributionCard'
 import { LeaderboardPanel } from '../features/leaderboard/LeaderboardPanel'
@@ -33,15 +34,35 @@ function findContributionContext(messages: ChatMessage[]): ContributionContext |
 }
 
 export function ChatPage() {
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const draft = searchParams.get('draft') ?? ''
   const { settings } = useSettings()
-  const { messages, isSending, error, send, reset } = useChat({
+  const {
+    messages,
+    isSending,
+    chatError,
+    send,
+    startNewConversation,
+    activeConversationId,
+    isLoadingConversation,
+    conversationLoadError,
+    conversations,
+    conversationSearchText,
+    setConversationSearchText,
+    isLoadingConversations,
+    conversationListError,
+    deletingConversationId,
+    openConversation,
+    deleteConversationById,
+  } = useChatWorkspace({
     apiBaseUrl: settings.apiBaseUrl,
     enableStreaming: settings.chatStreamEnabled,
     userId: settings.userId,
+    searchParams,
+    setSearchParams,
   })
   const bodyRef = useRef<HTMLDivElement>(null)
+  const error = chatError ?? conversationLoadError
   const lastMessage = messages[messages.length - 1]
   const lastMessageKey = lastMessage
     ? `${messages.length}:${lastMessage.id}:${lastMessage.content.length}:${lastMessage.status}:${lastMessage.activity?.phase ?? ''}:${lastMessage.activity?.label ?? ''}`
@@ -78,6 +99,22 @@ export function ChatPage() {
 
   return (
     <div className="chat-shell">
+      <ChatSessionSidebar
+        conversations={conversations}
+        activeConversationId={activeConversationId}
+        searchText={conversationSearchText}
+        isLoading={isLoadingConversations}
+        error={conversationListError}
+        deletingConversationId={deletingConversationId}
+        disabled={isSending || isLoadingConversation}
+        onSearchTextChange={setConversationSearchText}
+        onStartNewConversation={startNewConversation}
+        onOpenConversation={openConversation}
+        onDeleteConversation={(conversationId) => {
+          void deleteConversationById(conversationId)
+        }}
+      />
+
       <section className="page chat-main" aria-label="聊天">
         <header className="page-header">
           <div>
@@ -87,19 +124,27 @@ export function ChatPage() {
           <button
             className="ghost-button"
             type="button"
-            onClick={reset}
-            disabled={isSending || (messages.length === 0 && !error)}
+            onClick={startNewConversation}
+            disabled={
+              isSending ||
+              isLoadingConversation ||
+              (activeConversationId === null && messages.length === 0 && !error)
+            }
           >
             新对话
           </button>
         </header>
 
         <div className="chat-body" ref={bodyRef}>
-          <MessageList
-            messages={messages}
-            isSending={isSending}
-            onSuggestionClick={send}
-          />
+          {isLoadingConversation && messages.length === 0 ? (
+            <p className="chat-loading">正在加载会话…</p>
+          ) : (
+            <MessageList
+              messages={messages}
+              isSending={isSending}
+              onSuggestionClick={send}
+            />
+          )}
           {contribution &&
           !isSending &&
           contribution.assistantId !== dismissedAssistantId ? (
@@ -118,7 +163,11 @@ export function ChatPage() {
           </p>
         )}
 
-        <ChatInput disabled={isSending} onSend={send} prefill={prefill} />
+        <ChatInput
+          disabled={isSending || isLoadingConversation}
+          onSend={send}
+          prefill={prefill}
+        />
       </section>
 
       <LeaderboardPanel
