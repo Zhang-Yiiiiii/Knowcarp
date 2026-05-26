@@ -11,8 +11,6 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.api.dependencies import PaginationParams, get_current_admin
-from app.persistence.user_store import UserRow
 from app.api.dependencies import (
     PaginationParams,
     get_current_admin,
@@ -85,7 +83,6 @@ def _make_id() -> str:
 @router.post("/entries", response_model=KnowledgeEntryItem)
 def create_entry(
     body: KnowledgeEntryCreate,
-    admin: UserRow = Depends(get_current_admin),
     admin: dict = Depends(get_current_admin),
     store=Depends(get_knowledge_store),
     ingestor=Depends(get_knowledge_ingestor),
@@ -97,7 +94,7 @@ def create_entry(
         keywords=body.keywords,
         source=body.source,
         status="approved" if body.source == "admin" else "pending",
-        created_by=admin.username,
+        created_by=admin.get("sub"),
     )
     if entry.status == "approved":
         ingestor.ingest_entry(entry)  # 管理员直接新增的也立刻进检索
@@ -109,7 +106,6 @@ def list_entries(
     pagination: PaginationParams = Depends(),
     status: str | None = None,
     source: str | None = None,
-    admin: UserRow = Depends(get_current_admin),
     admin: dict = Depends(get_current_admin),
     store=Depends(get_knowledge_store),
 ) -> KnowledgeEntryListResponse:
@@ -130,7 +126,6 @@ def list_entries(
 @router.get("/entries/{entry_id}", response_model=KnowledgeEntryItem)
 def get_entry(
     entry_id: str,
-    admin: UserRow = Depends(get_current_admin),
     admin: dict = Depends(get_current_admin),
     store=Depends(get_knowledge_store),
 ) -> KnowledgeEntryItem:
@@ -144,7 +139,6 @@ def get_entry(
 def update_entry(
     entry_id: str,
     body: KnowledgeEntryUpdate,
-    admin: UserRow = Depends(get_current_admin),
     admin: dict = Depends(get_current_admin),
     store=Depends(get_knowledge_store),
 ) -> KnowledgeEntryItem:
@@ -164,7 +158,6 @@ def update_entry(
 @router.delete("/entries/{entry_id}")
 def delete_entry(
     entry_id: str,
-    admin: UserRow = Depends(get_current_admin),
     admin: dict = Depends(get_current_admin),
     store=Depends(get_knowledge_store),
 ) -> dict:
@@ -179,7 +172,6 @@ def delete_entry(
 @router.get("/review-queue", response_model=KnowledgeEntryListResponse)
 def list_review_queue(
     pagination: PaginationParams = Depends(),
-    admin: UserRow = Depends(get_current_admin),
     admin: dict = Depends(get_current_admin),
     store=Depends(get_knowledge_store),
 ) -> KnowledgeEntryListResponse:
@@ -199,7 +191,6 @@ def list_review_queue(
 @router.post("/entries/{entry_id}/approve", response_model=KnowledgeEntryItem)
 def approve_entry(
     entry_id: str,
-    admin: UserRow = Depends(get_current_admin),
     body: ApproveAction = ApproveAction(),
     admin: dict = Depends(get_current_admin),
     store=Depends(get_knowledge_store),
@@ -215,7 +206,7 @@ def approve_entry(
     updated = store.update(
         entry_id,
         status="approved",
-        reviewed_by=admin.username,
+        reviewed_by=admin.get("sub"),
         reviewed_at=now.isoformat(),
     )
     ingestor.ingest_entry(updated)  # 通过即入库：增量插入索引 + 帖子来源标记终态
@@ -229,7 +220,6 @@ def approve_entry(
 def reject_entry(
     entry_id: str,
     body: ReviewAction,
-    admin: UserRow = Depends(get_current_admin),
     admin: dict = Depends(get_current_admin),
     store=Depends(get_knowledge_store),
 ) -> KnowledgeEntryItem:
@@ -242,7 +232,7 @@ def reject_entry(
     updated = store.update(
         entry_id,
         status="rejected",
-        reviewed_by=admin.username,
+        reviewed_by=admin.get("sub"),
         reviewed_at=now.isoformat(),
         reject_reason=body.reason,
     )

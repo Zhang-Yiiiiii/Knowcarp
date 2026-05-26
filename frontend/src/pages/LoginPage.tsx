@@ -1,14 +1,16 @@
-// 登录页 — 用户和管理员共用
-// Ref: ant-design/pro-components LoginForm 布局
+// 管理员登录页：独立页面，不套用 MainLayout（无导航栏）
 
 import { useState } from 'react'
-import { Link, Navigate, useNavigate } from 'react-router-dom'
+import { Navigate, useNavigate } from 'react-router-dom'
+import { loginApi } from '../api/authApi'
 import { ApiError } from '../api/client'
 import { KoiMark } from '../components/icons'
 import { useAuth } from '../features/auth/useAuth'
+import { useSettings } from '../features/settings/useSettings'
 
 export function LoginPage() {
   const { isAuthenticated, login } = useAuth()
+  const { settings } = useSettings()
   const navigate = useNavigate()
 
   const [username, setUsername] = useState('')
@@ -16,6 +18,7 @@ export function LoginPage() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
 
+  // 已登录则直接跳转
   if (isAuthenticated) {
     return <Navigate to="/chat" replace />
   }
@@ -31,7 +34,11 @@ export function LoginPage() {
 
     setLoading(true)
     try {
-      await login(username.trim(), password)
+      const resp = await loginApi(settings.apiBaseUrl, username.trim(), password)
+      const payload = parseJwtPayload(resp.access_token)
+      const uname = (payload.sub as string) ?? username.trim()
+      const role = (payload.role as string) ?? 'admin'
+      login(resp.access_token, uname, role)
       navigate('/chat', { replace: true })
     } catch (err) {
       if (err instanceof ApiError) {
@@ -52,7 +59,7 @@ export function LoginPage() {
             <KoiMark />
           </span>
           <h1>博学小鲤</h1>
-          <p>欢迎回来</p>
+          <p>管理员登录</p>
         </div>
 
         <form className="login-form" onSubmit={handleSubmit}>
@@ -81,16 +88,27 @@ export function LoginPage() {
             />
           </label>
 
-          <button type="submit" className="login-submit" disabled={loading}>
+          <button
+            type="submit"
+            className="login-submit"
+            disabled={loading}
+          >
             {loading ? '登录中…' : '登 录'}
           </button>
         </form>
-
-        <div className="login-footer">
-          没有账户？
-          <Link to="/register" className="login-link">立即注册</Link>
-        </div>
       </div>
     </div>
   )
+}
+
+/** 不验签仅解码 JWT payload，用于快速获取 username/role。 */
+function parseJwtPayload(token: string): Record<string, unknown> {
+  try {
+    const base64Url = token.split('.')[1]
+    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/')
+    const json = atob(base64)
+    return JSON.parse(json) as Record<string, unknown>
+  } catch {
+    return {}
+  }
 }

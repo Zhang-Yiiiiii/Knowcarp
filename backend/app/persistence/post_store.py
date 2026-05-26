@@ -1130,47 +1130,21 @@ class PostStore:
         )
 
     def _author_name_for_user(self, user_id: str) -> str:
-        """Look up the display name from the users table; fall back to raw user_id."""
+        """Derive a stable display name until real user profiles exist."""
 
         normalized = user_id.strip()
-        if not normalized:
-            return "校园同学"
-
-        # Try to resolve from users table (user_id is the string form of the PK)
-        try:
-            uid = int(normalized)
-        except (ValueError, TypeError):
-            return normalized  # legacy free-text user_id — keep as-is
-
-        try:
-            from app.persistence.user_store import user_store
-
-            user = user_store.get_by_id(uid)
-            if user is not None:
-                return user.display_name or user.username
-        except Exception:
-            pass  # DB not ready or other error — use raw value
-
-        return normalized
+        return normalized if normalized else "校园同学"
 
     def _row_to_post(self, row: Row) -> PostRecord:
         """Convert one database row into a post record."""
-
-        author_user_id = str(row["author_user_id"]) if row["author_user_id"] is not None else None
-        stored_name = str(row["author_name"])
-        # Try live resolution for stored numeric IDs
-        if author_user_id is not None:
-            resolved = self._author_name_for_user(author_user_id)
-        else:
-            resolved = stored_name
 
         return PostRecord(
             post_id=str(row["post_id"]),
             board=str(row["board"]),
             title=str(row["title"]),
             content=str(row["content"]),
-            author_name=resolved if resolved != author_user_id else stored_name,
-            author_user_id=author_user_id,
+            author_name=str(row["author_name"]),
+            author_user_id=str(row["author_user_id"]) if row["author_user_id"] is not None else None,
             created_at=str(row["created_at"]),
             like_count=int(row["like_count"]),
             comment_count=int(row["comment_count"]),

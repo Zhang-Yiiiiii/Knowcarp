@@ -47,7 +47,7 @@ export function isFrontendDevServerUrl(url: URL): boolean {
 export function createDefaultSettings(): AppSettings {
   return {
     apiBaseUrl: DEFAULT_API_BASE_URL,
-    userId: generateId('游客'),
+    userId: generateId('web'),
     chatStreamEnabled: false,
     theme: 'light',
     accent: 'koi',
