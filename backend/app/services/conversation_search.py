@@ -16,7 +16,7 @@ from app.utils.text_utils import truncate_text
 
 _DEFAULT_SEMANTIC_THRESHOLD = 0.2
 _MAX_SEARCH_TEXT_LENGTH = 800
-_MIN_CANDIDATES = 40
+_MIN_CANDIDATES = 30
 _MAX_CANDIDATES = 200
 _CANDIDATE_MULTIPLIER = 8
 
@@ -74,8 +74,7 @@ class ConversationSearchService:
         """Rank candidate conversations by hybrid relevance."""
 
         searchable_texts = [
-            self._build_searchable_text(candidate)
-            for candidate in candidates
+            self._build_searchable_text(candidate) for candidate in candidates
         ]
         semantic_scores = self._score_semantic_similarity(query, searchable_texts)
         ranked_items: list[

@@ -306,8 +306,7 @@ class ConversationStore:
                 return []
 
             conversation_ids = [
-                str(row["conversation_id"])
-                for row in conversation_rows
+                str(row["conversation_id"]) for row in conversation_rows
             ]
             placeholders = ", ".join("?" for _ in conversation_ids)
             message_rows = connection.execute(
@@ -321,8 +320,7 @@ class ConversationStore:
             ).fetchall()
 
         message_contents_by_conversation = {
-            conversation_id: []
-            for conversation_id in conversation_ids
+            conversation_id: [] for conversation_id in conversation_ids
         }
         for row in message_rows:
             conversation_id = str(row["conversation_id"])
@@ -336,7 +334,7 @@ class ConversationStore:
                 message_contents=tuple(
                     message_contents_by_conversation[
                         str(row["conversation_id"])
-                    ]
+                        ]
                 ),
             )
             for row in conversation_rows

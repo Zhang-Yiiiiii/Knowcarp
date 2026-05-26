@@ -10,7 +10,7 @@ from app.llm.llm_client import LLMClient
 from app.utils.text_utils import truncate_text
 
 _MAX_TITLE_LENGTH = 20
-_WRAPPING_QUOTES = '"\'《》「」『』“”‘’'
+_WRAPPING_QUOTES = "\"'《》「」『』“”‘’"
 _TITLE_PROMPT = """你是校园问答系统的会话标题生成器。请根据用户的第一条提问，生成一个简洁、自然、适合作为会话列表标题的中文短标题。
 
 输出要求：
