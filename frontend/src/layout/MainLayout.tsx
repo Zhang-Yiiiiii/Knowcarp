@@ -1,14 +1,15 @@
-// 主界面骨架：顶部导航栏（品牌 + 板块切换 + 主题切换）+ 下方内容区。
+// 主界面骨架：顶部导航栏（品牌 + 板块切换 + 用户菜单 + 主题切换）+ 下方内容区。
 
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { boards } from '../boards'
-import { AdminIcon, KoiMark, MoonIcon, SunIcon } from '../components/icons'
+import { KoiMark, MoonIcon, SunIcon } from '../components/icons'
+import { UserMenu } from '../components/UserMenu'
 import { useAuth } from '../features/auth/useAuth'
 import { useSettings } from '../features/settings/useSettings'
 
 export function MainLayout() {
   const { settings, updateSettings } = useSettings()
-  const { isAdmin, logout } = useAuth()
+  const { isAuthenticated } = useAuth()
   const isDark = settings.theme === 'dark'
   const navigate = useNavigate()
 
@@ -41,15 +42,15 @@ export function MainLayout() {
         </nav>
 
         <div className="app-header-actions">
-          {isAdmin && (
+          {isAuthenticated ? (
+            <UserMenu />
+          ) : (
             <button
-              className="theme-toggle"
+              className="login-btn"
               type="button"
-              aria-label="管理员后台"
-              title="管理员后台"
-              onClick={() => navigate('/admin')}
+              onClick={() => navigate('/login')}
             >
-              <AdminIcon />
+              登录
             </button>
           )}
 
@@ -61,16 +62,6 @@ export function MainLayout() {
           >
             {isDark ? <SunIcon /> : <MoonIcon />}
           </button>
-
-          {isAdmin && (
-            <button
-              className="logout-btn"
-              type="button"
-              onClick={() => { logout(); navigate('/chat', { replace: true }) }}
-            >
-              退出
-            </button>
-          )}
         </div>
       </header>
 

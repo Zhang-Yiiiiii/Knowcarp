@@ -1,46 +1,50 @@
-// 认证状态管理：JWT token 持久化 + 响应式 store（useSyncExternalStore）。
-// 参考 FastAPI 官方文档 JWT 模式：https://fastapi.tiangolo.com/tutorial/security/oauth2-jwt/
+// 认证状态管理：JWT + 完整用户对象，useSyncExternalStore 响应式。
+// Ref: LobeChat LobeUser 数据结构 + Auth Slice 接口
 
 const AUTH_STORAGE_KEY = 'knowcarp.auth'
 
-export interface AuthState {
-  token: string | null
-  username: string | null
-  role: string | null
+// ---- 类型 (对齐 LobeChat LobeUser) ----
+
+export interface User {
+  id: number
+  username: string
+  displayName: string
+  avatar: string
+  role: 'user' | 'admin'
+  createdAt: string
 }
 
-/** 从 localStorage 读取认证快照，不可用时返回空状态。 */
-function loadAuthState(): AuthState {
+export interface AuthState {
+  token: string | null
+  user: User | null
+}
+
+// ---- 持久化 ----
+
+function loadState(): AuthState {
   try {
     const raw = localStorage.getItem(AUTH_STORAGE_KEY)
     if (raw) {
       const parsed = JSON.parse(raw) as AuthState
-      if (parsed.token) return parsed
+      if (parsed.token && parsed.user) return parsed
     }
-  } catch {
-    // 解析失败时清除损坏数据
-  }
-  return { token: null, username: null, role: null }
+  } catch { /* ignore corrupt data */ }
+  return { token: null, user: null }
 }
 
-/** 持久化认证状态到 localStorage。 */
-function saveAuthState(state: AuthState): void {
+function saveState(state: AuthState): void {
   try {
     localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(state))
-  } catch {
-    // localStorage 不可写时静默降级
-  }
+  } catch { /* silent */ }
 }
 
-// ---------- 响应式 store ----------
+// ---- 响应式 store (useSyncExternalStore 模式) ----
 
 let currentState: AuthState | null = null
 const listeners = new Set<() => void>()
 
 function ensureLoaded(): AuthState {
-  if (currentState === null) {
-    currentState = loadAuthState()
-  }
+  if (currentState === null) currentState = loadState()
   return currentState
 }
 
@@ -53,29 +57,38 @@ export function subscribeAuth(listener: () => void): () => void {
   return () => { listeners.delete(listener) }
 }
 
-/** 登录成功后写入 token 并通知订阅者。 */
-export function setAuth(token: string, username: string, role: string): void {
-  const state: AuthState = { token, username, role }
+// ---- 公开操作 (对齐 LobeChat Auth Slice: login / logout / updateUser) ----
+
+export function login(token: string, user: User): void {
+  const state: AuthState = { token, user }
   currentState = state
-  saveAuthState(state)
-  for (const listener of listeners) { listener() }
+  saveState(state)
+  for (const fn of listeners) fn()
 }
 
-/** 退出登录：清除 token 并通知订阅者。 */
-export function clearAuth(): void {
-  const state: AuthState = { token: null, username: null, role: null }
+export function logout(): void {
+  const state: AuthState = { token: null, user: null }
   currentState = state
-  saveAuthState(state)
-  for (const listener of listeners) { listener() }
+  saveState(state)
+  for (const fn of listeners) fn()
 }
 
-/** 测试隔离用：重置 store。 */
+/** 本地更新用户资料（无需重新登录）。 */
+export function updateUser(partial: Partial<User>): void {
+  if (!currentState?.user) return
+  currentState = {
+    ...currentState,
+    user: { ...currentState.user, ...partial },
+  }
+  saveState(currentState)
+  for (const fn of listeners) fn()
+}
+
+export function getToken(): string | null {
+  return ensureLoaded().token
+}
+
 export function resetAuthStore(): void {
   currentState = null
   listeners.clear()
-}
-
-/** 读取当前 token（非响应式，供 apiFetch 等调用）。 */
-export function getToken(): string | null {
-  return ensureLoaded().token
 }
