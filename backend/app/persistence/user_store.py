@@ -162,6 +162,7 @@ class UserStore:
         page_size: int = 20,
         search: str = "",
         status: str = "",
+        role: str = "",
     ) -> tuple[list[UserRow], int]:
         """Paginated user list with optional search and status filter."""
         conditions: list[str] = []
@@ -172,6 +173,9 @@ class UserStore:
         if status:
             conditions.append("status = ?")
             params.append(status)
+        if role:
+            conditions.append("role = ?")
+            params.append(role)
         where = (" WHERE " + " AND ".join(conditions)) if conditions else ""
         offset = (page - 1) * page_size
         self._ensure_schema()

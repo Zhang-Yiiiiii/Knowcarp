@@ -34,7 +34,7 @@ export function AdminPage() {
   const sidebar: SidebarItem[] = [
     { key: 'entries', label: '知识条目', icon: <BookIcon /> },
     { key: 'review', label: '审核队列', icon: <ClipboardIcon />, count: reviewEntries.total },
-    { key: 'users', label: '用户管理', icon: <UsersIcon />, count: adminUsers.total },
+    { key: 'users', label: '用户管理', icon: <UsersIcon /> },
     { key: 'crawler', label: '爬虫管理', icon: <ServerIcon /> },
   ]
 
@@ -143,6 +143,8 @@ export function AdminPage() {
             onSearch={adminUsers.onSearch}
             status={adminUsers.status}
             onStatusFilter={adminUsers.onStatusFilter}
+            role={adminUsers.role}
+            onRoleFilter={adminUsers.onRoleFilter}
             onPageChange={adminUsers.onPageChange}
             onSetRole={adminUsers.setRole}
             onDisable={adminUsers.disable}

@@ -17,13 +17,15 @@ export function useAdminUsers() {
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
+  const [role, setRoleFilter] = useState('')
   const pageSize = 10
 
   const load = useCallback(
-    async (p?: number, s?: string, st?: string) => {
+    async (p?: number, s?: string, st?: string, r?: string) => {
       const currentPage = p ?? page
       const currentSearch = s !== undefined ? s : search
       const currentStatus = st !== undefined ? st : status
+      const currentRole = r !== undefined ? r : role
       setLoading(true)
       setError('')
       try {
@@ -32,6 +34,7 @@ export function useAdminUsers() {
           page_size: pageSize,
           search: currentSearch || undefined,
           status: currentStatus || undefined,
+          role: currentRole || undefined,
         })
         setUsers(res.items)
         setTotal(res.total)
@@ -42,7 +45,7 @@ export function useAdminUsers() {
         setLoading(false)
       }
     },
-    [settings.apiBaseUrl, page, search, status],
+    [settings.apiBaseUrl, page, search, status, role],
   )
 
   useEffect(() => { load() }, []) // eslint-disable-line react-hooks/exhaustive-deps
@@ -54,18 +57,26 @@ export function useAdminUsers() {
       setSearch(value)
       if (searchTimer.current) clearTimeout(searchTimer.current)
       searchTimer.current = setTimeout(() => {
-        load(1, value, status)
+        load(1, value, status, role)
       }, 300)
     },
-    [load, status],
+    [load, status, role],
   )
 
   const onStatusFilter = useCallback(
     (value: string) => {
       setStatus(value)
-      load(1, search, value)
+      load(1, search, value, role)
     },
-    [load, search],
+    [load, search, role],
+  )
+
+  const onRoleFilter = useCallback(
+    (value: string) => {
+      setRoleFilter(value)
+      load(1, search, status, value)
+    },
+    [load, search, status],
   )
 
   const setRole = useCallback(
@@ -86,7 +97,7 @@ export function useAdminUsers() {
 
   return {
     users, total, page, pageSize, loading, error,
-    search, onSearch, status, onStatusFilter,
+    search, onSearch, status, onStatusFilter, role, onRoleFilter,
     onPageChange: (p: number) => load(p),
     setRole, disable, reload,
   } as const

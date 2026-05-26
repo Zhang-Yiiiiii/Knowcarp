@@ -28,14 +28,16 @@ def list_users(
     pagination: PaginationParams = Depends(),
     search: str = Query(default="", description="搜索用户名或显示名"),
     status: str = Query(default="", description="筛选 active / disabled"),
+    role: str = Query(default="", description="筛选 user / admin"),
     _admin: UserRow = Depends(get_current_admin),
 ) -> UserListResponse:
-    """Paginated user list with optional search and status filter (admin only)."""
+    """Paginated user list with optional search, status and role filters (admin only)."""
     items, total = user_store.list(
         page=pagination.page,
         page_size=pagination.page_size,
         search=search,
         status=status,
+        role=role,
     )
     return UserListResponse(
         items=[_row_to_public(u) for u in items],

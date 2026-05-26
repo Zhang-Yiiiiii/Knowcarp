@@ -104,11 +104,12 @@ export interface UserListResponse {
 
 export async function fetchUsers(
   baseUrl: string,
-  params?: { search?: string; status?: string; page?: number; page_size?: number },
+  params?: { search?: string; status?: string; role?: string; page?: number; page_size?: number },
 ): Promise<UserListResponse> {
   const qs = new URLSearchParams()
   if (params?.search) qs.set('search', params.search)
   if (params?.status) qs.set('status', params.status)
+  if (params?.role) qs.set('role', params.role)
   if (params?.page) qs.set('page', String(params.page))
   if (params?.page_size) qs.set('page_size', String(params.page_size))
   const path = `/admin/users${qs.toString() ? '?' + qs.toString() : ''}`
