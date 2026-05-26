@@ -541,6 +541,180 @@ data: {"detail":"错误信息"}
 - `count`：同人去重后的热度计数（同一用户重复问只计一次）。
 - `sample_question`：点击条目后填入聊天输入框的样例问题。
 
+### 3.12 认证 — 注册
+
+`POST /auth/register`
+
+请求体：
+
+```json
+{
+  "username": "string (2-50)",
+  "password": "string (6-100)",
+  "display_name": "string (optional, max 50)"
+}
+```
+
+响应 `201`：
+
+```json
+{
+  "access_token": "jwt...",
+  "token_type": "bearer",
+  "user": {
+    "id": 1,
+    "username": "newuser",
+    "display_name": "New User",
+    "avatar": "",
+    "role": "user",
+    "created_at": "2026-05-26T..."
+  }
+}
+```
+
+错误：`409` 用户名已被注册，`422` 字段校验失败。
+
+---
+
+### 3.13 认证 — 登录
+
+`POST /auth/login`
+
+请求体：
+
+```json
+{
+  "username": "string",
+  "password": "string"
+}
+```
+
+响应 `200`：同注册，返回 `{ access_token, token_type, user }`。
+
+错误：`401` 用户名或密码错误（含剩余尝试次数），`403` 账户已禁用，`429` 登录频率过高。
+
+安全机制：
+- 登录失败 5 次后同一 IP 锁定 15 分钟
+- 恒定时间密码比对（防时序攻击）
+- 用户不存在时执行假 hash（防用户名枚举）
+
+---
+
+### 3.14 认证 — 当前用户
+
+`GET /auth/me`
+
+请求头：`Authorization: Bearer <access_token>`
+
+响应 `200`：
+
+```json
+{
+  "id": 1,
+  "username": "alice",
+  "role": "user",
+  "display_name": "Alice",
+  "avatar": ""
+}
+```
+
+错误：`401` 令牌无效。
+
+---
+
+### 3.15 认证 — 刷新令牌
+
+`POST /auth/refresh`
+
+请求体：
+
+```json
+{
+  "refresh_token": "jwt..."
+}
+```
+
+响应 `200`：`{ "access_token": "...", "token_type": "bearer" }`
+
+错误：`401` 刷新令牌无效或已过期。
+
+---
+
+### 3.16 用户 — 个人资料
+
+`GET /users/me`
+
+请求头：`Authorization: Bearer <access_token>`
+
+响应 `200`：返回 `UserPublic` 对象。
+
+`PUT /users/me`
+
+请求体（所有字段可选）：
+
+```json
+{
+  "display_name": "string",
+  "email": "string",
+  "avatar": "string",
+  "bio": "string"
+}
+```
+
+响应 `200`：返回更新后的 `UserPublic` 对象。
+
+`PUT /users/me/password`
+
+请求体：
+
+```json
+{
+  "old_password": "string",
+  "new_password": "string (min 6)"
+}
+```
+
+响应 `200`：`{ "message": "密码已更新" }`
+
+---
+
+### 3.17 用户 — 公开资料
+
+`GET /users/{user_id}/public`
+
+无需认证。响应 `200`：返回 `UserPublic` 对象。
+
+---
+
+### 3.18 管理员 — 用户管理
+
+所有端点需要 `Authorization: Bearer <admin_token>`，非管理员返回 `403`。
+
+`GET /admin/users?page=1&page_size=20&search=&status=`
+
+响应 `200`：
+
+```json
+{
+  "items": [ { "id": 1, "username": "...", "display_name": "...", "avatar": "", "role": "user", "created_at": "..." } ],
+  "total": 100,
+  "page": 1,
+  "page_size": 20
+}
+```
+
+`GET /admin/users/{user_id}` — 查看用户详情。
+
+`PUT /admin/users/{user_id}` — 编辑用户：
+
+```json
+{ "role": "user|admin", "status": "active|disabled", "display_name": "string" }
+```
+
+`DELETE /admin/users/{user_id}` — 禁用用户（软删除），不能禁用自己。
+
+---
+
 ## 4. 错误响应约定
 
 同步接口失败时，服务遵循 FastAPI 默认错误格式：

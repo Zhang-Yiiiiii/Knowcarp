@@ -5,10 +5,12 @@ Ref: minsh30/Auth-RBAC-API (routes/auth.py)
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel
 
 from app.api.dependencies import get_current_user
 from app.auth.jwt import create_access_token, decode_token
 from app.auth.password import fake_verify, verify_password
+from app.auth.rate_limit import login_limiter
 from app.models.schemas import (
     AuthResponse,
     LoginRequest,
@@ -62,7 +64,7 @@ def register(data: RegisterRequest) -> AuthResponse:
 # ---- login ----
 
 @router.post("/auth/login")
-def login(request: LoginRequest):
+def login(request: LoginRequest, ip: str | None = None):
     """Login — works for both regular users and the pre-configured admin.
 
     Lookup order:
@@ -70,17 +72,31 @@ def login(request: LoginRequest):
       2. Legacy .env admin credentials (backward compat).
 
     Security:
+      - Rate limiting: 5 failed attempts per IP within 15 min → blocked.
       - Timing-safe password comparison (bcrypt + secrets.compare_digest).
       - Fake hash when user not found (anti-enumeration).
     """
+    client_ip = ip or "127.0.0.1"
+
+    # Rate limit check
+    if login_limiter.is_blocked(client_ip):
+        raise HTTPException(
+            status_code=429,
+            detail="登录尝试过于频繁，请 15 分钟后再试",
+        )
+
     user = user_store.get_by_username(request.username)
 
     if user is not None:
-        # User found in database — verify password
         if not verify_password(request.password, user.password):
-            raise HTTPException(status_code=401, detail="用户名或密码错误")
+            remaining = login_limiter.record_failure(client_ip)
+            raise HTTPException(
+                status_code=401,
+                detail=f"用户名或密码错误（剩余尝试次数：{remaining}）",
+            )
         if user.status != "active":
             raise HTTPException(status_code=403, detail="账户已被禁用，请联系管理员")
+        login_limiter.record_success(client_ip)
         token = create_access_token(user.id, user.username, user.role)
         return AuthResponse(access_token=token, user=_user_to_public(user))
 
@@ -88,19 +104,22 @@ def login(request: LoginRequest):
     from app.auth.admin import verify_admin
 
     if verify_admin(request.username, request.password):
-        # Admin configured in .env — ensure they exist in the users table,
-        # then issue a token from the DB record.
         user_store.ensure_admin()
         admin = user_store.get_by_username(request.username)
+        login_limiter.record_success(client_ip)
         if admin is None:
             token = create_access_token(0, request.username, "admin")
             return LoginResponse(access_token=token)
         token = create_access_token(admin.id, admin.username, admin.role)
         return AuthResponse(access_token=token, user=_user_to_public(admin))
 
-    # Neither DB nor legacy admin matched — fake verify for timing defence
+    # Neither DB nor legacy admin matched
     fake_verify()
-    raise HTTPException(status_code=401, detail="用户名或密码错误")
+    remaining = login_limiter.record_failure(client_ip)
+    raise HTTPException(
+        status_code=401,
+        detail=f"用户名或密码错误（剩余尝试次数：{remaining}）",
+    )
 
 
 # ---- current user ----
@@ -115,6 +134,32 @@ def me(current_user: UserRow = Depends(get_current_user)) -> UserInfoResponse:
         display_name=current_user.display_name,
         avatar=current_user.avatar,
     )
+
+
+# ---- token refresh ----
+
+class RefreshRequest(BaseModel):
+    refresh_token: str
+
+
+@router.post("/auth/refresh", response_model=LoginResponse)
+def refresh_token(data: RefreshRequest) -> LoginResponse:
+    """Exchange a refresh token for a new access token."""
+    try:
+        payload = decode_token(data.refresh_token)
+    except Exception:
+        raise HTTPException(status_code=401, detail="无效的刷新令牌")
+
+    if payload.get("type") != "refresh":
+        raise HTTPException(status_code=401, detail="请使用 refresh token")
+
+    user_id = int(payload.get("sub", 0))
+    user = user_store.get_by_id(user_id)
+    if user is None or user.status != "active":
+        raise HTTPException(status_code=401, detail="用户不存在或已被禁用")
+
+    token = create_access_token(user.id, user.username, user.role)
+    return LoginResponse(access_token=token)
 
 
 # Re-export for routes.py
