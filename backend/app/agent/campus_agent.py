@@ -117,8 +117,11 @@ class CampusAgent:
                 else:
                     response = yield from self._stream_with_legacy(request, context)
                 self._record_chat_turn(request, response, context)
-            except RuntimeError as exc:
-                yield ChatStreamEvent(event="error", data={"detail": str(exc)})
+            except Exception as exc:  # noqa: BLE001 - 流式生成中任何失败都要回报给前端
+                # 流式接口无法再退回 HTTP 4xx/5xx，必须以 error 事件收尾，
+                # 否则前端 assistant 气泡会永远停留在 pending 状态。
+                detail = str(exc) or "流式生成失败，请稍后重试。"
+                yield ChatStreamEvent(event="error", data={"detail": detail})
 
         return _event_iterator()
 

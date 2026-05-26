@@ -66,6 +66,7 @@ export function useChat({
 
       try {
         if (enableStreaming) {
+          let streamCompleted = false
           await sendMessageStream({
             baseUrl: apiBaseUrl,
             content,
@@ -106,6 +107,7 @@ export function useChat({
               }
 
               if (event.event === 'message.completed') {
+                streamCompleted = true
                 setConversationId(event.data.conversation_id)
                 setMessages((prev) =>
                   finalizeAssistantMessage(prev, event.data),
@@ -113,6 +115,12 @@ export function useChat({
               }
             },
           })
+          // 流正常结束但从未收到 message.completed（连接中断 / 后端提前关闭），
+          // 否则 assistant 气泡会永远卡在 pending。
+          if (!streamCompleted) {
+            setError((prev) => prev ?? '回答未完成，请稍后重试。')
+            setMessages((prev) => markFailedMessage(prev, userMessage.id))
+          }
           return
         }
 

@@ -448,6 +448,36 @@ def test_campus_agent_streams_status_events_for_legacy_path(monkeypatch) -> None
     assert events[5].event == "message.completed"
 
 
+def test_campus_agent_stream_emits_error_event_on_non_runtime_error(
+    monkeypatch,
+) -> None:
+    """Any failure during streaming must surface as an error event, not propagate."""
+
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    config = Settings(_env_file=None)
+
+    def _legacy_answerer(_: str) -> RetrievedAnswer:
+        raise ValueError("检索服务不可用")
+
+    agent = CampusAgent(
+        config=config,
+        legacy_answerer=_legacy_answerer,
+    )
+
+    events = list(
+        agent.stream_chat(
+            ChatRequest(
+                message=ChatRequestMessage(content="图书馆几点关门？"),
+                stream=True,
+            )
+        )
+    )
+
+    # 不应抛出，最后一个事件必须是 error，且带可读 detail。
+    assert events[-1].event == "error"
+    assert events[-1].data["detail"] == "检索服务不可用"
+
+
 def test_campus_agent_lists_persisted_conversations() -> None:
     """Expose persisted conversations for frontend list views."""
 

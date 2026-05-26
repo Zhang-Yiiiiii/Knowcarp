@@ -281,6 +281,33 @@ describe('useChat', () => {
     })
   })
 
+  it('流正常结束但缺少 message.completed 时不会卡在 pending', async () => {
+    // 模拟后端连接中断 / 提前关闭：只发到 delta 就 close，没有 completed 也没有 error。
+    stubChatStream([
+      'event: conversation.started\n',
+      'data: {"conversation_id":"conv-1","user_message_id":"msg-user-1",',
+      '"assistant_message_id":"a-1","knowledge_base_id":"campus_knowledge","mode":"rag+llm"}\n\n',
+      'event: message.delta\n',
+      'data: {"conversation_id":"conv-1","message_id":"a-1",',
+      '"delta":"图书馆借阅区"}\n\n',
+    ])
+    const { result } = renderHook(() =>
+      useChat({ ...options, enableStreaming: true }),
+    )
+
+    await act(async () => {
+      await result.current.send('图书馆几点关门？')
+    })
+
+    expect(result.current.messages[1]).toMatchObject({
+      id: 'a-1',
+      status: 'error',
+      activity: undefined,
+    })
+    expect(result.current.error).toBe('回答未完成，请稍后重试。')
+    expect(result.current.isSending).toBe(false)
+  })
+
   it('reset 清空消息与会话 ID', async () => {
     stubChatSuccess('回答')
     const { result } = renderHook(() => useChat(options))
