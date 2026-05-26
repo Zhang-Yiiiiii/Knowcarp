@@ -11,6 +11,7 @@ from app.services.crawler_service import (
     read_log,
     read_manifest,
     start_crawl_background,
+    stop_crawl,
 )
 
 router = APIRouter(prefix="/admin/crawler", tags=["admin-crawler"])
@@ -26,6 +27,15 @@ def run_crawl(admin: UserRow = Depends(get_current_admin)) -> dict:
     if result == "already_running":
         raise HTTPException(409, "爬虫正在运行中，请等待完成后再启动。")
     return {"status": "started"}
+
+
+@router.post("/stop", summary="停止正在运行的爬虫")
+def stop_crawl_endpoint(admin: UserRow = Depends(get_current_admin)) -> dict:
+    """Request the running crawl to stop at the next check-point."""
+    result = stop_crawl()
+    if result == "not_running":
+        raise HTTPException(409, "当前没有正在运行的爬虫。")
+    return {"status": "stopping"}
 
 
 @router.get("/status", summary="爬虫运行状态")

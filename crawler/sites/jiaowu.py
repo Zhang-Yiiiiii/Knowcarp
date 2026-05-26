@@ -49,9 +49,10 @@ class JiaowuCrawler(ScutCrawler):
     """
 
     def __init__(self, output_dir: str, source_name: str,
-                 tag: str = "6", max_pages: int = 0, delay: float = 2.0, manifest=None):
+                 tag: str = "6", max_pages: int = 0, delay: float = 2.0, manifest=None,
+                 stop_event=None):
         super().__init__(output_dir, source_name=source_name, delay=delay,
-                         max_pages=max_pages, manifest=manifest)
+                         max_pages=max_pages, manifest=manifest, stop_event=stop_event)
         self.tag = tag
 
     # ── Override: AJAX API discovery ────────────────────────────

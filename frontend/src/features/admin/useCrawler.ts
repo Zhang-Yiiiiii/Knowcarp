@@ -1,4 +1,4 @@
-// 爬虫管理 Hook：状态轮询 + 来源/日志拉取 + 触发采集。
+// 爬虫管理 Hook：状态轮询 + 来源/日志拉取 + 触发/停止采集。
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSettings } from '../settings/useSettings'
@@ -7,6 +7,7 @@ import {
   type CrawlerSource,
   type CrawlerLogEntry,
   triggerCrawl,
+  stopCrawl,
   fetchCrawlerStatus,
   fetchCrawlerSources,
   fetchCrawlerLogs,
@@ -25,6 +26,7 @@ export interface CrawlerState {
   loading: boolean
   error: string | null
   triggering: boolean
+  stopping: boolean
   triggerError: string | null
 }
 
@@ -40,6 +42,7 @@ export function useCrawler() {
     loading: true,
     error: null,
     triggering: false,
+    stopping: false,
     triggerError: null,
   })
 
@@ -71,11 +74,10 @@ export function useCrawler() {
       try {
         const status = await fetchCrawlerStatus(baseUrl)
         if (!mounted.current) return
-        setState((prev) => ({ ...prev, status }))
+        setState((prev) => ({ ...prev, status, stopping: false }))
         if (status.is_running) {
           pollTimer.current = setTimeout(poll, POLL_INTERVAL_MS)
         } else {
-          // Refresh sources & logs when done
           const [sources, logs] = await Promise.all([
             fetchCrawlerSources(baseUrl),
             fetchCrawlerLogs(baseUrl),
@@ -85,7 +87,6 @@ export function useCrawler() {
           }
         }
       } catch {
-        // Silently retry on next interval
         if (mounted.current) {
           pollTimer.current = setTimeout(poll, POLL_INTERVAL_MS)
         }
@@ -119,6 +120,18 @@ export function useCrawler() {
     }
   }, [baseUrl, startPolling])
 
+  // Stop crawl
+  const requestStop = useCallback(async () => {
+    setState((prev) => ({ ...prev, stopping: true, triggerError: null }))
+    try {
+      await stopCrawl(baseUrl)
+      // Polling will pick up the stopped state
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : '停止失败'
+      setState((prev) => ({ ...prev, stopping: false, triggerError: msg }))
+    }
+  }, [baseUrl])
+
   // View log
   const viewLog = useCallback(
     async (filename: string) => {
@@ -143,5 +156,5 @@ export function useCrawler() {
     })
   }, [load, startPolling])
 
-  return { ...state, runCrawl, viewLog, refresh }
+  return { ...state, runCrawl, requestStop, viewLog, refresh }
 }

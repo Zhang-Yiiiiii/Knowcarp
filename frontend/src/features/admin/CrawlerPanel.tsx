@@ -1,14 +1,17 @@
-// 爬虫管理面板：状态、操作、来源表格、日志查看。
+// 爬虫管理面板：状态概览、操作、来源表格、日志查看。
 
 import { useState } from 'react'
 import { useCrawler } from './useCrawler'
-import { ServerIcon, SourceIcon } from '../../components/icons'
+import { ServerIcon, SourceIcon, SparkleIcon } from '../../components/icons'
+
+// ---------------------------------------------------------------------------
+// helpers
+// ---------------------------------------------------------------------------
 
 function formatTime(iso: string): string {
   if (!iso) return '—'
   try {
-    const d = new Date(iso)
-    return d.toLocaleString('zh-CN', { hour12: false })
+    return new Date(iso).toLocaleString('zh-CN', { hour12: false })
   } catch {
     return iso
   }
@@ -28,199 +31,369 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-export function CrawlerPanel() {
-  const {
-    status,
-    sources,
-    logs,
-    logContent,
-    logFilename,
-    loading,
-    error,
-    triggering,
-    triggerError,
-    runCrawl,
-    viewLog,
-    refresh,
-  } = useCrawler()
+// ---------------------------------------------------------------------------
+// skeleton
+// ---------------------------------------------------------------------------
 
+function SkeletonBlock({ rows = 3 }: { rows?: number }) {
+  return (
+    <div className="cp-skeleton">
+      {Array.from({ length: rows }).map((_, i) => (
+        <div
+          key={i}
+          className="cp-skeleton-bar"
+          style={{ width: `${92 - i * 14}%` }}
+        />
+      ))}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// metric card
+// ---------------------------------------------------------------------------
+
+function MetricCard({
+  label,
+  value,
+  tone,
+}: {
+  label: string
+  value: string | number
+  tone?: 'ok' | 'fail' | 'run' | 'neutral'
+}) {
+  const toneClass = tone ? `cp-metric--${tone}` : 'cp-metric--neutral'
+  return (
+    <div className={`cp-metric ${toneClass}`}>
+      <span className="cp-metric-value">{value}</span>
+      <span className="cp-metric-label">{label}</span>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// panel sections
+// ---------------------------------------------------------------------------
+
+function StatusCard({
+  status,
+  loading,
+  error,
+  triggering,
+  stopping,
+  triggerError,
+  runCrawl,
+  requestStop,
+  refresh,
+}: {
+  status: ReturnType<typeof useCrawler>['status']
+  loading: boolean
+  error: string | null
+  triggering: boolean
+  stopping: boolean
+  triggerError: string | null
+  runCrawl: () => void
+  requestStop: () => void
+  refresh: () => void
+}) {
+  const running = status?.is_running ?? false
+  const stopped = status?.last_result === 'stopped'
+  const busy = running || triggering
+
+  let pillLabel: string
+  let pillClass: string
+  if (running) {
+    pillLabel = '运行中'
+    pillClass = 'cp-pill--run'
+  } else if (stopped) {
+    pillLabel = '已停止'
+    pillClass = 'cp-pill--stop'
+  } else {
+    pillLabel = '空闲'
+    pillClass = 'cp-pill--idle'
+  }
+
+  return (
+    <div className="cp-card">
+      <div className="cp-card-top">
+        <div>
+          <h3 className="cp-card-title">爬虫状态</h3>
+          <div className="cp-status-row">
+            <span className={`cp-pill ${pillClass}`}>
+              <span className="cp-pill-dot" />
+              {pillLabel}
+            </span>
+            {running && status.current_stage && (
+              <span className="cp-stage-hint">{status.current_stage}</span>
+            )}
+          </div>
+        </div>
+
+        {running && (
+          <div className="cp-progress-wrap" role="progressbar" aria-label="爬虫运行中">
+            <div className="cp-progress-track" />
+          </div>
+        )}
+      </div>
+
+      {loading && !status ? (
+        <SkeletonBlock rows={3} />
+      ) : error ? (
+        <div className="cp-err-banner" role="alert">
+          <span>{error}</span>
+          <button className="cp-btn-text" type="button" onClick={refresh}>
+            重试
+          </button>
+        </div>
+      ) : status ? (
+        <div className="cp-metrics">
+          <MetricCard
+            label="上次运行"
+            value={formatTime(status.last_run)}
+            tone={
+              status.last_result === 'success' ? 'ok'
+              : status.last_result === 'failed' ? 'fail'
+              : status.last_result === 'stopped' ? 'fail'
+              : 'neutral'
+            }
+          />
+          <MetricCard label="上次耗时" value={formatDuration(status.last_duration_sec)} />
+          <MetricCard label="来源数" value={status.sources_count} />
+          <MetricCard label="文章总数" value={status.total_articles} />
+        </div>
+      ) : null}
+
+      <div className="cp-card-actions">
+        {running ? (
+          <button
+            className="cp-btn-danger"
+            type="button"
+            disabled={stopping}
+            onClick={requestStop}
+          >
+            {stopping ? (
+              <>
+                <span className="cp-spin" />
+                停止中…
+              </>
+            ) : (
+              '停止采集'
+            )}
+          </button>
+        ) : (
+          <button className="cp-btn-primary" type="button" disabled={triggering} onClick={runCrawl}>
+            {triggering ? (
+              <>
+                <span className="cp-spin" />
+                启动中…
+              </>
+            ) : (
+              <>
+                <SparkleIcon width={15} height={15} />
+                开始增量采集
+              </>
+            )}
+          </button>
+        )}
+        <button className="cp-btn-ghost" type="button" onClick={refresh} disabled={loading}>
+          刷新
+        </button>
+      </div>
+
+      {triggerError && (
+        <p className="cp-err-note" role="alert">
+          {triggerError}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function SourcesTable({ sources }: { sources: ReturnType<typeof useCrawler>['sources'] }) {
+  if (sources.length === 0) {
+    return (
+      <div className="cp-card">
+        <h3 className="cp-card-title">采集来源</h3>
+        <div className="cp-empty">
+          <ServerIcon width={36} height={36} strokeWidth={1.2} />
+          <p className="cp-empty-title">暂无来源数据</p>
+          <p className="cp-empty-desc">执行首次爬取后将显示各站点采集状态</p>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="cp-card">
+      <div className="cp-card-top">
+        <h3 className="cp-card-title" style={{ marginBottom: 0 }}>
+          采集来源
+          <span className="cp-chip">{sources.length}</span>
+        </h3>
+      </div>
+      <div className="cp-table-wrap">
+        <table className="cp-table">
+          <thead>
+            <tr>
+              <th>来源名称</th>
+              <th className="cp-num-col">文章数</th>
+              <th>最新文章</th>
+              <th>上次采集</th>
+            </tr>
+          </thead>
+          <tbody>
+            {sources.map((s) => (
+              <tr key={s.name}>
+                <td>
+                  <div className="cp-source-name">
+                    <span className="cp-source-mark" />
+                    {s.name}
+                  </div>
+                </td>
+                <td className="cp-num-col cp-bold">{s.articles_count}</td>
+                <td className="cp-muted-col">{s.last_article_date || '—'}</td>
+                <td className="cp-muted-col">{formatTime(s.last_crawl)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+function LogViewer({
+  logs,
+  logContent,
+  logFilename,
+  viewLog,
+}: {
+  logs: ReturnType<typeof useCrawler>['logs']
+  logContent: string
+  logFilename: string
+  viewLog: (filename: string) => void
+}) {
   const [logLines, setLogLines] = useState(200)
 
-  const handleViewLog = (filename: string) => {
+  const handleSelect = (filename: string) => {
     setLogLines(200)
     viewLog(filename)
   }
 
-  return (
-    <div className="crawler-panel">
-      {/* -------- 状态卡片 -------- */}
-      <div className="settings-card">
-        <h2 className="settings-section-title">爬虫状态</h2>
-
-        {loading && !status ? (
-          <p className="settings-hint">加载中…</p>
-        ) : error ? (
-          <p className="settings-hint settings-hint--fail" role="alert">{error}</p>
-        ) : status ? (
-          <div className="crawler-status-grid">
-            <div className="crawler-stat">
-              <span className="crawler-stat-label">运行状态</span>
-              <span className={`crawler-badge ${status.is_running ? 'crawler-badge--running' : 'crawler-badge--idle'}`}>
-                <span className="crawler-dot" />
-                {status.is_running ? '运行中' : '空闲'}
-              </span>
-            </div>
-
-            {status.is_running && status.current_stage && (
-              <div className="crawler-stat">
-                <span className="crawler-stat-label">当前阶段</span>
-                <span className="crawler-stat-value">{status.current_stage}</span>
-              </div>
-            )}
-
-            <div className="crawler-stat">
-              <span className="crawler-stat-label">上次运行</span>
-              <span className="crawler-stat-value">{formatTime(status.last_run)}</span>
-            </div>
-
-            <div className="crawler-stat">
-              <span className="crawler-stat-label">上次耗时</span>
-              <span className="crawler-stat-value">{formatDuration(status.last_duration_sec)}</span>
-            </div>
-
-            <div className="crawler-stat">
-              <span className="crawler-stat-label">上次结果</span>
-              <span className={`crawler-badge ${status.last_result === 'success' ? 'crawler-badge--ok' : ''}`}>
-                {status.last_result === 'success' ? '成功' : status.last_result === 'failed' ? '失败' : '—'}
-              </span>
-              {status.last_error && <span className="crawler-error-hint">{status.last_error}</span>}
-            </div>
-
-            <div className="crawler-stat">
-              <span className="crawler-stat-label">来源数 / 总文章</span>
-              <span className="crawler-stat-value">{status.sources_count} / {status.total_articles}</span>
-            </div>
-          </div>
-        ) : null}
-
-        <div className="settings-actions" style={{ marginTop: 16 }}>
-          <button
-            className="primary-button"
-            type="button"
-            disabled={status?.is_running || triggering}
-            onClick={runCrawl}
-          >
-            {triggering ? '启动中…' : status?.is_running ? '采集中…' : '开始增量采集'}
-          </button>
-          <button className="ghost-button" type="button" onClick={refresh} disabled={loading}>
-            刷新
-          </button>
+  if (logs.length === 0) {
+    return (
+      <div className="cp-card">
+        <h3 className="cp-card-title">采集日志</h3>
+        <div className="cp-empty">
+          <SourceIcon width={36} height={36} strokeWidth={1.2} />
+          <p className="cp-empty-title">暂无日志</p>
+          <p className="cp-empty-desc">执行一次采集后将在此查看详细运行日志</p>
         </div>
+      </div>
+    )
+  }
 
-        {triggerError && (
-          <p className="settings-hint settings-hint--fail" role="alert" style={{ marginTop: 8 }}>
-            {triggerError}
-          </p>
-        )}
+  return (
+    <div className="cp-card">
+      <div className="cp-card-top">
+        <h3 className="cp-card-title" style={{ marginBottom: 0 }}>
+          采集日志
+          <span className="cp-chip">{logs.length}</span>
+        </h3>
       </div>
 
-      {/* -------- 来源表格 -------- */}
-      <div className="settings-card" style={{ marginTop: 20 }}>
-        <h2 className="settings-section-title">采集来源 ({sources.length})</h2>
-        {sources.length === 0 ? (
-          <p className="settings-hint">暂无来源数据，请先执行一次采集。</p>
-        ) : (
-          <div className="admin-table-wrap">
-            <table className="admin-table">
+      <div className="cp-log-grid">
+        {/* --- 左侧日志列表 --- */}
+        <div className="cp-log-list">
+          <div className="cp-table-wrap cp-log-table-wrap">
+            <table className="cp-table">
               <thead>
                 <tr>
-                  <th>来源名称</th>
-                  <th>文章数</th>
-                  <th>最新文章日期</th>
-                  <th>上次采集</th>
+                  <th>日志文件</th>
+                  <th className="cp-num-col">大小</th>
                 </tr>
               </thead>
               <tbody>
-                {sources.map((s) => (
-                  <tr key={s.name}>
-                    <td className="admin-table-name">{s.name}</td>
-                    <td>{s.articles_count}</td>
-                    <td>{s.last_article_date || '—'}</td>
-                    <td>{formatTime(s.last_crawl)}</td>
+                {logs.map((l) => (
+                  <tr
+                    key={l.filename}
+                    data-active={l.filename === logFilename}
+                    onClick={() => handleSelect(l.filename)}
+                    className="cp-click-row"
+                  >
+                    <td className="cp-log-fn">{l.filename}</td>
+                    <td className="cp-num-col">{formatBytes(l.size_bytes)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        )}
-      </div>
 
-      {/* -------- 日志查看器 -------- */}
-      <div className="settings-card" style={{ marginTop: 20 }}>
-        <h2 className="settings-section-title">采集日志</h2>
-        {logs.length === 0 ? (
-          <p className="settings-hint">暂无日志文件。</p>
-        ) : (
-          <div style={{ display: 'flex', gap: 12 }}>
-            <div style={{ minWidth: 260, maxWidth: 300 }}>
-              <div className="admin-table-wrap">
-                <table className="admin-table">
-                  <thead>
-                    <tr>
-                      <th>日志文件</th>
-                      <th>大小</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {logs.map((l) => (
-                      <tr
-                        key={l.filename}
-                        className={l.filename === logFilename ? 'admin-table-row--active' : ''}
-                        style={{ cursor: 'pointer' }}
-                        onClick={() => handleViewLog(l.filename)}
-                      >
-                        <td className="admin-table-name" style={{ fontSize: 13 }}>{l.filename}</td>
-                        <td style={{ fontSize: 13 }}>{formatBytes(l.size_bytes)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              {logFilename && (
-                <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <label style={{ fontSize: 13 }}>显示行数</label>
-                  <select
-                    value={logLines}
-                    onChange={(e) => {
-                      const n = Number(e.target.value)
-                      setLogLines(n)
-                      viewLog(logFilename)
-                    }}
-                    style={{ fontSize: 13 }}
-                  >
-                    <option value={100}>100</option>
-                    <option value={200}>200</option>
-                    <option value={500}>500</option>
-                    <option value={1000}>1000</option>
-                  </select>
-                </div>
-              )}
+          {logFilename && (
+            <div className="cp-log-lines">
+              <label>行数</label>
+              <select
+                value={logLines}
+                onChange={(e) => {
+                  const n = Number(e.target.value)
+                  setLogLines(n)
+                  viewLog(logFilename)
+                }}
+              >
+                <option value={100}>100</option>
+                <option value={200}>200</option>
+                <option value={500}>500</option>
+                <option value={1000}>1000</option>
+              </select>
             </div>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              {logContent ? (
-                <pre className="crawler-log-viewer">{logContent}</pre>
-              ) : logFilename ? (
-                <p className="settings-hint">加载中…</p>
-              ) : (
-                <div className="admin-placeholder" style={{ padding: 40 }}>
-                  <SourceIcon width={32} height={32} strokeWidth={1.2} />
-                  <p>点击左侧日志文件查看内容</p>
-                </div>
-              )}
+          )}
+        </div>
+
+        {/* --- 右侧日志内容 --- */}
+        <div className="cp-log-body">
+          {logContent ? (
+            <pre className="cp-log-content">{logContent}</pre>
+          ) : logFilename ? (
+            <SkeletonBlock rows={8} />
+          ) : (
+            <div className="cp-empty" style={{ padding: 40 }}>
+              <SourceIcon width={32} height={32} strokeWidth={1.2} />
+              <p className="cp-empty-desc">点击左侧文件查看内容</p>
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// main
+// ---------------------------------------------------------------------------
+
+export function CrawlerPanel() {
+  const crawler = useCrawler()
+
+  return (
+    <div className="cp-root">
+      <StatusCard
+        status={crawler.status}
+        loading={crawler.loading}
+        error={crawler.error}
+        triggering={crawler.triggering}
+        stopping={crawler.stopping}
+        triggerError={crawler.triggerError}
+        runCrawl={crawler.runCrawl}
+        requestStop={crawler.requestStop}
+        refresh={crawler.refresh}
+      />
+      <SourcesTable sources={crawler.sources} />
+      <LogViewer
+        logs={crawler.logs}
+        logContent={crawler.logContent}
+        logFilename={crawler.logFilename}
+        viewLog={crawler.viewLog}
+      />
     </div>
   )
 }

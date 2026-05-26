@@ -1,7 +1,13 @@
 // 爬虫管理 API：触发采集、查看状态、日志、来源。
 
 import { apiFetch } from './client'
-import { authHeaders } from './adminApi'
+import { getToken } from '../features/auth/authStore'
+
+function authHeaders(): Record<string, string> {
+  const token = getToken()
+  if (!token) return {}
+  return { Authorization: `Bearer ${token}` }
+}
 
 export interface CrawlerStatusResponse {
   is_running: boolean
@@ -37,6 +43,13 @@ export interface CrawlerLogContent {
 
 export async function triggerCrawl(baseUrl: string): Promise<{ status: string }> {
   return apiFetch<{ status: string }>(baseUrl, '/admin/crawler/run', {
+    method: 'POST',
+    headers: authHeaders(),
+  })
+}
+
+export async function stopCrawl(baseUrl: string): Promise<{ status: string }> {
+  return apiFetch<{ status: string }>(baseUrl, '/admin/crawler/stop', {
     method: 'POST',
     headers: authHeaders(),
   })

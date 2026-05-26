@@ -1,4 +1,4 @@
-"""Crawler service: trigger incremental crawls, track status, read manifests and logs."""
+"""Crawler service: trigger / stop incremental crawls, track status, read manifests and logs."""
 
 from __future__ import annotations
 
@@ -24,16 +24,19 @@ class CrawlerStatus:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self.is_running = False
+        self.stop_event = threading.Event()
         self.last_run: str = ""
-        self.last_result: str = ""  # "success" | "failed"
+        self.last_result: str = ""   # "success" | "stopped" | "failed"
         self.last_error: str = ""
         self.last_duration_sec: float = 0
         self.current_stage: str = ""
-        self.total_articles: int = 0
+
+    # -- lifecycle -------------------------------------------------------
 
     def start(self) -> None:
         with self._lock:
             self.is_running = True
+            self.stop_event.clear()
             self.last_error = ""
             self.last_result = ""
             self.current_stage = ""
@@ -41,15 +44,39 @@ class CrawlerStatus:
     def finish(self, success: bool, error: str = "", duration: float = 0) -> None:
         with self._lock:
             self.is_running = False
+            self.stop_event.clear()
             self.last_run = datetime.now(timezone.utc).isoformat()
-            self.last_result = "success" if success else "failed"
+            if self.last_result == "stopped":
+                pass  # keep the stop label
+            else:
+                self.last_result = "success" if success else "failed"
             self.last_error = error
+            self.last_duration_sec = duration
+            self.current_stage = ""
+
+    def request_stop(self) -> None:
+        """Signal the worker to stop — sets threading.Event checked per article."""
+        with self._lock:
+            self.stop_event.set()
+            self.current_stage = "正在停止…"
+
+    def finish_stopped(self, duration: float = 0) -> None:
+        """Mark the run as stopped by user."""
+        with self._lock:
+            self.is_running = False
+            self.stop_event.clear()
+            self.last_run = datetime.now(timezone.utc).isoformat()
+            self.last_result = "stopped"
             self.last_duration_sec = duration
             self.current_stage = ""
 
     def set_stage(self, stage: str) -> None:
         with self._lock:
             self.current_stage = stage
+
+    @property
+    def stop_requested(self) -> bool:
+        return self.stop_event.is_set()
 
     def snapshot(self) -> dict:
         with self._lock:
@@ -70,8 +97,12 @@ def get_crawler_status() -> CrawlerStatus:
     return _status
 
 
+# ---------------------------------------------------------------------------
+# manifest / sources / logs
+# ---------------------------------------------------------------------------
+
+
 def read_manifest() -> dict | None:
-    """Return the crawl manifest as a dict, or None if not found."""
     if not MANIFEST_PATH.exists():
         return None
     try:
@@ -81,7 +112,6 @@ def read_manifest() -> dict | None:
 
 
 def list_sources() -> list[dict]:
-    """Return a flat list of source states from the manifest."""
     manifest = read_manifest()
     if manifest is None:
         return []
@@ -98,7 +128,6 @@ def list_sources() -> list[dict]:
 
 
 def list_logs() -> list[dict]:
-    """List available crawl log files, newest first."""
     if not LOGS_DIR.exists():
         return []
     entries = []
@@ -113,8 +142,7 @@ def list_logs() -> list[dict]:
 
 
 def read_log(filename: str, tail_lines: int = 200) -> str:
-    """Read a crawl log file. Only returns the last `tail_lines` lines."""
-    safe = Path(filename).name  # prevent path traversal
+    safe = Path(filename).name
     log_path = LOGS_DIR / safe
     if not log_path.exists():
         raise FileNotFoundError(f"Log file not found: {safe}")
@@ -128,35 +156,18 @@ def read_log(filename: str, tail_lines: int = 200) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _capture_log(log_file_path: Path, max_bytes: int = 128 * 1024) -> str:
-    """Return the tail of the log file produced by this run."""
-    try:
-        content = log_file_path.read_text(encoding="utf-8", errors="replace")
-        if len(content) > max_bytes:
-            content = content[-max_bytes:]
-        return content
-    except OSError:
-        return ""
-
-
 def _run_crawl_worker() -> None:
     """Run the full crawler pipeline in a background thread."""
-    import sys
-
     from crawler.utils.logging import setup_logging
 
     status = _status
     started_at = time.perf_counter()
 
-    # Ensure CWD is the project root so relative paths (knowledgeBase/) resolve
     old_cwd = os.getcwd()
     os.chdir(str(ROOT_DIR))
 
     try:
-        # Configure fresh logging for this run
-        log_file = setup_logging(force=True)
-
-        status.set_stage("初始化完成，开始采集 SCUT 站点…")
+        setup_logging(force=True)
 
         from crawler.core.manifest import CrawlManifest
         from crawler.sites.scut import ScutCrawler, SCUT_LIST_PAGES
@@ -164,9 +175,9 @@ def _run_crawl_worker() -> None:
 
         manifest = CrawlManifest()
 
-        # SCUT
+        # -- SCUT --
         for name, list_url in SCUT_LIST_PAGES.items():
-            if not status.is_running:
+            if status.stop_event.is_set():
                 break
             status.set_stage(f"SCUT — {name}")
             try:
@@ -174,16 +185,16 @@ def _run_crawl_worker() -> None:
                 crawler = ScutCrawler(
                     output_dir=out_dir, list_url=list_url,
                     source_name=name, delay=2.0, manifest=manifest,
+                    stop_event=status.stop_event,
                 )
                 crawler.run(incremental=True)
             except Exception:
                 logger.exception("SCUT crawl failed: %s", name)
-            time.sleep(2.0)
+            time.sleep(1.5)
 
-        # 教务
-        status.set_stage("教务通知公告…")
+        # -- 教务 --
         for tag, tag_name in [("6", "教务处-通知公告"), ("5", "教务处-新闻动态")]:
-            if not status.is_running:
+            if status.stop_event.is_set():
                 break
             status.set_stage(f"教务 — {tag_name}")
             try:
@@ -191,24 +202,32 @@ def _run_crawl_worker() -> None:
                     output_dir=f"knowledgeBase/scut/{tag_name}",
                     source_name=tag_name, tag=tag, delay=2.0,
                     manifest=manifest,
+                    stop_event=status.stop_event,
                 )
                 crawler.run(incremental=True)
             except Exception:
                 logger.exception("Jiaowu crawl failed: %s", tag_name)
-            time.sleep(2.0)
+            time.sleep(1.5)
 
-        # Merge
-        status.set_stage("合并知识库…")
-        try:
-            from crawler.utils.launcher import merge_to_kb
-            merge_to_kb()
-        except Exception:
-            logger.exception("KB merge failed")
+        # -- Merge --
+        if not status.stop_requested:
+            status.set_stage("合并知识库…")
+            try:
+                from crawler.utils.launcher import merge_to_kb
+                merge_to_kb()
+            except Exception:
+                logger.exception("KB merge failed")
 
         manifest.save()
-        elapsed = time.perf_counter() - started_at
-        status.finish(success=True, duration=elapsed)
-        logger.info("Crawl finished in %.1fs", elapsed)
+
+        if status.stop_requested:
+            elapsed = time.perf_counter() - started_at
+            status.finish_stopped(duration=elapsed)
+            logger.info("Crawl stopped by user after %.1fs", elapsed)
+        else:
+            elapsed = time.perf_counter() - started_at
+            status.finish(success=True, duration=elapsed)
+            logger.info("Crawl finished in %.1fs", elapsed)
 
     except Exception as exc:
         elapsed = time.perf_counter() - started_at
@@ -217,16 +236,19 @@ def _run_crawl_worker() -> None:
 
     finally:
         os.chdir(old_cwd)
-        # Ensure is_running gets cleared even on catastrophic failure
         if status.is_running:
             status.finish(success=False, error="unexpected termination")
+
+
+# ---------------------------------------------------------------------------
+# public API
+# ---------------------------------------------------------------------------
 
 
 def start_crawl_background() -> str:
     """Start a crawl in a background thread.
 
-    Returns:
-        "already_running" if a crawl is in progress, otherwise "started".
+    Returns "already_running" if a crawl is in progress, otherwise "started".
     """
     status = _status
     if status.is_running:
@@ -236,3 +258,15 @@ def start_crawl_background() -> str:
     t = threading.Thread(target=_run_crawl_worker, daemon=True, name="crawler-worker")
     t.start()
     return "started"
+
+
+def stop_crawl() -> str:
+    """Request the running crawl to stop.
+
+    Returns "not_running" if nothing is running, otherwise "stopping".
+    """
+    status = _status
+    if not status.is_running:
+        return "not_running"
+    status.request_stop()
+    return "stopping"
