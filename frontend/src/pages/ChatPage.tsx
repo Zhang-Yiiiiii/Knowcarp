@@ -6,8 +6,31 @@ import { useSearchParams } from 'react-router-dom'
 import { ChatInput } from '../features/chat/ChatInput'
 import { MessageList } from '../features/chat/MessageList'
 import { useChat } from '../features/chat/useChat'
+import type { ChatMessage, ContributionSuggestion } from '../features/chat/types'
+import { ContributionCard } from '../features/contribution/ContributionCard'
 import { LeaderboardPanel } from '../features/leaderboard/LeaderboardPanel'
 import { useSettings } from '../features/settings/useSettings'
+
+interface ContributionContext {
+  assistantId: string
+  suggestion: ContributionSuggestion
+}
+
+// 仅针对最新一条 assistant 消息：若它判定为「没找到」且带有求助草稿，返回卡片所需上下文。
+function findContributionContext(messages: ChatMessage[]): ContributionContext | null {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const message = messages[i]
+    if (message.role !== 'assistant') {
+      continue
+    }
+    const suggestion = message.grounding?.contributionSuggestion
+    if (message.grounding?.answerFound === false && suggestion) {
+      return { assistantId: message.id, suggestion }
+    }
+    return null
+  }
+  return null
+}
 
 export function ChatPage() {
   const [searchParams] = useSearchParams()
@@ -27,6 +50,9 @@ export function ChatPage() {
   const [prefill, setPrefill] = useState<{ value: string; nonce: number } | null>(
     null,
   )
+  // 记录用户对哪条 assistant 消息的贡献卡片点了「先不用了」，避免重复弹出。
+  const [dismissedAssistantId, setDismissedAssistantId] = useState<string | null>(null)
+  const contribution = findContributionContext(messages)
 
   // URL 带 ?draft= 时把问题预填进输入框（不自动发送）。
   useEffect(() => {
@@ -74,6 +100,16 @@ export function ChatPage() {
             isSending={isSending}
             onSuggestionClick={send}
           />
+          {contribution &&
+          !isSending &&
+          contribution.assistantId !== dismissedAssistantId ? (
+            <ContributionCard
+              apiBaseUrl={settings.apiBaseUrl}
+              userId={settings.userId}
+              suggestion={contribution.suggestion}
+              onDismiss={() => setDismissedAssistantId(contribution.assistantId)}
+            />
+          ) : null}
         </div>
 
         {error && (

@@ -8,6 +8,20 @@ export interface SourceSnippet {
   score: number | null
 }
 
+/** 答不上时给出的帖子草稿（可直接发布到帖子板块求助）。 */
+export interface ContributionSuggestion {
+  title: string
+  content: string
+  board: string
+}
+
+/** AI 是否找到确切证据的判定，驱动「贡献到帖子」卡片。 */
+export interface GroundingInfo {
+  answer_found: boolean
+  top_score: number | null
+  contribution_suggestion: ContributionSuggestion | null
+}
+
 /** 同步聊天接口返回的 assistant 消息。 */
 export interface ChatResponseMessage {
   message_id: string
@@ -25,6 +39,7 @@ export interface ChatResponse {
   knowledge_base_id: string
   sources: SourceSnippet[]
   finish_reason: string
+  grounding?: GroundingInfo | null
 }
 
 export interface ChatConversationStartedData {
@@ -102,6 +117,8 @@ export interface RecommendationItem {
   comment_count?: number
   liked_by_me?: boolean
   created_at?: string | null
+  /** 该帖是否有审核入库的知识条目（前端给特殊样式 + 文案）。 */
+  ingested?: boolean
 }
 
 /** GET /reco/recommendations 的响应体。 */
@@ -136,6 +153,8 @@ export interface PostDetailResponse {
   like_count: number
   comment_count: number
   liked_by_me: boolean
+  /** 该帖是否已审核入库（来自审核流水线）。 */
+  ingested?: boolean
 }
 
 export type PostEventType = 'impression' | 'read' | 'comment_open' | 'like'
@@ -160,6 +179,8 @@ export interface PostCommentResponse {
   reply_count: number
   replies: PostCommentResponse[]
   post_comment_count?: number | null
+  /** admin approve 时勾选的精选评论：前端徽章 + 置顶。 */
+  featured?: boolean
 }
 
 /** GET /posts/{post_id}/comments 的响应体。 */

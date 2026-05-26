@@ -112,6 +112,7 @@ export function useChat({
             createdAt: response.message.created_at,
             mode: response.mode,
             sources: mapSources(response.sources),
+            grounding: mapGrounding(response.grounding),
           },
         ])
       } catch (err) {
@@ -143,6 +144,26 @@ function mapSources(sources: SourceSnippet[]): ChatMessage['sources'] {
     snippet: source.snippet,
     score: source.score,
   }))
+}
+
+// 后端 grounding（snake_case，可空）映射成 ChatMessage 的 camelCase 结构。
+function mapGrounding(
+  grounding: ChatResponse['grounding'],
+): ChatMessage['grounding'] {
+  if (!grounding) {
+    return undefined
+  }
+  return {
+    answerFound: grounding.answer_found,
+    topScore: grounding.top_score,
+    contributionSuggestion: grounding.contribution_suggestion
+      ? {
+          title: grounding.contribution_suggestion.title,
+          content: grounding.contribution_suggestion.content,
+          board: grounding.contribution_suggestion.board,
+        }
+      : null,
+  }
 }
 
 function ensurePendingAssistantMessage(
@@ -236,6 +257,7 @@ function finalizeAssistantMessage(
       createdAt: response.message.created_at,
       mode: response.mode,
       sources: mapSources(response.sources),
+      grounding: mapGrounding(response.grounding),
     }
   })
 
@@ -253,6 +275,7 @@ function finalizeAssistantMessage(
       createdAt: response.message.created_at,
       mode: response.mode,
       sources: mapSources(response.sources),
+      grounding: mapGrounding(response.grounding),
     },
   ]
 }

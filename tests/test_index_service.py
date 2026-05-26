@@ -180,3 +180,93 @@ def test_build_index_updates_in_memory_cache(monkeypatch, tmp_path) -> None:
     assert response.collection_name == "campus_knowledge"
     assert fake_index.persist_calls == [str(index_dir)]
     assert service.load_index() is fake_index
+
+
+class _FakeInsertableIndex:
+    """记录 insert / persist 的索引替身。"""
+
+    def __init__(self) -> None:
+        self.inserted: list[object] = []
+        self.persist_calls: list[str] = []
+        self.storage_context = SimpleNamespace(persist=self._persist)
+
+    def insert(self, document: object) -> None:
+        self.inserted.append(document)
+
+    def _persist(self, persist_dir: str) -> None:
+        self.persist_calls.append(persist_dir)
+
+
+def test_insert_knowledge_entry_inserts_and_persists(monkeypatch, tmp_path) -> None:
+    """有索引时，approved 条目被转成 Document 插入并持久化。"""
+
+    index_dir = tmp_path / "index"
+    index_dir.mkdir()
+    (index_dir / "docstore.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(
+        index_service_module, "settings", SimpleNamespace(index_dir=index_dir)
+    )
+
+    fake_index = _FakeInsertableIndex()
+    service = IndexService()
+    service._cached_index = fake_index
+    monkeypatch.setattr(service, "configure", lambda: None)
+
+    inserted = service.insert_knowledge_entry(
+        entry_id="e1",
+        question="体测时间",
+        answer="第 12 周",
+        keywords=["体测"],
+        source="post_review",
+    )
+
+    assert inserted is True
+    assert len(fake_index.inserted) == 1
+    doc = fake_index.inserted[0]
+    assert "体测时间" in doc.text and "第 12 周" in doc.text
+    assert doc.metadata["entry_id"] == "e1"
+    assert doc.metadata["source"] == "post_review"
+    # 必须填 file_name + source_path——sources 面板按它们显示出处
+    assert doc.metadata["file_name"] == "帖子审核入库"
+    assert doc.metadata["source_path"] == "knowledge_entries/e1"
+    assert fake_index.persist_calls == [str(index_dir)]
+
+
+def test_knowledge_entry_document_file_name_per_source() -> None:
+    """不同 source 的 file_name 标签：admin/post_review/user_contribution 区分。"""
+
+    admin_doc = IndexService.knowledge_entry_document(
+        entry_id="a", question="q", answer="a", source="admin"
+    )
+    post_doc = IndexService.knowledge_entry_document(
+        entry_id="b", question="q", answer="a", source="post_review"
+    )
+    contrib_doc = IndexService.knowledge_entry_document(
+        entry_id="c", question="q", answer="a", source="user_contribution"
+    )
+    unknown_doc = IndexService.knowledge_entry_document(
+        entry_id="d", question="q", answer="a", source="something-new"
+    )
+
+    assert admin_doc.metadata["file_name"] == "管理员新增"
+    assert post_doc.metadata["file_name"] == "帖子审核入库"
+    assert contrib_doc.metadata["file_name"] == "用户贡献"
+    # 未知 source 回落到 admin 标签，避免空标签
+    assert unknown_doc.metadata["file_name"] == "管理员新增"
+
+
+def test_insert_knowledge_entry_skips_when_no_index(monkeypatch, tmp_path) -> None:
+    """索引尚未构建时返回 False、不报错（留待下次 build 合并）。"""
+
+    monkeypatch.setattr(
+        index_service_module,
+        "settings",
+        SimpleNamespace(index_dir=tmp_path / "missing-index"),
+    )
+    service = IndexService()
+
+    inserted = service.insert_knowledge_entry(
+        entry_id="e1", question="Q", answer="A"
+    )
+
+    assert inserted is False

@@ -230,3 +230,44 @@ def _build_online_pipeline(store: PostStore) -> RecommendationPipeline:
     from app.reco.online import build_online_pipeline
 
     return build_online_pipeline(store)
+
+
+def get_knowledge_store():
+    """返回知识库条目 store 单例（懒导入避开循环依赖）。"""
+
+    from app.persistence.knowledge_store import knowledge_entry_store
+
+    return knowledge_entry_store
+
+
+def get_post_review_store():
+    """返回帖子审核记录 store 单例。"""
+
+    from app.persistence.post_review_store import post_review_store
+
+    return post_review_store
+
+
+def get_knowledge_ingestor():
+    """返回 approved 条目入库协调器单例。"""
+
+    from app.services.knowledge_ingest import knowledge_ingestor
+
+    return knowledge_ingestor
+
+
+def get_post_review_service():
+    """构造帖子 LLM 审核服务（需 LLM 凭据）。
+
+    无状态，每次请求新建即可；LLM 客户端复用应用级单例。
+    测试可通过 dependency_overrides 注入用 FakeLLMClient 的服务。
+    """
+
+    from app.services.post_review import PostReviewService
+
+    return PostReviewService(
+        llm_client=get_llm_client(),
+        post_store=post_store,
+        review_store=get_post_review_store(),
+        entry_store=get_knowledge_store(),
+    )

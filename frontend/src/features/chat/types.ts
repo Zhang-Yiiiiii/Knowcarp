@@ -9,6 +9,20 @@ export interface ChatSource {
   score: number | null
 }
 
+/** 答不上时 AI 给出的帖子草稿。 */
+export interface ContributionSuggestion {
+  title: string
+  content: string
+  board: string
+}
+
+/** AI 是否找到确切证据；answerFound 为 false 时携带可发布的求助草稿。 */
+export interface ChatGrounding {
+  answerFound: boolean
+  topScore: number | null
+  contributionSuggestion: ContributionSuggestion | null
+}
+
 /** 聊天界面上展示的一条消息。 */
 export interface ChatMessage {
   id: string
@@ -21,4 +35,6 @@ export interface ChatMessage {
   mode?: string
   /** assistant 回答引用的知识库来源。 */
   sources?: ChatSource[]
+  /** 证据判定；answerFound 为 false 时可引导用户把问题贡献到帖子板块。 */
+  grounding?: ChatGrounding
 }

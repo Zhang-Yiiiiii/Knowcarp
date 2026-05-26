@@ -102,10 +102,13 @@ export function useAdminEntries(options: UseAdminEntriesOptions = {}) {
     await request()
   }, [settings.apiBaseUrl, request])
 
-  const approve = useCallback(async (id: string) => {
-    await approveEntry(settings.apiBaseUrl, id)
-    await request()
-  }, [settings.apiBaseUrl, request])
+  const approve = useCallback(
+    async (id: string, featuredCommentIds: string[] = []) => {
+      await approveEntry(settings.apiBaseUrl, id, featuredCommentIds)
+      await request()
+    },
+    [settings.apiBaseUrl, request],
+  )
 
   const reject = useCallback(async (id: string, reason?: string) => {
     await rejectEntry(settings.apiBaseUrl, id, reason)

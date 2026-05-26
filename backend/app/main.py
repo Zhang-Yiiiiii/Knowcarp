@@ -23,15 +23,22 @@ async def lifespan(app: FastAPI):  # noqa: ARG001
 
     await asyncio.to_thread(_warm_up_knowledge_index)
     await asyncio.to_thread(_ensure_admin_account)
-    task = _start_leaderboard_background_task()
+    tasks = [
+        t
+        for t in (
+            _start_leaderboard_background_task(),
+            _start_post_review_background_task(),
+        )
+        if t is not None
+    ]
     try:
         yield
     finally:
-        if task is not None:
+        for task in tasks:
             task.cancel()
             try:
                 await task
-            except (asyncio.CancelledError, BaseException):  # noqa: BLE001
+            except BaseException:  # noqa: BLE001 — 任何异常都不该让 lifespan 退出失败
                 pass
 
 
@@ -83,6 +90,30 @@ def _start_leaderboard_background_task() -> asyncio.Task | None:
     except Exception:  # noqa: BLE001
         LOGGER.exception(
             "leaderboard background task failed to start; endpoint will return empty"
+        )
+        return None
+
+
+def _start_post_review_background_task() -> asyncio.Task | None:
+    """构造帖子 LLM 审核服务并启动定时 asyncio task。
+
+    没配 LLM 凭据时拼装会失败，仅 log——手动触发 ``/admin/post-review/run`` 仍可用。
+    """
+
+    try:
+        from app.api.dependencies import get_post_review_service
+        from app.services.post_review import post_review_loop
+
+        service = get_post_review_service()
+
+        async def _run_once() -> None:
+            # to_thread：把同步的 LLM/SQLite 调用放线程池，不阻塞 event loop
+            await asyncio.to_thread(service.run)
+
+        return asyncio.create_task(post_review_loop(run_once=_run_once))
+    except Exception:  # noqa: BLE001
+        LOGGER.exception(
+            "post-review background task failed to start; manual trigger still available"
         )
         return None
 
