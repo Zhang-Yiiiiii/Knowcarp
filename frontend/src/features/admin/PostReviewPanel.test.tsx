@@ -15,6 +15,10 @@ const valuableLog: PostReviewLog = {
   draft_board: 'service',
   knowledge_entry_id: 'e1',
   ingested: false,
+  entry_status: 'pending',
+  reviewed_comment_ids: ['c-1', 'c-2', 'c-3'],
+  supporting_comment_ids: ['c-3'],
+  ignored_comment_ids: ['c-1', 'c-2'],
 }
 
 function renderPanel(overrides: Partial<Parameters<typeof PostReviewPanel>[0]> = {}) {
@@ -56,7 +60,32 @@ describe('PostReviewPanel', () => {
   })
 
   it('已入库的记录显示已入库状态', () => {
-    renderPanel({ logs: [{ ...valuableLog, ingested: true }] })
+    renderPanel({ logs: [{ ...valuableLog, ingested: true, entry_status: 'approved' }] })
     expect(screen.getByText('已入库')).toBeTruthy()
+  })
+
+  it('reject 后按 entry_status 显示已驳回（而不是停留在待审批）', () => {
+    renderPanel({ logs: [{ ...valuableLog, entry_status: 'rejected' }] })
+    expect(screen.getByText('已驳回')).toBeTruthy()
+    expect(screen.queryByText('待审批')).toBeNull()
+  })
+
+  it('点行展开，显示采纳/忽略评论 id', () => {
+    renderPanel()
+    fireEvent.click(screen.getByText('评论里有确切答案'))
+    expect(screen.getByText('✓ 采纳：')).toBeTruthy()
+    expect(screen.getByText('✗ 忽略：')).toBeTruthy()
+    expect(screen.getByText('c-3')).toBeTruthy()
+    expect(screen.getByText('c-1')).toBeTruthy()
+    expect(screen.getByText('c-2')).toBeTruthy()
+  })
+
+  it('展开行后再点收起', () => {
+    renderPanel()
+    const reasonCell = screen.getByText('评论里有确切答案')
+    fireEvent.click(reasonCell)
+    expect(screen.queryByText('✓ 采纳：')).toBeTruthy()
+    fireEvent.click(reasonCell)
+    expect(screen.queryByText('✓ 采纳：')).toBeNull()
   })
 })

@@ -440,12 +440,19 @@ function RecommendationList({
           return (
             <article
               aria-label={`帖子：${item.title}`}
-              className={`post-card${
-                item.post_id === highlightId ? ' post-card--highlight' : ''
-              }`}
+              className={
+                'post-card' +
+                (item.post_id === highlightId ? ' post-card--highlight' : '') +
+                (item.ingested ? ' post-card--ingested' : '')
+              }
               key={item.post_id}
               ref={item.post_id === highlightId ? highlightRef : null}
             >
+              {item.ingested ? (
+                <div className="post-card-ingested-banner" title="该帖经管理员审核后已沉淀到知识库">
+                  ✨ 这个帖子已贡献有价值的信息，已收录到知识库
+                </div>
+              ) : null}
               <div className="post-card-body">
                 <span className="post-avatar" aria-hidden="true">
                   {author.initial}
