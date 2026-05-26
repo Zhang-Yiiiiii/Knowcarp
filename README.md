@@ -39,6 +39,10 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
     - `retrieval-only`：未配置在线模型时，回退到检索结果模式，返回高相关知识片段和来源。
 - 提供命令行入口与 FastAPI 接口，适合本地调试、演示和后续前后端分离扩展。
 - 自动记录问题日志，并提供热点问题查询接口。
+- 提供「问的最多」排行榜：对问题日志做语义聚类 + LLM 生成口语化标题，后台预计算、接口只读快照。
+- 提供管理员后台：知识库条目的增删改查与待审核队列（approve / reject 状态流转），经 JWT 登录鉴权保护（当前为单一管理员账号）。
+- 用户贡献引导：`rag+llm` 模式下大模型判定知识库未能确切回答某问题时，随回答返回一份帖子草稿建议，前端据此弹卡片引导用户把问题发到帖子板块求助。
+- 帖子问答审核入库：管理员后台可手动或定时触发 LLM 审核帖子问答，把「有确切答案、值得沉淀」的整理成待审核知识条目进队列，审核记录（含被判无价值的）后台可见；管理员通过后该问答即增量写入 RAG 检索索引（管理员手动新增的条目同样即时入库，全量 rebuild 也会合并所有已通过条目）。
 
 ## 项目结构
 
@@ -46,7 +50,7 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 - [backend/app/config.py](backend/app/config.py)：环境变量与路径配置。
 - [backend/app/agent/campus_agent.py](backend/app/agent/campus_agent.py)：聊天入口编排，负责会话 ID、消息 ID、同步响应、流式事件以及 retrieval-only 回退路径。
 - [backend/app/api/routes.py](backend/app/api/routes.py)：HTTP 路由聚合入口。
-- [backend/app/api/endpoints](backend/app/api/endpoints)：按 system、knowledge、chat、analytics、recommendations、leaderboard 划分的 HTTP 端点模块。
+- [backend/app/api/endpoints](backend/app/api/endpoints)：按 system、auth、knowledge、admin、chat、posts、analytics、recommendations、leaderboard 划分的 HTTP 端点模块。
 - [backend/app/agent/runtime/agent_runtime_factory.py](backend/app/agent/runtime/agent_runtime_factory.py)：LangChain agent 运行时装配。
 - [backend/app/agent/tools/knowledge_retrieval_tool.py](backend/app/agent/tools/knowledge_retrieval_tool.py)：将现有 LlamaIndex 检索器包装为 agent 可调用工具。
 - [backend/app/persistence/conversation_store.py](backend/app/persistence/conversation_store.py)：会话与消息历史的 SQLite 持久化层。
@@ -61,7 +65,10 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 - [backend/app/llm/llm_client.py](backend/app/llm/llm_client.py)：统一的 JSON LLM 客户端（排行榜的 PII 判定 / 标签 / 标题都走它），支持装饰器叠加缓存 / 重试。
 - [backend/app/persistence/post_store.py](backend/app/persistence/post_store.py)：最小帖子库、帖子发布、作者删除、帖子点赞、评论、回复和评论点赞的 SQLite 持久化层。
 - [backend/app/persistence/snapshot_store.py](backend/app/persistence/snapshot_store.py)：排行榜快照持久化（后台预计算结果，接口只读快照）。
-- [frontend/](frontend/)：React + Vite + TypeScript 前端（聊天 / 帖子 / 设置 三板块 + 多主题；聊天页含「问的最多」排行榜面板）。
+- [backend/app/persistence/knowledge_store.py](backend/app/persistence/knowledge_store.py)：管理员知识库条目与审核队列的 SQLite 持久化层（条目 CRUD、`source`/`status` 字段、approve / reject 状态流转）。
+- [backend/app/auth/](backend/app/auth/)：管理员登录鉴权（`jwt.py` 签发与校验 JWT，`admin.py` 校验单一管理员账号），由 `api/endpoints/auth.py` 暴露 `POST /auth/login`、`GET /auth/me`。
+- [backend/app/rag/grounding.py](backend/app/rag/grounding.py)：`rag+llm` 模式下判定知识库是否确切回答了问题，未命中时生成帖子草稿建议（用户贡献引导），随 `ChatResponse.grounding` 返回。
+- [frontend/](frontend/)：React + Vite + TypeScript 前端（聊天 / 帖子 / 设置 三板块 + 管理员后台 + 多主题；聊天页含「问的最多」排行榜面板与「答不上引导发帖」贡献卡片）。
 - [scripts/build_index.py](scripts/build_index.py)：命令行索引构建脚本。
 - [scripts/sync_knowledgebase.py](scripts/sync_knowledgebase.py)：将 knowledgeBase/scut、课表、考试资料同步到 [data/raw/knowledgebase](data/raw/knowledgebase)。
 - [scripts/ask.py](scripts/ask.py)：命令行聊天脚本。
@@ -422,8 +429,8 @@ python scripts/build_index.py
 
 - 真实帖子发布 / 管理模型 + 更细粒度阅读 / 点击埋点（当前帖子 MVP 已有曝光、阅读全文、评论展开、点赞成功事件，并接入推荐过滤、兴趣增强和热门排序）
 - 在真实阅读数据上重新训练双塔（当前合成数据上双塔过拟合，MVP 暂用冻结 bge；详见 [eval/reco/](eval/reco/) 评估报告）
-- 用户贡献问答与审核流程
-- 注册登录与用户标识（前端已预留 `user_id`，后端鉴权待补）
+- 用户主动投稿入口（已支持「答不上引导发帖求助」+「帖子问答 LLM 审核入库」，尚无独立的用户提交问答表单）
+- 学生注册登录与用户标识（管理员端 JWT 鉴权已实现；学生端仍是前端预留的随机 `user_id`，真实身份系统待补）
 - 多数据源抓取器（校园官网 / 公众号 / 通知）
 - 更完整的评测集和命中率统计
 - 接入更复杂的 Agent 工作流
