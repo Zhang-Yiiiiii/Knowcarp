@@ -125,6 +125,10 @@ knowledgeBase 原始输出
 - [backend/app/persistence/conversation_store.py](backend/app/persistence/conversation_store.py)
   负责将会话摘要和消息历史持久化到业务 SQLite，供前端会话列表和历史加载使用。
 
+- [backend/app/services/conversation_search.py](backend/app/services/conversation_search.py)
+  负责会话列表的混合检索重排：在会话标题、最近回复摘要和消息正文关键词匹配的基础上，
+  叠加 bge 语义相似度分数，支持“问候语”这类非严格同词的会话搜索；语义编码异常时自动降级到关键词路径。
+
 - [backend/app/persistence/post_store.py](backend/app/persistence/post_store.py)
   负责最小帖子库、帖子点赞、评论、回复、评论点赞和帖子行为事件的 SQLite 持久化，并从 `data/seed/posts.json` 读取本地演示帖子数据。
 
