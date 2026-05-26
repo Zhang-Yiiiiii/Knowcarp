@@ -23,11 +23,14 @@ from app.api.dependencies import (
 from app.auth.admin import verify_admin
 from app.auth.jwt import create_access_token
 from app.auth.rate_limit import login_limiter
+from app.config import settings
 from app.persistence.user_store import UserRow
 from app.models.schemas import (
     LoginRequest,
     LoginResponse,
     ApproveAction,
+    CandidateComment,
+    CommentFeatureAction,
     KnowledgeEntryCreate,
     KnowledgeEntryItem,
     KnowledgeEntryListResponse,
@@ -35,6 +38,9 @@ from app.models.schemas import (
     PostReviewLogItem,
     PostReviewLogListResponse,
     PostReviewRunResponse,
+    PostReviewStatusResponse,
+    ReviewCandidate,
+    ReviewCandidateListResponse,
     ReviewAction,
 )
 
@@ -173,6 +179,7 @@ def update_entry(
     body: KnowledgeEntryUpdate,
     admin: UserRow = Depends(get_current_admin),
     store=Depends(get_knowledge_store),
+    ingestor=Depends(get_knowledge_ingestor),
 ) -> KnowledgeEntryItem:
     fields: dict[str, object] = {}
     if body.question is not None:
@@ -184,6 +191,10 @@ def update_entry(
     updated = store.update(entry_id, **fields)
     if updated is None:
         raise HTTPException(status_code=404, detail="条目不存在")
+    # 改的是已 approved 条目 → 必须重新插入索引，否则 SQLite 改了但检索还是旧内容
+    # （doc_id 稳定，llama-index 会覆盖旧 Document）
+    if updated.status == "approved":
+        ingestor.ingest_entry(updated)
     return _to_item(updated)
 
 
@@ -192,10 +203,15 @@ def delete_entry(
     entry_id: str,
     admin: UserRow = Depends(get_current_admin),
     store=Depends(get_knowledge_store),
+    ingestor=Depends(get_knowledge_ingestor),
 ) -> dict:
-    existed = store.delete(entry_id)
-    if not existed:
+    # 删之前先抓 entry，删之后顺便清索引 + 翻回 post_review 终态（避免「entry 删了
+    # 但帖子永远不会被重新捞回审核」的数据不一致）
+    existing = store.get(entry_id)
+    if existing is None:
         raise HTTPException(status_code=404, detail="条目不存在")
+    store.delete(entry_id)
+    ingestor.forget_entry(existing)
     return {"ok": True}
 
 
@@ -273,6 +289,76 @@ def reject_entry(
 
 # ---- Post review pipeline ----
 
+def _flatten_comments(comments) -> dict:
+    """把 list_comments 的顶层+一层 reply 拍平成 comment_id → record 的字典。"""
+
+    flat: dict = {}
+    for comment in comments or []:
+        flat[comment.comment_id] = comment
+        for reply in getattr(comment, "replies", []) or []:
+            flat[reply.comment_id] = reply
+    return flat
+
+
+def _to_candidate_comment(record) -> CandidateComment:
+    return CandidateComment(
+        comment_id=record.comment_id,
+        author_name=record.author_name,
+        content=record.content,
+        like_count=record.like_count,
+        featured=getattr(record, "featured", False),
+    )
+
+
+@router.get("/post-review/candidates", response_model=ReviewCandidateListResponse)
+def list_review_candidates(
+    admin: dict = Depends(get_current_admin),
+    entry_store=Depends(get_knowledge_store),
+    review_store=Depends(get_post_review_store),
+    post_store=Depends(get_post_store),
+) -> ReviewCandidateListResponse:
+    """审核工作区数据源：所有待审（pending + source=post_review）候选的完整上下文。
+
+    每条把做决策所需的一切一次给全——原帖标题/正文、采纳/忽略评论原文、
+    AI 整理的问答草稿、AI 判定理由——前端逐条精审不必反复请求。
+    """
+
+    result = entry_store.list(status="pending", source="post_review", page=1, page_size=200)
+    candidates: list[ReviewCandidate] = []
+    for entry in result.items:
+        review = review_store.latest_by_entry(entry.id)
+        post = post_store.get_post(review.post_id) if review else None
+        comment_map = _flatten_comments(
+            post_store.list_comments(review.post_id) if review else None
+        )
+        supporting = (
+            [_to_candidate_comment(comment_map[cid]) for cid in review.supporting_comment_ids if cid in comment_map]
+            if review
+            else []
+        )
+        ignored = (
+            [_to_candidate_comment(comment_map[cid]) for cid in review.ignored_comment_ids if cid in comment_map]
+            if review
+            else []
+        )
+        candidates.append(
+            ReviewCandidate(
+                entry_id=entry.id,
+                question=entry.question,
+                answer=entry.answer,
+                reason=review.reason if review else "",
+                reviewed_at=review.reviewed_at if review else entry.created_at,
+                post_id=review.post_id if review else "",
+                post_title=post.title if post else None,
+                post_content=post.content if post else None,
+                post_missing=review is not None and post is None,
+                supporting_comments=supporting,
+                ignored_comments=ignored,
+            )
+        )
+    return ReviewCandidateListResponse(items=candidates, total=len(candidates))
+
+
 @router.post("/post-review/run", response_model=PostReviewRunResponse)
 def run_post_review(
     admin: UserRow = Depends(get_current_admin),
@@ -286,6 +372,74 @@ def run_post_review(
         reviewed=summary.reviewed,
         valuable=summary.valuable,
     )
+
+
+@router.post("/comments/feature")
+def feature_comments(
+    body: CommentFeatureAction,
+    admin: dict = Depends(get_current_admin),
+    post_store=Depends(get_post_store),
+) -> dict:
+    """批量设置评论的精选状态（标精选 / 取消精选）。
+
+    用于：①approve 流程把 LLM supporting 评论标精选；②admin 后悔了去取消。
+    不属于任何帖子的 comment_id 静默忽略（rowcount=0），不报错。
+    """
+
+    affected = post_store.mark_comments_featured(
+        list(body.comment_ids), featured=body.featured
+    )
+    return {"affected": affected}
+
+
+@router.get("/post-review/status", response_model=PostReviewStatusResponse)
+def get_post_review_status(
+    admin: dict = Depends(get_current_admin),
+    service=Depends(get_post_review_service),
+) -> PostReviewStatusResponse:
+    """运行时状态：定时间隔、上次运行时间、上次统计、上次错误、LLM 是否配好。
+
+    管理员后台据此知道「后台定时任务到底是不是活着」「上次什么时候跑过」，
+    LLM key 未配时显式标出。
+    """
+
+    status = service.get_status()
+    last_summary = (
+        PostReviewRunResponse(
+            scanned=status.last_summary.scanned,
+            reviewed=status.last_summary.reviewed,
+            valuable=status.last_summary.valuable,
+        )
+        if status.last_summary is not None
+        else None
+    )
+    return PostReviewStatusResponse(
+        running=status.running,
+        last_run_at=status.last_run_at,
+        last_summary=last_summary,
+        last_error=status.last_error,
+        interval_seconds=status.interval_seconds,
+        llm_configured=bool(settings.llm_api_key),
+    )
+
+
+@router.get("/post-review/logs/by-entry/{entry_id}", response_model=PostReviewLogItem)
+def get_post_review_log_by_entry(
+    entry_id: str,
+    admin: dict = Depends(get_current_admin),
+    review_store=Depends(get_post_review_store),
+    entry_store=Depends(get_knowledge_store),
+) -> PostReviewLogItem:
+    """按 entry_id 取最近一条审核记录，供 approve UI 单查（绕开 50 条池上限）。"""
+
+    record = review_store.latest_by_entry(entry_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="该 entry 没有关联的审核记录")
+    entry_status: str | None = None
+    if record.knowledge_entry_id:
+        entry = entry_store.get(record.knowledge_entry_id)
+        entry_status = entry.status if entry is not None else None
+    return _to_log_item(record, entry_status)
 
 
 @router.get("/post-review/logs", response_model=PostReviewLogListResponse)

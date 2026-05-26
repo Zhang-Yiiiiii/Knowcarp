@@ -53,6 +53,15 @@ class _FakeCampusAgent:
             },
         )
         yield ChatStreamEvent(
+            event="message.status",
+            data={
+                "conversation_id": request.conversation_id or "conv-route-1",
+                "message_id": "msg-asst-1",
+                "phase": "retrieving",
+                "label": "正在检索知识库",
+            },
+        )
+        yield ChatStreamEvent(
             event="message.delta",
             data={
                 "conversation_id": request.conversation_id or "conv-route-1",
@@ -174,6 +183,7 @@ def test_stream_chat_message_route() -> None:
 
     assert response.status_code == 200
     assert "event: conversation.started" in body
+    assert "event: message.status" in body
     assert "event: message.delta" in body
     assert "event: message.completed" in body
     assert '"conversation_id": "conv-route-1"' in body

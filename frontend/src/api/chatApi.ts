@@ -1,6 +1,7 @@
 // 聊天相关后端接口的调用入口。
 
 import type {
+  ChatMessagePhase,
   ChatResponse,
   ChatStreamEvent,
   HealthResponse,
@@ -160,6 +161,19 @@ function parseChatStreamEvent(
     }
   }
 
+  if (eventName === 'message.status') {
+    return {
+      event: 'message.status',
+      data: {
+        conversation_id: readString(data, 'conversation_id'),
+        message_id: readString(data, 'message_id'),
+        phase: readChatMessagePhase(data, 'phase'),
+        label: readString(data, 'label'),
+        tool_name: readOptionalString(data, 'tool_name'),
+      },
+    }
+  }
+
   if (eventName === 'message.completed') {
     return {
       event: 'message.completed',
@@ -199,4 +213,36 @@ function readString(record: Record<string, unknown>, key: string): string {
   }
 
   throw new ApiError(0, '流式响应缺少必要字段，无法继续解析。')
+}
+
+function readOptionalString(
+  record: Record<string, unknown>,
+  key: string,
+): string | undefined {
+  const value = record[key]
+  if (value === undefined) {
+    return undefined
+  }
+  if (typeof value === 'string') {
+    return value
+  }
+
+  throw new ApiError(0, '流式响应字段类型异常，无法继续解析。')
+}
+
+function readChatMessagePhase(
+  record: Record<string, unknown>,
+  key: string,
+): ChatMessagePhase {
+  const value = readString(record, key)
+  if (
+    value === 'thinking' ||
+    value === 'retrieving' ||
+    value === 'tool_calling' ||
+    value === 'responding'
+  ) {
+    return value
+  }
+
+  throw new ApiError(0, '流式响应状态值异常，无法继续解析。')
 }

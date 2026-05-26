@@ -54,6 +54,25 @@ function stubChatStream(chunks: string[]) {
   )
 }
 
+function createControlledTextStream() {
+  const encoder = new TextEncoder()
+  let controller: ReadableStreamDefaultController<Uint8Array> | null = null
+
+  return {
+    stream: new ReadableStream<Uint8Array>({
+      start(nextController) {
+        controller = nextController
+      },
+    }),
+    push(chunk: string) {
+      controller?.enqueue(encoder.encode(chunk))
+    },
+    close() {
+      controller?.close()
+    },
+  }
+}
+
 const options = { apiBaseUrl: 'http://api.test', userId: 'web-1' }
 
 describe('useChat', () => {
@@ -114,6 +133,9 @@ describe('useChat', () => {
       'event: conversation.started\n',
       'data: {"conversation_id":"conv-1","user_message_id":"msg-user-1",',
       '"assistant_message_id":"a-1","knowledge_base_id":"campus_knowledge","mode":"rag+llm"}\n\n',
+      'event: message.status\n',
+      'data: {"conversation_id":"conv-1","message_id":"a-1",',
+      '"phase":"responding","label":"正在组织回答"}\n\n',
       'event: message.delta\n',
       'data: {"conversation_id":"conv-1","message_id":"a-1",',
       '"delta":"图书馆借阅区"}\n\n',
@@ -142,8 +164,90 @@ describe('useChat', () => {
       content: '图书馆借阅区开放到 22:00。',
       status: 'sent',
       mode: 'rag+llm',
+      activity: undefined,
     })
     expect(result.current.conversationId).toBe('conv-1')
+  })
+
+  it('流式过程中会更新 assistant 阶段状态', async () => {
+    const controlled = createControlledTextStream()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        body: controlled.stream,
+      }),
+    )
+    const { result } = renderHook(() =>
+      useChat({ ...options, enableStreaming: true }),
+    )
+
+    let sendPromise: Promise<void> | undefined
+    await act(async () => {
+      sendPromise = result.current.send('图书馆几点关门？')
+      await Promise.resolve()
+    })
+
+    await act(async () => {
+      controlled.push('event: conversation.started\n')
+      controlled.push(
+        'data: {"conversation_id":"conv-1","user_message_id":"msg-user-1","assistant_message_id":"a-1","knowledge_base_id":"campus_knowledge","mode":"rag+llm"}\n\n',
+      )
+      controlled.push('event: message.status\n')
+      controlled.push(
+        'data: {"conversation_id":"conv-1","message_id":"a-1","phase":"retrieving","label":"正在检索知识库"}\n\n',
+      )
+      await Promise.resolve()
+    })
+
+    expect(result.current.messages[1]).toMatchObject({
+      id: 'a-1',
+      status: 'pending',
+      activity: {
+        phase: 'retrieving',
+        label: '正在检索知识库',
+      },
+    })
+
+    await act(async () => {
+      controlled.push('event: message.status\n')
+      controlled.push(
+        'data: {"conversation_id":"conv-1","message_id":"a-1","phase":"tool_calling","label":"正在调用工具 · retrieve_campus_knowledge","tool_name":"retrieve_campus_knowledge"}\n\n',
+      )
+      await Promise.resolve()
+    })
+
+    expect(result.current.messages[1]).toMatchObject({
+      activity: {
+        phase: 'tool_calling',
+        label: '正在调用工具 · retrieve_campus_knowledge',
+        toolName: 'retrieve_campus_knowledge',
+      },
+    })
+
+    await act(async () => {
+      controlled.push('event: message.status\n')
+      controlled.push(
+        'data: {"conversation_id":"conv-1","message_id":"a-1","phase":"responding","label":"正在组织回答"}\n\n',
+      )
+      controlled.push('event: message.delta\n')
+      controlled.push(
+        'data: {"conversation_id":"conv-1","message_id":"a-1","delta":"## 借阅区"}\n\n',
+      )
+      controlled.push('event: message.completed\n')
+      controlled.push(
+        'data: {"conversation_id":"conv-1","message":{"message_id":"a-1","role":"assistant","content":"## 借阅区\\n- 开放到 22:00。","created_at":"2026-05-21T00:00:00Z","parent_message_id":"msg-user-1"},"mode":"rag+llm","knowledge_base_id":"campus_knowledge","sources":[],"finish_reason":"stop"}\n\n',
+      )
+      controlled.close()
+      await sendPromise
+    })
+
+    expect(result.current.messages[1]).toMatchObject({
+      status: 'sent',
+      content: '## 借阅区\n- 开放到 22:00。',
+      activity: undefined,
+    })
   })
 
   it('流式失败时把未完成的 assistant 标记为 error', async () => {
@@ -151,6 +255,9 @@ describe('useChat', () => {
       'event: conversation.started\n',
       'data: {"conversation_id":"conv-1","user_message_id":"msg-user-1",',
       '"assistant_message_id":"a-1","knowledge_base_id":"campus_knowledge","mode":"rag+llm"}\n\n',
+      'event: message.status\n',
+      'data: {"conversation_id":"conv-1","message_id":"a-1",',
+      '"phase":"retrieving","label":"正在检索知识库"}\n\n',
       'event: message.delta\n',
       'data: {"conversation_id":"conv-1","message_id":"a-1",',
       '"delta":"图书馆借阅区"}\n\n',
@@ -170,7 +277,35 @@ describe('useChat', () => {
       id: 'a-1',
       content: '图书馆借阅区',
       status: 'error',
+      activity: undefined,
     })
+  })
+
+  it('流正常结束但缺少 message.completed 时不会卡在 pending', async () => {
+    // 模拟后端连接中断 / 提前关闭：只发到 delta 就 close，没有 completed 也没有 error。
+    stubChatStream([
+      'event: conversation.started\n',
+      'data: {"conversation_id":"conv-1","user_message_id":"msg-user-1",',
+      '"assistant_message_id":"a-1","knowledge_base_id":"campus_knowledge","mode":"rag+llm"}\n\n',
+      'event: message.delta\n',
+      'data: {"conversation_id":"conv-1","message_id":"a-1",',
+      '"delta":"图书馆借阅区"}\n\n',
+    ])
+    const { result } = renderHook(() =>
+      useChat({ ...options, enableStreaming: true }),
+    )
+
+    await act(async () => {
+      await result.current.send('图书馆几点关门？')
+    })
+
+    expect(result.current.messages[1]).toMatchObject({
+      id: 'a-1',
+      status: 'error',
+      activity: undefined,
+    })
+    expect(result.current.error).toBe('回答未完成，请稍后重试。')
+    expect(result.current.isSending).toBe(false)
   })
 
   it('reset 清空消息与会话 ID', async () => {

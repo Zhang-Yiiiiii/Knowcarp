@@ -3,7 +3,7 @@
 // 行可展开看 LLM 采纳/忽略的具体评论 id（点 id 可滚动到帖子原评论，留作 task）。
 
 import { useState } from 'react'
-import type { PostReviewLog } from './types'
+import type { PostReviewLog, PostReviewStatus } from './types'
 
 interface PostReviewPanelProps {
   logs: PostReviewLog[]
@@ -13,8 +13,11 @@ interface PostReviewPanelProps {
   loading: boolean
   running: boolean
   error: string
+  status: PostReviewStatus | null
   onRun: () => void
   onPageChange: (page: number) => void
+  /** 隐藏顶部「运行 + 状态条」工具栏——日志 tab 只看历史，运行入口在工作区。 */
+  showToolbar?: boolean
 }
 
 export function PostReviewPanel({
@@ -25,28 +28,36 @@ export function PostReviewPanel({
   loading,
   running,
   error,
+  status,
   onRun,
   onPageChange,
+  showToolbar = true,
 }: PostReviewPanelProps) {
   const [expanded, setExpanded] = useState<string | null>(null)
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
+  const llmMissing = status !== null && !status.llm_configured
+  const runDisabled = running || llmMissing
 
   return (
     <div className="admin-table-wrapper">
+      {showToolbar && (
       <div className="post-review-toolbar">
         <p className="post-review-hint">
-          LLM 扫描有<strong>未审过评论</strong>的帖子（已审评论不重复送，省 token），把
-          「有确切答案、值得沉淀」的问答整理成草稿写入<strong>审核队列</strong>等你批准；
-          批准后即进入知识库检索。下面是每轮判定轨迹，展开可看采纳/忽略了哪些评论。
+          这里是历史审核轨迹（含被判无价值的）。待你拍板的有价值候选请去
+          <strong>审核工作区</strong>逐条处理。
         </p>
         <button
           className="admin-btn admin-btn-success"
-          disabled={running}
+          disabled={runDisabled}
+          title={llmMissing ? '后端未配置 LLM_API_KEY，无法审核' : undefined}
           onClick={onRun}
         >
           {running ? '审核中…' : '立即运行一轮审核'}
         </button>
       </div>
+      )}
+
+      {showToolbar && <StatusBanner status={status} />}
 
       {error && <div className="admin-error">{error}</div>}
 
@@ -137,6 +148,65 @@ export function PostReviewPanel({
       )}
     </div>
   )
+}
+
+function StatusBanner({ status }: { status: PostReviewStatus | null }) {
+  if (status === null) return null
+
+  if (!status.llm_configured) {
+    return (
+      <div className="post-review-status post-review-status--warn">
+        ⚠️ 后端 <code>LLM_API_KEY</code> 未配置——后台定时审核任务无法启动，手动运行也会失败。
+      </div>
+    )
+  }
+
+  const intervalLabel = formatInterval(status.interval_seconds)
+  const last = status.last_run_at
+    ? `上次：${formatTime(status.last_run_at)}`
+    : '尚未跑过'
+  const summary = status.last_summary
+    ? `扫 ${status.last_summary.scanned} 帖 · 审 ${status.last_summary.reviewed} · 新候选 ${status.last_summary.valuable}`
+    : null
+
+  return (
+    <div className="post-review-status">
+      <span className="post-review-status-dot post-review-status-dot--ok" />
+      <span>定时审核：每 {intervalLabel} 一轮</span>
+      <span className="post-review-status-sep">·</span>
+      <span>{last}</span>
+      {summary && (
+        <>
+          <span className="post-review-status-sep">·</span>
+          <span>{summary}</span>
+        </>
+      )}
+      {status.running && (
+        <>
+          <span className="post-review-status-sep">·</span>
+          <span className="post-review-status-running">运行中</span>
+        </>
+      )}
+      {status.last_error && (
+        <>
+          <span className="post-review-status-sep">·</span>
+          <span className="post-review-status-error" title={status.last_error}>
+            上次失败：{truncate(status.last_error, 40)}
+          </span>
+        </>
+      )}
+    </div>
+  )
+}
+
+function formatInterval(seconds: number): string {
+  if (!seconds || seconds <= 0) return '？'
+  const hours = seconds / 3600
+  if (hours >= 1 && Number.isInteger(hours)) return `${hours} 小时`
+  if (hours >= 1) return `${hours.toFixed(1)} 小时`
+  const minutes = seconds / 60
+  if (minutes >= 1 && Number.isInteger(minutes)) return `${minutes} 分钟`
+  return `${seconds} 秒`
 }
 
 function statusLabel(log: PostReviewLog): string {

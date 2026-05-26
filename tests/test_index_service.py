@@ -183,15 +183,19 @@ def test_build_index_updates_in_memory_cache(monkeypatch, tmp_path) -> None:
 
 
 class _FakeInsertableIndex:
-    """记录 insert / persist 的索引替身。"""
+    """记录 insert / persist / delete_ref_doc 的索引替身。"""
 
     def __init__(self) -> None:
         self.inserted: list[object] = []
+        self.deleted_ref_docs: list[tuple[str, bool]] = []
         self.persist_calls: list[str] = []
         self.storage_context = SimpleNamespace(persist=self._persist)
 
     def insert(self, document: object) -> None:
         self.inserted.append(document)
+
+    def delete_ref_doc(self, ref_doc_id: str, delete_from_docstore: bool = False) -> None:
+        self.deleted_ref_docs.append((ref_doc_id, delete_from_docstore))
 
     def _persist(self, persist_dir: str) -> None:
         self.persist_calls.append(persist_dir)
@@ -230,6 +234,39 @@ def test_insert_knowledge_entry_inserts_and_persists(monkeypatch, tmp_path) -> N
     assert doc.metadata["file_name"] == "帖子审核入库"
     assert doc.metadata["source_path"] == "knowledge_entries/e1"
     assert fake_index.persist_calls == [str(index_dir)]
+    # upsert 语义：插入前先按稳定 ref_doc_id 删旧 nodes，避免 PUT 改条目后旧内容残留
+    assert fake_index.deleted_ref_docs == [("kb-entry-e1", True)]
+
+
+def test_insert_knowledge_entry_is_upsert(monkeypatch, tmp_path) -> None:
+    """同一 entry 改内容后再插入：先删旧 ref_doc 再插新——不残留旧 nodes。
+
+    回归 PR #20 的索引一致性 bug：llama-index 的 index.insert() 不按 doc_id 去重，
+    第二次 insert 会追加新 node 而旧 node 仍可被检索到。修复后每次插入都先 delete_ref_doc。
+    """
+
+    index_dir = tmp_path / "index"
+    index_dir.mkdir()
+    (index_dir / "docstore.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(
+        index_service_module, "settings", SimpleNamespace(index_dir=index_dir)
+    )
+
+    fake_index = _FakeInsertableIndex()
+    service = IndexService()
+    service._cached_index = fake_index
+    monkeypatch.setattr(service, "configure", lambda: None)
+
+    service.insert_knowledge_entry(entry_id="e1", question="体测时间", answer="第 12 周")
+    service.insert_knowledge_entry(entry_id="e1", question="体测时间", answer="改成第 14 周")
+
+    # 两次都先按稳定 ref_doc_id 删一次再插，旧内容不会残留
+    assert fake_index.deleted_ref_docs == [
+        ("kb-entry-e1", True),
+        ("kb-entry-e1", True),
+    ]
+    assert len(fake_index.inserted) == 2
+    assert "第 14 周" in fake_index.inserted[1].text
 
 
 def test_knowledge_entry_document_file_name_per_source() -> None:
@@ -270,3 +307,38 @@ def test_insert_knowledge_entry_skips_when_no_index(monkeypatch, tmp_path) -> No
     )
 
     assert inserted is False
+
+
+def test_delete_knowledge_entry_calls_ref_doc_delete(monkeypatch, tmp_path) -> None:
+    """delete_knowledge_entry 调 index.delete_ref_doc + persist。"""
+
+    index_dir = tmp_path / "index"
+    index_dir.mkdir()
+    (index_dir / "docstore.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(
+        index_service_module, "settings", SimpleNamespace(index_dir=index_dir)
+    )
+
+    fake_index = _FakeInsertableIndex()
+    service = IndexService()
+    service._cached_index = fake_index
+    monkeypatch.setattr(service, "configure", lambda: None)
+
+    deleted = service.delete_knowledge_entry("e1")
+
+    assert deleted is True
+    assert fake_index.deleted_ref_docs == [("kb-entry-e1", True)]
+    assert fake_index.persist_calls == [str(index_dir)]
+
+
+def test_delete_knowledge_entry_skips_when_no_index(monkeypatch, tmp_path) -> None:
+    """索引尚未构建时 delete 返回 False、不报错。"""
+
+    monkeypatch.setattr(
+        index_service_module,
+        "settings",
+        SimpleNamespace(index_dir=tmp_path / "missing-index"),
+    )
+    service = IndexService()
+
+    assert service.delete_knowledge_entry("e1") is False

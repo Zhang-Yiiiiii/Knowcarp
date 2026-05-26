@@ -44,6 +44,13 @@ class _ChatContext:
     user_created_at: datetime
 
 
+_STATUS_LABELS = {
+    "thinking": "正在思考",
+    "retrieving": "正在检索知识库",
+    "responding": "正在组织回答",
+}
+
+
 class CampusAgent:
     """Coordinate chat requests and query log persistence."""
 
@@ -114,8 +121,11 @@ class CampusAgent:
                 else:
                     response = yield from self._stream_with_legacy(request, context)
                 self._record_chat_turn(request, response, context)
-            except RuntimeError as exc:
-                yield ChatStreamEvent(event="error", data={"detail": str(exc)})
+            except Exception as exc:  # noqa: BLE001 - 流式生成中任何失败都要回报给前端
+                # 流式接口无法再退回 HTTP 4xx/5xx，必须以 error 事件收尾，
+                # 否则前端 assistant 气泡会永远停留在 pending 状态。
+                detail = str(exc) or "流式生成失败，请稍后重试。"
+                yield ChatStreamEvent(event="error", data={"detail": detail})
 
         return _event_iterator()
 
@@ -204,21 +214,44 @@ class CampusAgent:
     ) -> Iterator[ChatStreamEvent]:
         """Stream one LLM-backed assistant turn as chat events."""
 
+        yield self._build_status_event(context, phase="thinking")
+        yield self._build_status_event(context, phase="retrieving")
         _, retrieved_documents = self._get_retrieval_tool().retrieve(
             request.message.content
         )
         full_answer = ""
         latest_sources = self._documents_to_sources(retrieved_documents)
+        active_phase = "responding"
+        active_tool_name: str | None = None
+
+        yield self._build_status_event(context, phase=active_phase)
 
         for state in self._get_agent_runtime().stream(
             self._build_agent_input_state(request, retrieved_documents),
             config=self._build_agent_config(context),
             stream_mode="messages",
         ):
+            next_status = self._extract_stream_phase(state)
+            if next_status is not None:
+                next_phase, next_tool_name = next_status
+                if next_phase != active_phase or next_tool_name != active_tool_name:
+                    active_phase = next_phase
+                    active_tool_name = next_tool_name
+                    yield self._build_status_event(
+                        context,
+                        phase=active_phase,
+                        tool_name=active_tool_name,
+                    )
+
             latest_sources = self._extract_stream_sources(state) or latest_sources
             delta = self._extract_stream_delta(state, full_answer)
             if not delta:
                 continue
+
+            if active_phase != "responding":
+                active_phase = "responding"
+                active_tool_name = None
+                yield self._build_status_event(context, phase=active_phase)
 
             full_answer += delta
             yield ChatStreamEvent(
@@ -257,7 +290,10 @@ class CampusAgent:
     ) -> Iterator[ChatStreamEvent]:
         """Stream one retrieval-only assistant turn as chat events."""
 
+        yield self._build_status_event(context, phase="thinking")
+        yield self._build_status_event(context, phase="retrieving")
         result = self._legacy_answerer(request.message.content)
+        yield self._build_status_event(context, phase="responding")
         yield ChatStreamEvent(
             event="message.delta",
             data={
@@ -524,6 +560,33 @@ class CampusAgent:
 
         return [self._to_source_snippet(document) for document in documents]
 
+    def _build_status_event(
+        self,
+        context: _ChatContext,
+        phase: str,
+        tool_name: str | None = None,
+    ) -> ChatStreamEvent:
+        """Create one stream status event for the current assistant turn."""
+
+        data = {
+            "conversation_id": context.conversation_id,
+            "message_id": context.assistant_message_id,
+            "phase": phase,
+            "label": self._build_status_label(phase, tool_name),
+        }
+        if tool_name:
+            data["tool_name"] = tool_name
+        return ChatStreamEvent(event="message.status", data=data)
+
+    def _build_status_label(self, phase: str, tool_name: str | None = None) -> str:
+        """Return the user-facing label for one stream status phase."""
+
+        if phase == "tool_calling":
+            if tool_name:
+                return f"正在调用工具 · {tool_name}"
+            return "正在调用工具"
+        return _STATUS_LABELS.get(phase, "处理中")
+
     def _extract_delta_text(self, previous: str, current: str) -> str:
         """Return the newly generated text between two streamed snapshots."""
 
@@ -539,6 +602,36 @@ class CampusAgent:
         if isinstance(stream_item, dict):
             return self._extract_sources(stream_item)
         return []
+
+    def _extract_stream_phase(
+        self,
+        stream_item: Any,
+    ) -> tuple[str, str | None] | None:
+        """Infer the visible assistant phase from one streamed runtime item."""
+
+        if not isinstance(stream_item, tuple) or not stream_item:
+            return None
+
+        message = stream_item[0]
+        metadata = stream_item[1] if len(stream_item) > 1 else None
+        node_name = ""
+        if isinstance(metadata, dict):
+            node_name = str(metadata.get("langgraph_node", "") or "").lower()
+
+        message_type = str(self._get_message_value(message, "type") or "").lower()
+        tool_name = self._extract_tool_name(message)
+        if "tool" in message_type:
+            return "tool_calling", tool_name
+
+        content = self._get_message_value(message, "content")
+        has_text = bool(self._flatten_stream_chunk_content(content))
+        if tool_name and not has_text:
+            return "tool_calling", tool_name
+        if node_name and node_name != "model" and not has_text:
+            return "tool_calling", tool_name
+        if "ai" in message_type and has_text:
+            return "responding", None
+        return None
 
     def _extract_stream_delta(self, stream_item: Any, previous: str) -> str:
         """Extract delta text from either message chunks or state snapshots."""
@@ -614,6 +707,28 @@ class CampusAgent:
             return ""
 
         return str(content)
+
+    def _extract_tool_name(self, message: Any) -> str | None:
+        """Read one tool name from a streamed message when available."""
+
+        for key in ("name", "tool_name"):
+            value = self._get_message_value(message, key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+
+        for key in ("tool_call_chunks", "tool_calls"):
+            items = self._get_message_value(message, key)
+            if not isinstance(items, list):
+                continue
+            for item in items:
+                if isinstance(item, dict):
+                    name = item.get("name")
+                else:
+                    name = getattr(item, "name", None)
+                if isinstance(name, str) and name.strip():
+                    return name.strip()
+
+        return None
 
 
 campus_agent = CampusAgent()

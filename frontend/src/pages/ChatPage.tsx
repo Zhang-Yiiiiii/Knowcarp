@@ -44,7 +44,7 @@ export function ChatPage() {
   const bodyRef = useRef<HTMLDivElement>(null)
   const lastMessage = messages[messages.length - 1]
   const lastMessageKey = lastMessage
-    ? `${messages.length}:${lastMessage.id}:${lastMessage.content.length}:${lastMessage.status}`
+    ? `${messages.length}:${lastMessage.id}:${lastMessage.content.length}:${lastMessage.status}:${lastMessage.activity?.phase ?? ''}:${lastMessage.activity?.label ?? ''}`
     : '0'
   // 排行榜点击 / URL ?draft= 时灌给 ChatInput 的预填文本；nonce 让同一文本多次触发也能重灌。
   const [prefill, setPrefill] = useState<{ value: string; nonce: number } | null>(

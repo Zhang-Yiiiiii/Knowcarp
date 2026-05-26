@@ -1,6 +1,17 @@
 // 聊天板块的前端数据结构。
 
 export type MessageRole = 'user' | 'assistant'
+export type MessageActivityPhase =
+  | 'thinking'
+  | 'retrieving'
+  | 'tool_calling'
+  | 'responding'
+
+export interface ChatMessageActivity {
+  phase: MessageActivityPhase
+  label: string
+  toolName?: string
+}
 
 /** 回答所依据的知识库来源片段。 */
 export interface ChatSource {
@@ -33,6 +44,8 @@ export interface ChatMessage {
   createdAt: string
   /** 回答模式：rag+llm（智能回答）/ retrieval-only（检索结果）。 */
   mode?: string
+  /** assistant 当前处于的流式阶段。 */
+  activity?: ChatMessageActivity
   /** assistant 回答引用的知识库来源。 */
   sources?: ChatSource[]
   /** 证据判定；answerFound 为 false 时可引导用户把问题贡献到帖子板块。 */

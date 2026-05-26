@@ -63,3 +63,43 @@ export interface PostReviewRunResult {
   reviewed: number
   valuable: number
 }
+
+/** 帖子 LLM 审核流水线的运行时状态（GET /admin/post-review/status）。 */
+export interface PostReviewStatus {
+  running: boolean
+  last_run_at: string | null
+  last_summary: PostReviewRunResult | null
+  last_error: string | null
+  interval_seconds: number
+  /** LLM_API_KEY 是否配好：未配则定时任务不启动、手动 run 也会失败。 */
+  llm_configured: boolean
+}
+
+/** 审核工作区里展示的一条评论原文。 */
+export interface CandidateComment {
+  comment_id: string
+  author_name: string
+  content: string
+  like_count: number
+  featured: boolean
+}
+
+/** 审核工作区的一条待审候选——做决策所需的完整上下文。 */
+export interface ReviewCandidate {
+  entry_id: string
+  question: string
+  answer: string
+  reason: string
+  reviewed_at: string
+  post_id: string
+  post_title: string | null
+  post_content: string | null
+  post_missing: boolean
+  supporting_comments: CandidateComment[]
+  ignored_comments: CandidateComment[]
+}
+
+export interface ReviewCandidateListResponse {
+  items: ReviewCandidate[]
+  total: number
+}

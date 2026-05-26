@@ -20,8 +20,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from uuid import uuid4
 
 from pydantic import BaseModel
@@ -58,6 +60,17 @@ class ReviewRunSummary:
     scanned: int
     reviewed: int
     valuable: int
+
+
+@dataclass(frozen=True)
+class PostReviewRunStatus:
+    """供 admin 后台展示的运行时状态。"""
+
+    running: bool
+    last_run_at: datetime | None
+    last_summary: ReviewRunSummary | None
+    last_error: str | None
+    interval_seconds: float
 
 
 REVIEW_PROMPT = """你是华南理工大学校园知识库的内容审核员。下面是一个校园问答帖子和**这一轮需要你判定的新评论**。
@@ -101,14 +114,60 @@ class PostReviewService:
         post_store: PostStore = post_store,
         review_store: PostReviewStore = post_review_store,
         entry_store: KnowledgeEntryStore = knowledge_entry_store,
+        interval_seconds: float = 0.0,
     ) -> None:
         self._llm = llm_client
         self._posts = post_store
         self._reviews = review_store
         self._entries = entry_store
+        # 运行时状态（lifespan 后台任务 + 手动 /run 共享同一实例，用 lock 守状态）
+        self._status_lock = threading.RLock()
+        self._running = False
+        self._last_run_at: datetime | None = None
+        self._last_summary: ReviewRunSummary | None = None
+        self._last_error: str | None = None
+        self._interval_seconds = interval_seconds
+
+    def get_status(self) -> PostReviewRunStatus:
+        """返回最近一次运行的快照。供 admin 后台 status 接口。"""
+
+        with self._status_lock:
+            return PostReviewRunStatus(
+                running=self._running,
+                last_run_at=self._last_run_at,
+                last_summary=self._last_summary,
+                last_error=self._last_error,
+                interval_seconds=self._interval_seconds,
+            )
 
     def run(self, *, limit: int = 500) -> ReviewRunSummary:
-        """跑一轮审核，返回统计。LLM 单条失败会跳过该帖、不阻断整轮。"""
+        """跑一轮审核，返回统计。LLM 单条失败会跳过该帖、不阻断整轮。
+
+        会更新内部状态字段：开始时 ``running=True``；结束时记录 ``last_run_at`` +
+        ``last_summary`` 或 ``last_error``。整轮异常（非 per-post 的 LLM 失败）
+        会被原样抛出但状态仍正确写回。
+        """
+
+        with self._status_lock:
+            self._running = True
+            self._last_error = None
+        try:
+            summary = self._do_run(limit=limit)
+            with self._status_lock:
+                self._last_run_at = datetime.now(timezone.utc)
+                self._last_summary = summary
+            return summary
+        except Exception as exc:  # noqa: BLE001
+            with self._status_lock:
+                self._last_run_at = datetime.now(timezone.utc)
+                self._last_error = str(exc) or exc.__class__.__name__
+            raise
+        finally:
+            with self._status_lock:
+                self._running = False
+
+    def _do_run(self, *, limit: int = 500) -> ReviewRunSummary:
+        """run 的实际工作；分离出来让 run 只负责状态记账。"""
 
         posts = self._posts.list_posts(limit=limit)
         scanned = len(posts)

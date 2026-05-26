@@ -163,6 +163,20 @@ event: message.delta
 data: {"conversation_id":"conv-demo-001","message_id":"msg-asst-001","delta":"图书馆借阅区开放到 22:00。"}
 ```
 
+#### `message.status`
+
+```text
+event: message.status
+data: {"conversation_id":"conv-demo-001","message_id":"msg-asst-001","phase":"retrieving","label":"正在检索知识库"}
+```
+
+可选地，当服务端能够识别到具体工具名时，还会附带 `tool_name`：
+
+```text
+event: message.status
+data: {"conversation_id":"conv-demo-001","message_id":"msg-asst-001","phase":"tool_calling","label":"正在调用工具 · retrieve_campus_knowledge","tool_name":"retrieve_campus_knowledge"}
+```
+
 #### `message.completed`
 
 ```text
@@ -179,6 +193,8 @@ data: {"detail":"错误信息"}
 
 说明：
 
+- `message.status` 用于提示当前阶段，当前可能值包括 `thinking`、`retrieving`、`tool_calling`、`responding`
+- `message.status.data.label` 为面向用户的中文展示文案，前端可直接展示
 - `message.delta` 只承载新增文本片段，前端需自行拼接完整回答
 - `message.completed` 的 `data` 结构与同步聊天接口响应体一致
 - 流式接口中的运行时错误以 `error` 事件返回，而不是 HTTP 4xx/5xx 响应体

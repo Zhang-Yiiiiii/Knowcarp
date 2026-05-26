@@ -127,8 +127,47 @@ knowledgeBase 原始输出
   `GET /reco/recommendations` 使用最小帖子库提供信息流，并接入 SQLite 行为事件做已消费过滤和用户兴趣增强。
 
 - [backend/app/api/endpoints](backend/app/api/endpoints)
-  负责按 system、knowledge、chat、analytics、recommendations、leaderboard 划分路由模块，
-  [backend/app/api/routes.py](backend/app/api/routes.py) 只负责聚合。
+  负责按 system、auth、users、admin、knowledge、chat、posts、analytics、recommendations、leaderboard
+  划分路由模块，[backend/app/api/routes.py](backend/app/api/routes.py) 只负责聚合。
+
+- [backend/app/api/endpoints/admin.py](backend/app/api/endpoints/admin.py) + [backend/app/persistence/knowledge_store.py](backend/app/persistence/knowledge_store.py)
+  负责管理员知识库后台：条目增删改查、`source`/`status` 字段、待审核队列
+  （`GET /admin/review-queue`）与 `approve` / `reject` 状态流转，持久化在业务 SQLite。
+  **`update` / `delete` 联动 RAG 索引**：改 approved 条目重新插入（doc_id 稳定覆盖），
+  删条目 `delete_ref_doc` 清索引、并把帖子审核来源的 `ingested` 翻回 0（帖子可再被审）——
+  避免「SQLite 改/删了但检索还命中旧内容」。
+
+- [backend/app/auth/](backend/app/auth/) + [backend/app/api/endpoints/auth.py](backend/app/api/endpoints/auth.py) + [backend/app/api/endpoints/users.py](backend/app/api/endpoints/users.py) + [backend/app/persistence/user_store.py](backend/app/persistence/user_store.py)
+  负责用户与管理员鉴权 v2：bcrypt + JWT（access 8h + refresh 7d），登录限流 + 防用户枚举；
+  `POST /auth/register` / `/auth/login` / `/auth/refresh` / `GET /auth/me`、
+  `GET|PUT /users/me`、`PUT /users/me/password`、`GET /users/{id}/public`；
+  `POST /admin/login` 管理员独立登录（与 `/auth/login` 完全解耦）、
+  `GET /admin/users` 用户管理（分页 / 搜索 / 角色筛选 / 状态筛选 / 禁用）；
+  服务端两级鉴权：`get_current_user`（普通用户）/ `get_current_admin`（管理员）。
+  自助注册和资料更新无法提权（role / status 服务端强制）。
+
+- [backend/app/rag/grounding.py](backend/app/rag/grounding.py)
+  负责 `rag+llm` 模式下判定知识库是否确切回答了问题：让大模型读检索片段输出
+  `{answer_found, post_draft}`，未命中时生成帖子草稿建议，随 `ChatResponse.grounding`
+  返回供前端引导用户发帖求助；`top_score` 低于地板阈值直接判没找到，LLM 失败默认不打扰。
+
+- 帖子问答 LLM 审核入库流水线（喂候选 → 逐条精审 → 通过入库）：
+  [backend/app/services/post_review.py](backend/app/services/post_review.py)（候选筛选状态机 +
+  LLM 判定 + 写库 + 运行时状态，含定时 loop）、
+  [backend/app/persistence/post_review_store.py](backend/app/persistence/post_review_store.py)
+  （审核记录一表两用：候选状态 + 后台可见轨迹，存 reviewed/supporting/ignored 评论 id）、
+  [backend/app/services/knowledge_ingest.py](backend/app/services/knowledge_ingest.py)
+  （approved 条目 → RAG 索引：approve 增量 `index.insert`，rebuild 合并所有 approved，
+  SQLite 是真相源；`forget_entry` 反向删索引 + 清审核终态）。对外端点：
+  - `GET /admin/post-review/candidates`：审核工作区数据源，返回每条待审候选的完整上下文
+    （原帖 title/content + 采纳/忽略评论原文 + 草稿 + 理由），原帖删则 `post_missing=true`；
+  - `POST /admin/post-review/run`：手动触发一轮审核；
+  - `GET /admin/post-review/status`：运行时状态（running / last_run_at / last_summary /
+    last_error / interval_seconds / llm_configured）；
+  - `GET /admin/post-review/logs` + `.../logs/by-entry/{id}`：审核轨迹（全量 / 按 entry 单查）；
+  - `POST /admin/comments/feature`：批量标 / 取消标精选评论。
+  定时任务由 `main.lifespan` 拉起；`get_post_review_service` 是应用级 singleton（后台任务
+  与 status 接口共享运行时状态）。
 
 - [backend/app/reco/](backend/app/reco/)（排行榜部分）
   「问的最多」排行榜流水线：sanitizer（清洗去噪）→ pii（LLM 判定剔除隐私）→
@@ -152,7 +191,14 @@ knowledgeBase 原始输出
   负责对外暴露 FastAPI 接口。
 
 - [frontend](frontend)
-  负责 React + Vite 前端，包含聊天、帖子和设置三板块；帖子页对接推荐信息流、行为埋点和帖子互动接口。
+  负责 React + Vite 前端，包含聊天、帖子和设置三板块以及管理员后台；
+  顶部导航集成登录/注册入口、UserMenu（用户菜单 + 个人资料 + 改密码）、AdminIcon（管理员独立入口）；
+  帖子页对接推荐信息流、行为埋点和帖子互动接口，PostsPage 支持 `effectiveUserId` + `highlightId` 跳转高亮；
+  聊天页含「问的最多」排行榜面板与「答不上引导发帖」贡献卡片；
+  管理员后台 5 Tab——知识条目管理、**审核工作区**（逐条精审待审候选，含原帖/评论原文/
+  可编辑草稿，长文用可滚动输入框）、**审核日志**（只读历史轨迹）、用户管理（卡片行 + 角色筛选 + 禁用）、
+  爬虫管理（占位）；管理员有专属的 AdminProfilePage（无密码修改）；
+  帖子区评论 admin 视角可切换精选、已入库帖子有标识。
 
 ### 3.3 Agent 角色与提示词策略
 

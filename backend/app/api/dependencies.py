@@ -148,6 +148,8 @@ _llm_client = None
 _llm_client_lock = threading.Lock()
 _pipeline = None
 _pipeline_lock = threading.Lock()
+_post_review_service = None
+_post_review_service_lock = threading.Lock()
 
 
 def get_reco_pipeline(store: PostStore = Depends(get_post_store)) -> RecommendationPipeline:
@@ -257,17 +259,25 @@ def get_knowledge_ingestor():
 
 
 def get_post_review_service():
-    """构造帖子 LLM 审核服务（需 LLM 凭据）。
+    """返回应用级 PostReviewService 单例。
 
-    无状态，每次请求新建即可；LLM 客户端复用应用级单例。
+    Service 上挂着运行时状态（last_run_at / last_summary / running），lifespan
+    后台任务和 status endpoint 必须共享同一实例才能看到一致的状态——所以这里
+    用 lazy singleton 而不是每次请求新建。LLM 客户端复用应用级单例。
     测试可通过 dependency_overrides 注入用 FakeLLMClient 的服务。
     """
 
-    from app.services.post_review import PostReviewService
+    from app.services.post_review import DEFAULT_REVIEW_INTERVAL_SECONDS, PostReviewService
 
-    return PostReviewService(
-        llm_client=get_llm_client(),
-        post_store=post_store,
-        review_store=get_post_review_store(),
-        entry_store=get_knowledge_store(),
-    )
+    global _post_review_service
+    if _post_review_service is None:
+        with _post_review_service_lock:
+            if _post_review_service is None:
+                _post_review_service = PostReviewService(
+                    llm_client=get_llm_client(),
+                    post_store=post_store,
+                    review_store=get_post_review_store(),
+                    entry_store=get_knowledge_store(),
+                    interval_seconds=DEFAULT_REVIEW_INTERVAL_SECONDS,
+                )
+    return _post_review_service

@@ -175,6 +175,34 @@ class PostReviewStore:
             )
         return cursor.rowcount > 0
 
+    def unmark_ingested_by_entry(self, knowledge_entry_id: str) -> int:
+        """删 entry 时联动把对应 review 的 ingested 翻回 0，让帖子可被重新捞回审核。
+
+        Returns:
+            受影响的 review 行数。
+        """
+
+        self._ensure_schema()
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "UPDATE post_reviews SET ingested = 0 WHERE knowledge_entry_id = ?",
+                (knowledge_entry_id,),
+            )
+        return int(cursor.rowcount or 0)
+
+    def latest_by_entry(self, knowledge_entry_id: str) -> PostReviewRecord | None:
+        """按 knowledge_entry_id 取最近一条审核记录，供 admin approve UI 按需拉
+        supporting_comment_ids（避开「池子只装 50 条」的覆盖率问题）。"""
+
+        self._ensure_schema()
+        with self._connect() as conn:
+            row = conn.execute(
+                """SELECT * FROM post_reviews WHERE knowledge_entry_id = ?
+                   ORDER BY reviewed_at DESC, rowid DESC LIMIT 1""",
+                (knowledge_entry_id,),
+            ).fetchone()
+        return self._row_to_record(row) if row else None
+
     # ---- schema ----
 
     def _ensure_schema(self) -> None:
