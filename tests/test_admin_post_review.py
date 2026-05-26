@@ -106,7 +106,14 @@ def _setup(tmp_path, *, llm=None, post_store=None, admin_post_store=None):
     ingestor = _FakeIngestor()
     fake_post_store = admin_post_store or _FakeAdminPostStore()
 
-    app.dependency_overrides[get_current_admin] = lambda: {"sub": "admin", "role": "admin"}
+    # PR #21 changed get_current_admin to return UserRow; build a minimal stand-in
+    from app.persistence.user_store import UserRow as _UserRow
+    _fake_admin = _UserRow(
+        id=1, username="admin", password="", display_name="admin",
+        email="", avatar="", role="admin", bio="", status="active",
+        created_at="", updated_at="",
+    )
+    app.dependency_overrides[get_current_admin] = lambda: _fake_admin
     app.dependency_overrides[get_knowledge_store] = lambda: entry_store
     app.dependency_overrides[get_post_review_store] = lambda: review_store
     app.dependency_overrides[get_knowledge_ingestor] = lambda: ingestor

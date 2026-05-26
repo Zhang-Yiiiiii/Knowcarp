@@ -319,25 +319,97 @@ class LeaderboardResponse(BaseModel):
     items: list[LeaderboardItemModel] = Field(default_factory=list)
 
 
+# ---------- auth ----------
+
+
 class LoginRequest(BaseModel):
-    """Admin login payload."""
+    """Login payload — works for both regular users and admins."""
 
     username: str = Field(min_length=1, max_length=100)
     password: str = Field(min_length=1, max_length=100)
 
 
+class RegisterRequest(BaseModel):
+    """User registration payload."""
+
+    username: str = Field(min_length=2, max_length=50)
+    password: str = Field(min_length=6, max_length=100)
+    display_name: str = Field(default="", max_length=50)
+
+
+class UserPublic(BaseModel):
+    """Public-facing user info (no sensitive fields)."""
+
+    id: int
+    username: str
+    display_name: str
+    avatar: str
+    role: str
+    created_at: str
+
+
+class AuthResponse(BaseModel):
+    """Returned on successful login or registration (Phase 2+)."""
+
+    access_token: str
+    token_type: str = "bearer"
+    user: UserPublic
+
+
 class LoginResponse(BaseModel):
-    """JWT token returned on successful login."""
+    """Backward-compatible login response (existing admin login flow)."""
 
     access_token: str
     token_type: str = "bearer"
 
 
 class UserInfoResponse(BaseModel):
-    """Current authenticated user info."""
+    """Current authenticated user info (extended)."""
 
+    id: int
     username: str
     role: str
+    display_name: str
+    avatar: str
+
+
+# ---------- user profile ----------
+
+
+class UserUpdateRequest(BaseModel):
+    """Update own profile — every field is optional."""
+
+    display_name: str | None = Field(None, max_length=50)
+    email: str | None = Field(None, max_length=200)
+    avatar: str | None = Field(None, max_length=1000)
+    bio: str | None = Field(None, max_length=500)
+
+
+class PasswordChangeRequest(BaseModel):
+    """Change password — requires the current password."""
+
+    old_password: str
+    new_password: str = Field(min_length=6, max_length=100)
+
+
+# ---------- admin / user management ----------
+
+
+class AdminUserUpdateRequest(BaseModel):
+    """Admin edits for a user (role, status, display name)."""
+
+    role: str | None = Field(None, pattern="^(user|admin)$")
+    status: str | None = Field(None, pattern="^(active|disabled)$")
+    display_name: str | None = Field(None, max_length=50)
+
+
+class UserListResponse(BaseModel):
+    """Paginated user list for admin panel."""
+
+    items: list[UserPublic]
+    total: int
+    page: int
+    page_size: int
 
 
 # ---------- admin / knowledge entry ----------

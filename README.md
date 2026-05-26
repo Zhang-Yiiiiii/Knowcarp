@@ -8,7 +8,7 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 | --- | --- | --- |
 | **后端**（FastAPI） | [backend/app/](backend/app/) | 文档导入 → 索引构建 → 会话式聊天 API（同步 + SSE 流式）→ 来源片段返回 → 热点统计 → 排行榜 → 最小帖子库与互动接口 |
 | **推荐系统** | [backend/app/reco/](backend/app/reco/) | 三段式流水线（召回 → 排序 → 重排过滤）；在线接口接入最小帖子库，支持本地 bge 向量召回并可降级到热度 / 新鲜度兜底；含「问的最多」排行榜（LLM 打标聚类 → PII 过滤 → 同人去重 / 时间衰减 → LLM 生成标题，后台预计算写快照）、合成数据生成器、双塔实验代码与离线评估 |
-| **前端**（React + Vite） | [frontend/](frontend/) | 聊天 / 帖子 / 设置 三板块；聊天页右侧「问的最多」排行榜（日 / 周 / 月，点击回填）；多主题（明暗 × 5 配色），完整对接后端契约 |
+| **前端**（React + Vite） | [frontend/](frontend/) | 聊天 / 帖子 / 设置 三板块 + 登录/注册 + 个人资料 + 管理员后台；聊天页右侧「问的最多」排行榜（日 / 周 / 月，点击回填）；多主题（明暗 × 5 配色），完整对接后端契约 |
 
 后端双模式：配置在线大模型走 `rag+llm`（生成式回答），未配置则降级 `retrieval-only`（仅返回相关片段）。
 
@@ -19,6 +19,7 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 - [docs/post.md](docs/post.md) — 帖子 Post 模块实现说明（后端接口、SQLite、推荐适配、前端调用）
 - [docs/recommendation-design.md](docs/recommendation-design.md) — 推荐系统方案设计稿
 - [docs/reco-integration-contract.md](docs/reco-integration-contract.md) — 推荐与帖子后端 / 前端的集成契约
+- [docs/user-auth-system.md](docs/user-auth-system.md) — 用户认证系统技术交接文档（架构、API、数据库、前端组件、常见操作）
 - [frontend/README.md](frontend/README.md) — 前端独立说明
 
 > 如果你只想快速跑通后端，按下面的「快速开始」和「调用方式」即可。前端运行说明见 [frontend/README.md](frontend/README.md)。
@@ -40,7 +41,8 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 - 提供命令行入口与 FastAPI 接口，适合本地调试、演示和后续前后端分离扩展。
 - 自动记录问题日志，并提供热点问题查询接口。
 - 提供「问的最多」排行榜：对问题日志做语义聚类 + LLM 生成口语化标题，后台预计算、接口只读快照。
-- 提供管理员后台：知识库条目的增删改查与待审核队列（approve / reject 状态流转），经 JWT 登录鉴权保护（当前为单一管理员账号）。
+- 提供用户注册与登录：用户可注册账户并登录，JWT 鉴权；管理员拥有独立后台入口。
+- 提供管理员后台：知识库条目增删改查与待审核队列（approve / reject 状态流转）、用户管理（列表/搜索/角色/禁用），经 JWT 管理员鉴权保护。
 - 用户贡献引导：`rag+llm` 模式下大模型判定知识库未能确切回答某问题时，随回答返回一份帖子草稿建议，前端据此弹卡片引导用户把问题发到帖子板块求助。
 - 帖子问答审核入库：管理员后台可手动或定时触发 LLM 审核帖子问答，把「有确切答案、值得沉淀」的整理成待审核候选，在**审核工作区**逐条精审——一屏看全原帖正文、采纳/忽略的评论原文、可编辑的问答草稿与 AI 判定理由，可勾选精选评论；管理员通过后该问答即增量写入 RAG 检索索引（手动新增/编辑/删除条目均联动索引；全量 rebuild 也会合并所有已通过条目）。审核轨迹（含被判无价值的）在审核日志区只读可查。
 
@@ -66,7 +68,8 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 - [backend/app/persistence/post_store.py](backend/app/persistence/post_store.py)：最小帖子库、帖子发布、作者删除、帖子点赞、评论、回复和评论点赞的 SQLite 持久化层。
 - [backend/app/persistence/snapshot_store.py](backend/app/persistence/snapshot_store.py)：排行榜快照持久化（后台预计算结果，接口只读快照）。
 - [backend/app/persistence/knowledge_store.py](backend/app/persistence/knowledge_store.py)：管理员知识库条目与审核队列的 SQLite 持久化层（条目 CRUD、`source`/`status` 字段、approve / reject 状态流转）。
-- [backend/app/auth/](backend/app/auth/)：管理员登录鉴权（`jwt.py` 签发与校验 JWT，`admin.py` 校验单一管理员账号），由 `api/endpoints/auth.py` 暴露 `POST /auth/login`、`GET /auth/me`。
+- [backend/app/auth/](backend/app/auth/)：用户认证模块（`jwt.py` 签发与校验 JWT、`password.py` bcrypt 哈希与验证、`rate_limit.py` 登录频率限制、`admin.py` 管理员凭据校验），由 `api/endpoints/auth.py` 暴露注册/登录/当前用户/令牌刷新端点，`api/endpoints/users.py` 暴露个人资料与密码修改端点，`api/endpoints/admin_users.py` 暴露管理员用户管理端点。
+- [backend/app/persistence/user_store.py](backend/app/persistence/user_store.py)：用户账户 SQLite 持久化（注册、登录、资料修改、角色/状态管理、管理员初始化）。
 - [backend/app/rag/grounding.py](backend/app/rag/grounding.py)：`rag+llm` 模式下判定知识库是否确切回答了问题，未命中时生成帖子草稿建议（用户贡献引导），随 `ChatResponse.grounding` 返回。
 - [frontend/](frontend/)：React + Vite + TypeScript 前端（聊天 / 帖子 / 设置 三板块 + 管理员后台 + 多主题；聊天页含「问的最多」排行榜面板与「答不上引导发帖」贡献卡片）。
 - [scripts/build_index.py](scripts/build_index.py)：命令行索引构建脚本。
@@ -140,6 +143,13 @@ APP_SQLITE_PATH=data/state/knowcarp.sqlite3
 
 # Agent runtime
 AGENT_MAX_ITERATIONS=4
+
+# Admin Auth（首次启动自动创建管理员账户）
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=admin123
+JWT_SECRET=knowcarp-jwt-secret-2026
+JWT_ALGORITHM=HS256
+JWT_EXPIRE_MINUTES=480
 ```
 
 当前推荐统一使用 `LLM_*` 变量名。历史变量 `API_KEY`、`MODEL`、`API_BASE`
@@ -430,7 +440,7 @@ python scripts/build_index.py
 - 真实帖子发布 / 管理模型 + 更细粒度阅读 / 点击埋点（当前帖子 MVP 已有曝光、阅读全文、评论展开、点赞成功事件，并接入推荐过滤、兴趣增强和热门排序）
 - 在真实阅读数据上重新训练双塔（当前合成数据上双塔过拟合，MVP 暂用冻结 bge；详见 [eval/reco/](eval/reco/) 评估报告）
 - 用户主动投稿入口（已支持「答不上引导发帖求助」+「帖子问答 LLM 审核入库」，尚无独立的用户提交问答表单）
-- 学生注册登录与用户标识（管理员端 JWT 鉴权已实现；学生端仍是前端预留的随机 `user_id`，真实身份系统待补）
+- 用户身份与社区互动深度打通（发帖/评论/点赞已接入真实用户标识，对话记录仍使用前端生成的访客 ID）
 - 多数据源抓取器（校园官网 / 公众号 / 通知）
 - 更完整的评测集和命中率统计
 - 接入更复杂的 Agent 工作流

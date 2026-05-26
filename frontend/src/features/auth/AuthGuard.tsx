@@ -1,15 +1,15 @@
-// 路由守卫：未登录重定向到 /login，非管理员访问 /admin 重定向到 /chat
+// 路由守卫：未登录 → /login，非管理员访问 /admin → /chat
+// Ref: fastapi/full-stack-fastapi-template beforeLoad pattern
 
 import { Navigate } from 'react-router-dom'
 import { useAuth } from './useAuth'
 
 interface AuthGuardProps {
   children: React.ReactNode
-  /** 是否要求管理员角色，默认 true */
   requireAdmin?: boolean
 }
 
-export function AuthGuard({ children, requireAdmin = true }: AuthGuardProps) {
+export function AuthGuard({ children, requireAdmin = false }: AuthGuardProps) {
   const { isAuthenticated, isAdmin } = useAuth()
 
   if (!isAuthenticated) {

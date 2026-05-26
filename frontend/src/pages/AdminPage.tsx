@@ -3,21 +3,24 @@
 //
 // 审核相关重组为「审核工作区」（逐条精审待审候选，带原帖/评论/草稿全上下文）+
 // 「审核日志」（只读历史轨迹，含被判无价值的）。运行入口在工作区顶部。
+// 「用户管理」由 v2 认证系统引入，admin 视角的卡片行 + 角色筛选 + 禁用。
 
 import type { ReactNode } from 'react'
 import { useState } from 'react'
-import { BookIcon, ClipboardIcon, ServerIcon, SparkleIcon } from '../components/icons'
+import { BookIcon, ClipboardIcon, ServerIcon, SparkleIcon, UsersIcon } from '../components/icons'
 import { EntryForm } from '../features/admin/EntryForm'
 import { EntryTable } from '../features/admin/EntryTable'
 import { ReviewWorkbench } from '../features/admin/ReviewWorkbench'
 import { PostReviewPanel } from '../features/admin/PostReviewPanel'
+import { UserManagement } from '../features/admin/UserManagement'
 import { useAdminEntries } from '../features/admin/useAdminEntries'
+import { useAdminUsers } from '../features/admin/useAdminUsers'
 import { usePostReview } from '../features/admin/usePostReview'
 import { useReviewWorkbench } from '../features/admin/useReviewWorkbench'
 import { useAuth } from '../features/auth/useAuth'
 import { useToast } from '../components/toast'
 
-type Tab = 'entries' | 'workbench' | 'log' | 'crawler'
+type Tab = 'entries' | 'workbench' | 'log' | 'users' | 'crawler'
 
 interface SidebarItem {
   key: Tab
@@ -32,6 +35,7 @@ export function AdminPage() {
   const { toast } = useToast()
 
   const allEntries = useAdminEntries({ pageSize: 10 })
+  const adminUsers = useAdminUsers()
   const postReview = usePostReview({ pageSize: 10 })
   const workbench = useReviewWorkbench()
 
@@ -41,6 +45,7 @@ export function AdminPage() {
     { key: 'entries', label: '知识条目', icon: <BookIcon /> },
     { key: 'workbench', label: '审核工作区', icon: <ClipboardIcon />, count: workbench.candidates.length },
     { key: 'log', label: '审核日志', icon: <SparkleIcon /> },
+    { key: 'users', label: '用户管理', icon: <UsersIcon /> },
     { key: 'crawler', label: '爬虫管理', icon: <ServerIcon /> },
   ]
 
@@ -66,6 +71,7 @@ export function AdminPage() {
                 if (item.key === 'entries') allEntries.reload()
                 if (item.key === 'workbench') void workbench.reload()
                 if (item.key === 'log') postReview.reload()
+                if (item.key === 'users') adminUsers.reload()
               }}
             >
               <span className="admin-sidebar-icon">{item.icon}</span>
@@ -171,14 +177,36 @@ export function AdminPage() {
             logs={postReview.logs}
             total={postReview.total}
             page={postReview.page}
-            pageSize={10}
+            pageSize={postReview.pageSize}
             loading={postReview.loading}
-            running={postReview.running}
             error={postReview.error}
             status={postReview.status}
             showToolbar={false}
             onRun={() => {}}
             onPageChange={postReview.setPage}
+            onApprove={postReview.approve}
+            onReject={postReview.reject}
+            onRefresh={postReview.reload}
+          />
+        )}
+
+        {tab === 'users' && (
+          <UserManagement
+            users={adminUsers.users}
+            total={adminUsers.total}
+            page={adminUsers.page}
+            pageSize={adminUsers.pageSize}
+            loading={adminUsers.loading}
+            error={adminUsers.error}
+            search={adminUsers.search}
+            onSearch={adminUsers.onSearch}
+            status={adminUsers.status}
+            onStatusFilter={adminUsers.onStatusFilter}
+            role={adminUsers.role}
+            onRoleFilter={adminUsers.onRoleFilter}
+            onPageChange={adminUsers.onPageChange}
+            onSetRole={adminUsers.setRole}
+            onDisable={adminUsers.disable}
           />
         )}
 

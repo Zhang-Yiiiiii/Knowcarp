@@ -20,8 +20,14 @@ from app.api.dependencies import (
     get_post_review_store,
     get_post_store,
 )
+from app.auth.admin import verify_admin
+from app.auth.jwt import create_access_token
+from app.auth.rate_limit import login_limiter
 from app.config import settings
+from app.persistence.user_store import UserRow
 from app.models.schemas import (
+    LoginRequest,
+    LoginResponse,
     ApproveAction,
     CandidateComment,
     CommentFeatureAction,
@@ -39,6 +45,32 @@ from app.models.schemas import (
 )
 
 router = APIRouter(prefix="/admin")
+
+
+# ---- admin-only login (decoupled from user /auth/login) ----
+
+@router.post("/login", response_model=LoginResponse)
+def admin_login(request: LoginRequest) -> LoginResponse:
+    """Dedicated admin login — only checks .env admin credentials.
+
+    Completely decoupled from the users table and regular /auth/login.
+    Issues a JWT linked to the real admin user record in the database.
+    """
+    if login_limiter.is_blocked(request.username):
+        raise HTTPException(status_code=429, detail="登录尝试过于频繁，请 15 分钟后再试")
+
+    if not verify_admin(request.username, request.password):
+        login_limiter.record_failure(request.username)
+        raise HTTPException(status_code=401, detail="管理员凭据错误")
+
+    login_limiter.record_success(request.username)
+
+    from app.persistence.user_store import user_store as us
+    us.ensure_admin()
+    admin = us.get_by_username(request.username)
+    user_id = admin.id if admin else 0
+    token = create_access_token(user_id=user_id, username=request.username, role="admin")
+    return LoginResponse(access_token=token)
 
 
 def _to_item(entry) -> KnowledgeEntryItem:
@@ -89,7 +121,7 @@ def _make_id() -> str:
 @router.post("/entries", response_model=KnowledgeEntryItem)
 def create_entry(
     body: KnowledgeEntryCreate,
-    admin: dict = Depends(get_current_admin),
+    admin: UserRow = Depends(get_current_admin),
     store=Depends(get_knowledge_store),
     ingestor=Depends(get_knowledge_ingestor),
 ) -> KnowledgeEntryItem:
@@ -100,7 +132,7 @@ def create_entry(
         keywords=body.keywords,
         source=body.source,
         status="approved" if body.source == "admin" else "pending",
-        created_by=admin.get("sub"),
+        created_by=str(admin.id),
     )
     if entry.status == "approved":
         ingestor.ingest_entry(entry)  # 管理员直接新增的也立刻进检索
@@ -112,7 +144,7 @@ def list_entries(
     pagination: PaginationParams = Depends(),
     status: str | None = None,
     source: str | None = None,
-    admin: dict = Depends(get_current_admin),
+    admin: UserRow = Depends(get_current_admin),
     store=Depends(get_knowledge_store),
 ) -> KnowledgeEntryListResponse:
     result = store.list(
@@ -132,7 +164,7 @@ def list_entries(
 @router.get("/entries/{entry_id}", response_model=KnowledgeEntryItem)
 def get_entry(
     entry_id: str,
-    admin: dict = Depends(get_current_admin),
+    admin: UserRow = Depends(get_current_admin),
     store=Depends(get_knowledge_store),
 ) -> KnowledgeEntryItem:
     entry = store.get(entry_id)
@@ -145,7 +177,7 @@ def get_entry(
 def update_entry(
     entry_id: str,
     body: KnowledgeEntryUpdate,
-    admin: dict = Depends(get_current_admin),
+    admin: UserRow = Depends(get_current_admin),
     store=Depends(get_knowledge_store),
     ingestor=Depends(get_knowledge_ingestor),
 ) -> KnowledgeEntryItem:
@@ -169,7 +201,7 @@ def update_entry(
 @router.delete("/entries/{entry_id}")
 def delete_entry(
     entry_id: str,
-    admin: dict = Depends(get_current_admin),
+    admin: UserRow = Depends(get_current_admin),
     store=Depends(get_knowledge_store),
     ingestor=Depends(get_knowledge_ingestor),
 ) -> dict:
@@ -188,7 +220,7 @@ def delete_entry(
 @router.get("/review-queue", response_model=KnowledgeEntryListResponse)
 def list_review_queue(
     pagination: PaginationParams = Depends(),
-    admin: dict = Depends(get_current_admin),
+    admin: UserRow = Depends(get_current_admin),
     store=Depends(get_knowledge_store),
 ) -> KnowledgeEntryListResponse:
     result = store.list(
@@ -208,7 +240,7 @@ def list_review_queue(
 def approve_entry(
     entry_id: str,
     body: ApproveAction = ApproveAction(),
-    admin: dict = Depends(get_current_admin),
+    admin: UserRow = Depends(get_current_admin),
     store=Depends(get_knowledge_store),
     ingestor=Depends(get_knowledge_ingestor),
     post_store=Depends(get_post_store),
@@ -222,7 +254,7 @@ def approve_entry(
     updated = store.update(
         entry_id,
         status="approved",
-        reviewed_by=admin.get("sub"),
+        reviewed_by=str(admin.id),
         reviewed_at=now.isoformat(),
     )
     ingestor.ingest_entry(updated)  # 通过即入库：增量插入索引 + 帖子来源标记终态
@@ -236,7 +268,7 @@ def approve_entry(
 def reject_entry(
     entry_id: str,
     body: ReviewAction,
-    admin: dict = Depends(get_current_admin),
+    admin: UserRow = Depends(get_current_admin),
     store=Depends(get_knowledge_store),
 ) -> KnowledgeEntryItem:
     entry = store.get(entry_id)
@@ -248,7 +280,7 @@ def reject_entry(
     updated = store.update(
         entry_id,
         status="rejected",
-        reviewed_by=admin.get("sub"),
+        reviewed_by=str(admin.id),
         reviewed_at=now.isoformat(),
         reject_reason=body.reason,
     )
@@ -329,7 +361,7 @@ def list_review_candidates(
 
 @router.post("/post-review/run", response_model=PostReviewRunResponse)
 def run_post_review(
-    admin: dict = Depends(get_current_admin),
+    admin: UserRow = Depends(get_current_admin),
     service=Depends(get_post_review_service),
 ) -> PostReviewRunResponse:
     """手动触发一轮帖子 LLM 审核：扫描帖子→判定→把有价值的写入审核队列。"""
@@ -413,7 +445,7 @@ def get_post_review_log_by_entry(
 @router.get("/post-review/logs", response_model=PostReviewLogListResponse)
 def list_post_review_logs(
     pagination: PaginationParams = Depends(),
-    admin: dict = Depends(get_current_admin),
+    admin: UserRow = Depends(get_current_admin),
     review_store=Depends(get_post_review_store),
     entry_store=Depends(get_knowledge_store),
 ) -> PostReviewLogListResponse:

@@ -1,4 +1,4 @@
-// 管理员 API 封装：知识条目 CRUD + 审核队列
+// 管理员 API 封装：知识条目 CRUD + 审核队列 + 管理登录
 
 import type {
   EntryListResponse,
@@ -11,6 +11,23 @@ import type {
 } from '../features/admin/types'
 import { ApiError, apiFetch } from './client'
 import { getToken } from '../features/auth/authStore'
+
+interface AdminLoginResponse {
+  access_token: string
+  token_type: string
+}
+
+/** POST /admin/login — 管理员专用登录，不走用户 /auth/login */
+export async function adminLoginApi(
+  baseUrl: string,
+  username: string,
+  password: string,
+): Promise<AdminLoginResponse> {
+  return apiFetch<AdminLoginResponse>(baseUrl, '/admin/login', {
+    method: 'POST',
+    body: JSON.stringify({ username, password }),
+  })
+}
 
 function authHeaders(): Record<string, string> {
   const token = getToken()
@@ -75,6 +92,60 @@ export async function approveEntry(
     method: 'POST',
     headers: authHeaders(),
     body: JSON.stringify({ featured_comment_ids: featuredCommentIds }),
+  })
+}
+
+// ---------- 用户管理 ----------
+
+export interface UserItem {
+  id: number
+  username: string
+  display_name: string
+  avatar: string
+  role: string
+  created_at: string
+}
+
+export interface UserListResponse {
+  items: UserItem[]
+  total: number
+  page: number
+  page_size: number
+}
+
+export async function fetchUsers(
+  baseUrl: string,
+  params?: { search?: string; status?: string; role?: string; page?: number; page_size?: number },
+): Promise<UserListResponse> {
+  const qs = new URLSearchParams()
+  if (params?.search) qs.set('search', params.search)
+  if (params?.status) qs.set('status', params.status)
+  if (params?.role) qs.set('role', params.role)
+  if (params?.page) qs.set('page', String(params.page))
+  if (params?.page_size) qs.set('page_size', String(params.page_size))
+  const path = `/admin/users${qs.toString() ? '?' + qs.toString() : ''}`
+  return apiFetch<UserListResponse>(baseUrl, path, { headers: authHeaders() })
+}
+
+export async function updateUserApi(
+  baseUrl: string,
+  userId: number,
+  data: { role?: string; status?: string; display_name?: string },
+): Promise<UserItem> {
+  return apiFetch<UserItem>(baseUrl, `/admin/users/${userId}`, {
+    method: 'PUT',
+    headers: authHeaders(),
+    body: JSON.stringify(data),
+  })
+}
+
+export async function disableUserApi(
+  baseUrl: string,
+  userId: number,
+): Promise<void> {
+  await apiFetch(baseUrl, `/admin/users/${userId}`, {
+    method: 'DELETE',
+    headers: authHeaders(),
   })
 }
 

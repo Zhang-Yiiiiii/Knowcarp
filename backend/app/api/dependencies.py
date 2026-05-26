@@ -11,6 +11,7 @@ from app.agent.campus_agent import CampusAgent, campus_agent
 from app.config import settings
 from app.persistence.conversation_store import conversation_store
 from app.persistence.post_store import PostStore, post_store
+from app.persistence.user_store import UserRow, user_store
 from app.reco.pipeline import RecommendationPipeline
 from app.services.index_service import IndexService, index_service
 
@@ -37,16 +38,95 @@ def get_campus_agent() -> CampusAgent:
     return campus_agent
 
 
-def get_current_admin(
+# ---- two-tier auth dependencies ----
+# Ref: fastapi-users (UserManager pattern) + minsh30/Auth-RBAC-API (two-level deps)
+
+
+def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(security),
-) -> dict:
+) -> UserRow:
+    """Decode JWT and load the corresponding user from the database.
+
+    Any authenticated user (user or admin) passes this check.
+    Raises 401 if the token is invalid or the user no longer exists.
+    Raises 403 if the user account is disabled.
+    """
     try:
         payload = decode_token(credentials.credentials)
     except Exception:
         raise HTTPException(status_code=401, detail="无效的认证令牌")
-    if payload.get("role") != "admin":
+
+    if payload.get("type") != "access":
+        raise HTTPException(status_code=401, detail="请使用 access token")
+
+    user_id_str = payload.get("sub")
+    if not user_id_str:
+        raise HTTPException(status_code=401, detail="令牌缺少用户标识")
+
+    user = user_store.get_by_id(int(user_id_str))
+    if user is None:
+        raise HTTPException(status_code=401, detail="用户不存在")
+
+    if user.status != "active":
+        raise HTTPException(status_code=403, detail="账户已被禁用")
+
+    return user
+
+
+def get_current_admin(
+    current_user: UserRow = Depends(get_current_user),
+) -> UserRow:
+    """Require the current user to have the 'admin' role.
+
+    Layers on top of get_current_user — no need to re-decode the JWT.
+    Ref: minsh30/Auth-RBAC-API (admin dependency wraps user dependency)
+    """
+    if current_user.role != "admin":
         raise HTTPException(status_code=403, detail="需要管理员权限")
-    return payload
+    return current_user
+
+
+def get_optional_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(
+        HTTPBearer(auto_error=False)
+    ),
+) -> UserRow | None:
+    """Like get_current_user but returns None for unauthenticated requests.
+
+    Used by read endpoints that support both visitor and logged-in modes
+    (e.g. GET /posts/{id} — optional auth for liked_by_me).
+    """
+    if credentials is None:
+        return None
+    try:
+        payload = decode_token(credentials.credentials)
+    except Exception:
+        return None
+
+    if payload.get("type") != "access":
+        return None
+
+    user_id_str = payload.get("sub")
+    if not user_id_str:
+        return None
+
+    user = user_store.get_by_id(int(user_id_str))
+    if user is None or user.status != "active":
+        return None
+
+    return user
+
+
+def get_index_service() -> IndexService:
+    """Return the index service singleton used by knowledge routes."""
+
+    return index_service
+
+
+def get_post_store() -> PostStore:
+    """Return the post store singleton used by post feed routes."""
+
+    return post_store
 
 
 def get_index_service() -> IndexService:

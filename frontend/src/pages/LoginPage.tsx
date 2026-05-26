@@ -1,25 +1,31 @@
-// 管理员登录页：独立页面，不套用 MainLayout（无导航栏）
+// 登录页 — 用户和管理员共用
+// Ref: ant-design/pro-components LoginForm 布局
 
 import { useState } from 'react'
-import { Navigate, useNavigate } from 'react-router-dom'
-import { loginApi } from '../api/authApi'
+import { Link, Navigate, useNavigate } from 'react-router-dom'
+import { adminLoginApi } from '../api/adminApi'
 import { ApiError } from '../api/client'
 import { KoiMark } from '../components/icons'
 import { useAuth } from '../features/auth/useAuth'
 import { useSettings } from '../features/settings/useSettings'
+import { login as setAuth } from '../features/auth/authStore'
 
-export function LoginPage() {
-  const { isAuthenticated, login } = useAuth()
+export function LoginPage({ adminRedirect = false }: { adminRedirect?: boolean }) {
+  const { isAuthenticated, isAdmin, login } = useAuth()
   const { settings } = useSettings()
   const navigate = useNavigate()
+  const redirectTo = adminRedirect ? '/admin' : '/chat'
 
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
 
-  // 已登录则直接跳转
-  if (isAuthenticated) {
+  // 管理员登录页：已经是管理员则直接进，否则允许重新登录
+  if (adminRedirect && isAdmin) {
+    return <Navigate to="/admin" replace />
+  }
+  if (!adminRedirect && isAuthenticated) {
     return <Navigate to="/chat" replace />
   }
 
@@ -34,12 +40,21 @@ export function LoginPage() {
 
     setLoading(true)
     try {
-      const resp = await loginApi(settings.apiBaseUrl, username.trim(), password)
-      const payload = parseJwtPayload(resp.access_token)
-      const uname = (payload.sub as string) ?? username.trim()
-      const role = (payload.role as string) ?? 'admin'
-      login(resp.access_token, uname, role)
-      navigate('/chat', { replace: true })
+      if (adminRedirect) {
+        // 管理员登录走独立接口 POST /admin/login
+        const baseUrl = settings.apiBaseUrl
+        const resp = await adminLoginApi(baseUrl, username.trim(), password)
+        const payload = JSON.parse(atob(resp.access_token.split('.')[1]))
+        setAuth(resp.access_token, {
+          id: parseInt(payload.sub) || 0,
+          username: payload.username || username.trim(),
+          displayName: '管理员',
+          avatar: '', role: 'admin', createdAt: '',
+        })
+      } else {
+        await login(username.trim(), password)
+      }
+      navigate(redirectTo, { replace: true })
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message)
@@ -52,14 +67,15 @@ export function LoginPage() {
   }
 
   return (
-    <div className="login-page">
-      <div className="login-card">
+    <div className={`login-page${adminRedirect ? ' login-page--admin' : ''}`}>
+      <div className={`login-card${adminRedirect ? ' login-card--admin' : ''}`}>
+        {adminRedirect && <div className="login-admin-banner">管理后台</div>}
         <div className="login-header">
           <span className="app-brand-badge" aria-hidden="true">
             <KoiMark />
           </span>
           <h1>博学小鲤</h1>
-          <p>管理员登录</p>
+          <p>{adminRedirect ? '管理员登录' : '欢迎回来'}</p>
         </div>
 
         <form className="login-form" onSubmit={handleSubmit}>
@@ -88,27 +104,18 @@ export function LoginPage() {
             />
           </label>
 
-          <button
-            type="submit"
-            className="login-submit"
-            disabled={loading}
-          >
+          <button type="submit" className="login-submit" disabled={loading}>
             {loading ? '登录中…' : '登 录'}
           </button>
         </form>
+
+        {!adminRedirect && (
+          <div className="login-footer">
+            没有账户？
+            <Link to="/register" className="login-link">立即注册</Link>
+          </div>
+        )}
       </div>
     </div>
   )
-}
-
-/** 不验签仅解码 JWT payload，用于快速获取 username/role。 */
-function parseJwtPayload(token: string): Record<string, unknown> {
-  try {
-    const base64Url = token.split('.')[1]
-    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/')
-    const json = atob(base64)
-    return JSON.parse(json) as Record<string, unknown>
-  } catch {
-    return {}
-  }
 }
