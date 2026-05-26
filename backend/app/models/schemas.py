@@ -38,6 +38,28 @@ class SourceSnippet(BaseModel):
     score: float | None = None
 
 
+class ContributionSuggestion(BaseModel):
+    """A ready-to-publish post draft suggested when the answer is missing."""
+
+    title: str = Field(min_length=1, max_length=40)
+    content: str = Field(min_length=1, max_length=1500)
+    board: str = Field(min_length=1, max_length=50)
+
+
+class GroundingInfo(BaseModel):
+    """Whether the assistant found grounded evidence for the user question.
+
+    Drives the frontend "contribute this question to the post board" card:
+    when ``answer_found`` is ``False`` the ``contribution_suggestion`` carries a
+    pre-written post draft. Only emitted on the ``rag+llm`` path; the
+    retrieval-only fallback leaves it ``None``.
+    """
+
+    answer_found: bool
+    top_score: float | None = None
+    contribution_suggestion: ContributionSuggestion | None = None
+
+
 class ChatRequestMessage(BaseModel):
     """One incoming user message within a conversation."""
 
@@ -75,6 +97,7 @@ class ChatResponse(BaseModel):
     knowledge_base_id: str
     sources: list[SourceSnippet] = Field(default_factory=list)
     finish_reason: str = "stop"
+    grounding: GroundingInfo | None = None
 
 
 class ConversationSummary(BaseModel):

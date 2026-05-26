@@ -8,6 +8,20 @@ export interface SourceSnippet {
   score: number | null
 }
 
+/** 答不上时给出的帖子草稿（可直接发布到帖子板块求助）。 */
+export interface ContributionSuggestion {
+  title: string
+  content: string
+  board: string
+}
+
+/** AI 是否找到确切证据的判定，驱动「贡献到帖子」卡片。 */
+export interface GroundingInfo {
+  answer_found: boolean
+  top_score: number | null
+  contribution_suggestion: ContributionSuggestion | null
+}
+
 /** 同步聊天接口返回的 assistant 消息。 */
 export interface ChatResponseMessage {
   message_id: string
@@ -25,6 +39,7 @@ export interface ChatResponse {
   knowledge_base_id: string
   sources: SourceSnippet[]
   finish_reason: string
+  grounding?: GroundingInfo | null
 }
 
 export interface ChatConversationStartedData {
