@@ -386,3 +386,36 @@ class ReviewAction(BaseModel):
     """Payload for approve / reject actions."""
 
     reason: str | None = Field(default=None, max_length=500)
+
+
+class PostReviewRunResponse(BaseModel):
+    """一轮帖子 LLM 审核的统计结果。"""
+
+    scanned: int
+    reviewed: int
+    valuable: int
+
+
+class PostReviewLogItem(BaseModel):
+    """一条帖子 LLM 审核记录（后台可见的审核轨迹）。"""
+
+    id: str
+    post_id: str
+    reviewed_at: datetime
+    comment_count: int
+    verdict: str
+    reason: str
+    draft_title: str | None = None
+    draft_content: str | None = None
+    draft_board: str | None = None
+    knowledge_entry_id: str | None = None
+    ingested: bool
+
+
+class PostReviewLogListResponse(BaseModel):
+    """Paginated list of post LLM-review logs."""
+
+    items: list[PostReviewLogItem]
+    total: int
+    page: int
+    page_size: int

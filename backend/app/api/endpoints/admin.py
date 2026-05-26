@@ -1,22 +1,34 @@
-"""Admin endpoints: knowledge entry CRUD + review queue.
+"""Admin endpoints: knowledge entry CRUD + review queue + post-review pipeline.
 
 Ref: fastapi/full-stack-fastapi-template — pagination as reusable dependency,
 service-layer separation between endpoint and persistence.
+
+approve / 新增 approved 条目时经 KnowledgeIngestor 真正写入 RAG 检索索引；
+帖子 LLM 审核流水线把有价值的帖子问答喂进审核队列。
 """
 
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.api.dependencies import PaginationParams, get_current_admin
+from app.api.dependencies import (
+    PaginationParams,
+    get_current_admin,
+    get_knowledge_ingestor,
+    get_knowledge_store,
+    get_post_review_service,
+    get_post_review_store,
+)
 from app.models.schemas import (
     KnowledgeEntryCreate,
     KnowledgeEntryItem,
     KnowledgeEntryListResponse,
     KnowledgeEntryUpdate,
+    PostReviewLogItem,
+    PostReviewLogListResponse,
+    PostReviewRunResponse,
     ReviewAction,
 )
-from app.persistence.knowledge_store import knowledge_entry_store
 
 router = APIRouter(prefix="/admin")
 
@@ -38,6 +50,22 @@ def _to_item(entry) -> KnowledgeEntryItem:
     )
 
 
+def _to_log_item(record) -> PostReviewLogItem:
+    return PostReviewLogItem(
+        id=record.id,
+        post_id=record.post_id,
+        reviewed_at=record.reviewed_at,
+        comment_count=record.comment_count,
+        verdict=record.verdict,
+        reason=record.reason,
+        draft_title=record.draft_title,
+        draft_content=record.draft_content,
+        draft_board=record.draft_board,
+        knowledge_entry_id=record.knowledge_entry_id,
+        ingested=record.ingested,
+    )
+
+
 def _make_id() -> str:
     from uuid import uuid4
 
@@ -50,8 +78,10 @@ def _make_id() -> str:
 def create_entry(
     body: KnowledgeEntryCreate,
     admin: dict = Depends(get_current_admin),
+    store=Depends(get_knowledge_store),
+    ingestor=Depends(get_knowledge_ingestor),
 ) -> KnowledgeEntryItem:
-    entry = knowledge_entry_store.create(
+    entry = store.create(
         entry_id=_make_id(),
         question=body.question.strip(),
         answer=body.answer.strip(),
@@ -60,6 +90,8 @@ def create_entry(
         status="approved" if body.source == "admin" else "pending",
         created_by=admin.get("sub"),
     )
+    if entry.status == "approved":
+        ingestor.ingest_entry(entry)  # 管理员直接新增的也立刻进检索
     return _to_item(entry)
 
 
@@ -69,8 +101,9 @@ def list_entries(
     status: str | None = None,
     source: str | None = None,
     admin: dict = Depends(get_current_admin),
+    store=Depends(get_knowledge_store),
 ) -> KnowledgeEntryListResponse:
-    result = knowledge_entry_store.list(
+    result = store.list(
         status=status,
         source=source,
         page=pagination.page,
@@ -88,8 +121,9 @@ def list_entries(
 def get_entry(
     entry_id: str,
     admin: dict = Depends(get_current_admin),
+    store=Depends(get_knowledge_store),
 ) -> KnowledgeEntryItem:
-    entry = knowledge_entry_store.get(entry_id)
+    entry = store.get(entry_id)
     if entry is None:
         raise HTTPException(status_code=404, detail="条目不存在")
     return _to_item(entry)
@@ -100,6 +134,7 @@ def update_entry(
     entry_id: str,
     body: KnowledgeEntryUpdate,
     admin: dict = Depends(get_current_admin),
+    store=Depends(get_knowledge_store),
 ) -> KnowledgeEntryItem:
     fields: dict[str, object] = {}
     if body.question is not None:
@@ -108,7 +143,7 @@ def update_entry(
         fields["answer"] = body.answer.strip()
     if body.keywords is not None:
         fields["keywords"] = body.keywords
-    updated = knowledge_entry_store.update(entry_id, **fields)
+    updated = store.update(entry_id, **fields)
     if updated is None:
         raise HTTPException(status_code=404, detail="条目不存在")
     return _to_item(updated)
@@ -118,8 +153,9 @@ def update_entry(
 def delete_entry(
     entry_id: str,
     admin: dict = Depends(get_current_admin),
+    store=Depends(get_knowledge_store),
 ) -> dict:
-    existed = knowledge_entry_store.delete(entry_id)
+    existed = store.delete(entry_id)
     if not existed:
         raise HTTPException(status_code=404, detail="条目不存在")
     return {"ok": True}
@@ -131,8 +167,9 @@ def delete_entry(
 def list_review_queue(
     pagination: PaginationParams = Depends(),
     admin: dict = Depends(get_current_admin),
+    store=Depends(get_knowledge_store),
 ) -> KnowledgeEntryListResponse:
-    result = knowledge_entry_store.list(
+    result = store.list(
         status="pending",
         page=pagination.page,
         page_size=pagination.page_size,
@@ -149,19 +186,22 @@ def list_review_queue(
 def approve_entry(
     entry_id: str,
     admin: dict = Depends(get_current_admin),
+    store=Depends(get_knowledge_store),
+    ingestor=Depends(get_knowledge_ingestor),
 ) -> KnowledgeEntryItem:
-    entry = knowledge_entry_store.get(entry_id)
+    entry = store.get(entry_id)
     if entry is None:
         raise HTTPException(status_code=404, detail="条目不存在")
     if entry.status != "pending":
         raise HTTPException(status_code=400, detail="只能审批待审核的条目")
     now = datetime.now(timezone.utc)
-    updated = knowledge_entry_store.update(
+    updated = store.update(
         entry_id,
         status="approved",
         reviewed_by=admin.get("sub"),
         reviewed_at=now.isoformat(),
     )
+    ingestor.ingest_entry(updated)  # 通过即入库：增量插入索引 + 帖子来源标记终态
     return _to_item(updated)
 
 
@@ -170,14 +210,15 @@ def reject_entry(
     entry_id: str,
     body: ReviewAction,
     admin: dict = Depends(get_current_admin),
+    store=Depends(get_knowledge_store),
 ) -> KnowledgeEntryItem:
-    entry = knowledge_entry_store.get(entry_id)
+    entry = store.get(entry_id)
     if entry is None:
         raise HTTPException(status_code=404, detail="条目不存在")
     if entry.status != "pending":
         raise HTTPException(status_code=400, detail="只能审批待审核的条目")
     now = datetime.now(timezone.utc)
-    updated = knowledge_entry_store.update(
+    updated = store.update(
         entry_id,
         status="rejected",
         reviewed_by=admin.get("sub"),
@@ -185,3 +226,37 @@ def reject_entry(
         reject_reason=body.reason,
     )
     return _to_item(updated)
+
+
+# ---- Post review pipeline ----
+
+@router.post("/post-review/run", response_model=PostReviewRunResponse)
+def run_post_review(
+    admin: dict = Depends(get_current_admin),
+    service=Depends(get_post_review_service),
+) -> PostReviewRunResponse:
+    """手动触发一轮帖子 LLM 审核：扫描帖子→判定→把有价值的写入审核队列。"""
+
+    summary = service.run()
+    return PostReviewRunResponse(
+        scanned=summary.scanned,
+        reviewed=summary.reviewed,
+        valuable=summary.valuable,
+    )
+
+
+@router.get("/post-review/logs", response_model=PostReviewLogListResponse)
+def list_post_review_logs(
+    pagination: PaginationParams = Depends(),
+    admin: dict = Depends(get_current_admin),
+    review_store=Depends(get_post_review_store),
+) -> PostReviewLogListResponse:
+    """查看 LLM 审核轨迹（含被判无价值的），供管理员了解审核依据。"""
+
+    result = review_store.list_logs(page=pagination.page, page_size=pagination.page_size)
+    return PostReviewLogListResponse(
+        items=[_to_log_item(r) for r in result.items],
+        total=result.total,
+        page=pagination.page,
+        page_size=pagination.page_size,
+    )

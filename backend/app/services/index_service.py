@@ -3,6 +3,7 @@
 from pathlib import Path
 import shutil
 
+from llama_index.core import Document
 from llama_index.core import Settings as LlamaSettings
 from llama_index.core import StorageContext, VectorStoreIndex, load_index_from_storage
 from llama_index.core.node_parser import SentenceSplitter
@@ -58,25 +59,33 @@ class IndexService:
         self._is_configured = True
 
     def build_index_from_directory(
-        self, data_dir: Path, reset_index: bool = True
+        self,
+        data_dir: Path,
+        reset_index: bool = True,
+        extra_documents: list[Document] | None = None,
     ) -> BuildIndexResponse:
         """Build a vector index from supported files under the given directory.
 
         Args:
             data_dir: Root directory that contains the source knowledge files.
             reset_index: Whether to delete the previous local index before rebuild.
+            extra_documents: Extra documents merged into the build, e.g. approved
+                knowledge entries from SQLite — so a full rebuild does not drop
+                admin/审核入库 的条目（SQLite 是 approved 条目的真相源）。
 
         Returns:
             Metadata describing the completed index build.
 
         Raises:
             FileNotFoundError: Raised when the source directory does not exist.
-            ValueError: Raised when the directory contains no supported files.
+            ValueError: Raised when there is nothing to index at all.
         """
 
         documents = load_documents(data_dir)
-        if not documents:
+        extra = list(extra_documents or [])
+        if not documents and not extra:
             raise ValueError(f"目录中未找到可导入的支持文件：{data_dir}")
+        all_documents = documents + extra
 
         self.configure()
         self._cached_index = None
@@ -86,7 +95,7 @@ class IndexService:
         settings.index_dir.mkdir(parents=True, exist_ok=True)
 
         index = VectorStoreIndex.from_documents(
-            documents=documents,
+            documents=all_documents,
             show_progress=True,
         )
         index.storage_context.persist(persist_dir=str(settings.index_dir))
@@ -95,9 +104,71 @@ class IndexService:
         return BuildIndexResponse(
             collection_name=settings.collection_name,
             source_dir=str(data_dir),
-            document_count=len(documents),
+            document_count=len(all_documents),
             indexed_at=utc_now(),
         )
+
+    @staticmethod
+    def knowledge_entry_document(
+        *,
+        entry_id: str,
+        question: str,
+        answer: str,
+        keywords: list[str] | None = None,
+        source: str = "admin",
+    ) -> Document:
+        """把一条知识条目转成可索引的 Document（FAQ 风格文本 + 溯源 metadata）。"""
+
+        text = f"问题：{question}\n答案：{answer}"
+        metadata: dict[str, str] = {
+            "origin": "knowledge_entry",
+            "entry_id": entry_id,
+            "source": source,
+        }
+        if keywords:
+            metadata["keywords"] = ", ".join(keywords)
+        return Document(text=text, metadata=metadata, doc_id=f"kb-entry-{entry_id}")
+
+    def has_index(self) -> bool:
+        """Whether a usable index exists (in memory or persisted on disk)."""
+
+        if self._cached_index is not None:
+            return True
+        return settings.index_dir.exists() and any(settings.index_dir.iterdir())
+
+    def insert_knowledge_entry(
+        self,
+        *,
+        entry_id: str,
+        question: str,
+        answer: str,
+        keywords: list[str] | None = None,
+        source: str = "admin",
+    ) -> bool:
+        """把一条 approved 知识条目增量插入索引并持久化。
+
+        索引尚未构建时返回 ``False``（不报错）——条目仍以 SQLite 里的
+        ``status=approved`` 为真相源，留待下次全量 build 合并进来。
+
+        Returns:
+            是否成功即时插入到现有索引。
+        """
+
+        if not self.has_index():
+            return False
+        self.configure()
+        index = self.load_index()
+        index.insert(
+            self.knowledge_entry_document(
+                entry_id=entry_id,
+                question=question,
+                answer=answer,
+                keywords=keywords,
+                source=source,
+            )
+        )
+        index.storage_context.persist(persist_dir=str(settings.index_dir))
+        return True
 
     def load_index(self) -> VectorStoreIndex:
         """Load the persisted vector index from local storage.

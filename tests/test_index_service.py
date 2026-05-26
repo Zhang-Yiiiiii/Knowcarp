@@ -180,3 +180,67 @@ def test_build_index_updates_in_memory_cache(monkeypatch, tmp_path) -> None:
     assert response.collection_name == "campus_knowledge"
     assert fake_index.persist_calls == [str(index_dir)]
     assert service.load_index() is fake_index
+
+
+class _FakeInsertableIndex:
+    """记录 insert / persist 的索引替身。"""
+
+    def __init__(self) -> None:
+        self.inserted: list[object] = []
+        self.persist_calls: list[str] = []
+        self.storage_context = SimpleNamespace(persist=self._persist)
+
+    def insert(self, document: object) -> None:
+        self.inserted.append(document)
+
+    def _persist(self, persist_dir: str) -> None:
+        self.persist_calls.append(persist_dir)
+
+
+def test_insert_knowledge_entry_inserts_and_persists(monkeypatch, tmp_path) -> None:
+    """有索引时，approved 条目被转成 Document 插入并持久化。"""
+
+    index_dir = tmp_path / "index"
+    index_dir.mkdir()
+    (index_dir / "docstore.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(
+        index_service_module, "settings", SimpleNamespace(index_dir=index_dir)
+    )
+
+    fake_index = _FakeInsertableIndex()
+    service = IndexService()
+    service._cached_index = fake_index
+    monkeypatch.setattr(service, "configure", lambda: None)
+
+    inserted = service.insert_knowledge_entry(
+        entry_id="e1",
+        question="体测时间",
+        answer="第 12 周",
+        keywords=["体测"],
+        source="post_review",
+    )
+
+    assert inserted is True
+    assert len(fake_index.inserted) == 1
+    doc = fake_index.inserted[0]
+    assert "体测时间" in doc.text and "第 12 周" in doc.text
+    assert doc.metadata["entry_id"] == "e1"
+    assert doc.metadata["source"] == "post_review"
+    assert fake_index.persist_calls == [str(index_dir)]
+
+
+def test_insert_knowledge_entry_skips_when_no_index(monkeypatch, tmp_path) -> None:
+    """索引尚未构建时返回 False、不报错（留待下次 build 合并）。"""
+
+    monkeypatch.setattr(
+        index_service_module,
+        "settings",
+        SimpleNamespace(index_dir=tmp_path / "missing-index"),
+    )
+    service = IndexService()
+
+    inserted = service.insert_knowledge_entry(
+        entry_id="e1", question="Q", answer="A"
+    )
+
+    assert inserted is False
