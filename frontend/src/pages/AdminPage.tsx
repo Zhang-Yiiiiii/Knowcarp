@@ -3,15 +3,17 @@
 
 import type { ReactNode } from 'react'
 import { useState } from 'react'
-import { BookIcon, ClipboardIcon, ServerIcon } from '../components/icons'
+import { BookIcon, ClipboardIcon, ServerIcon, SparkleIcon } from '../components/icons'
 import { EntryForm } from '../features/admin/EntryForm'
 import { EntryTable } from '../features/admin/EntryTable'
 import { ReviewQueue } from '../features/admin/ReviewQueue'
+import { PostReviewPanel } from '../features/admin/PostReviewPanel'
 import { useAdminEntries } from '../features/admin/useAdminEntries'
+import { usePostReview } from '../features/admin/usePostReview'
 import { useAuth } from '../features/auth/useAuth'
 import { useToast } from '../components/toast'
 
-type Tab = 'entries' | 'review' | 'crawler'
+type Tab = 'entries' | 'review' | 'post-review' | 'crawler'
 
 interface SidebarItem {
   key: Tab
@@ -27,10 +29,12 @@ export function AdminPage() {
 
   const allEntries = useAdminEntries({ pageSize: 10 })
   const reviewEntries = useAdminEntries({ pageSize: 10, status: 'pending' })
+  const postReview = usePostReview({ pageSize: 10 })
 
   const sidebar: SidebarItem[] = [
     { key: 'entries', label: '知识条目', icon: <BookIcon /> },
     { key: 'review', label: '审核队列', icon: <ClipboardIcon />, count: reviewEntries.total },
+    { key: 'post-review', label: '帖子审核', icon: <SparkleIcon /> },
     { key: 'crawler', label: '爬虫管理', icon: <ServerIcon /> },
   ]
 
@@ -49,6 +53,7 @@ export function AdminPage() {
                 setTab(item.key)
                 if (item.key === 'review') reviewEntries.reload()
                 if (item.key === 'entries') allEntries.reload()
+                if (item.key === 'post-review') postReview.reload()
               }}
             >
               <span className="admin-sidebar-icon">{item.icon}</span>
@@ -123,6 +128,27 @@ export function AdminPage() {
               await reviewEntries.reject(id, reason)
               toast('info', '已驳回')
             }}
+          />
+        )}
+
+        {tab === 'post-review' && (
+          <PostReviewPanel
+            logs={postReview.logs}
+            total={postReview.total}
+            page={postReview.page}
+            pageSize={10}
+            loading={postReview.loading}
+            running={postReview.running}
+            error={postReview.error}
+            onRun={async () => {
+              const result = await postReview.run()
+              toast(
+                'success',
+                `审核完成：扫描 ${result.scanned} 个帖子，新增 ${result.valuable} 条候选`,
+              )
+              reviewEntries.reload()
+            }}
+            onPageChange={postReview.setPage}
           />
         )}
 
