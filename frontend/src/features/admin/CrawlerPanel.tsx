@@ -1,6 +1,6 @@
 // 爬虫管理面板：状态概览、操作、来源表格、日志查看。
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useCrawler } from './useCrawler'
 import { ServerIcon, SourceIcon, SparkleIcon } from '../../components/icons'
 
@@ -233,6 +233,11 @@ function SourcesTable({
   onResetSource: (name: string) => void
 }) {
   const [actionSource, setActionSource] = useState<string | null>(null)
+  const prevRunning = useRef(running)
+  useEffect(() => {
+    if (prevRunning.current && !running) setActionSource(null)
+    prevRunning.current = running
+  }, [running])
   const [search, setSearch] = useState('')
   const [sortBy, setSortBy] = useState<'name' | 'articles' | 'last_crawl'>('name')
 

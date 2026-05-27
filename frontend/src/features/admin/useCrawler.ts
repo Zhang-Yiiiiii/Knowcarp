@@ -87,12 +87,13 @@ export function useCrawler() {
         if (status.is_running) {
           pollTimer.current = setTimeout(poll, POLL_INTERVAL_MS)
         } else {
-          const [sources, logs] = await Promise.all([
+          const [sources, logs, history] = await Promise.all([
             fetchCrawlerSources(baseUrl),
             fetchCrawlerLogs(baseUrl),
+            fetchCrawlerHistory(baseUrl),
           ])
           if (mounted.current) {
-            setState((prev) => ({ ...prev, sources, logs }))
+            setState((prev) => ({ ...prev, sources, logs, history }))
           }
         }
       } catch {
