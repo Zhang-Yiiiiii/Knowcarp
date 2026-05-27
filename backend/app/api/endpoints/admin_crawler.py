@@ -8,6 +8,7 @@ from app.persistence.user_store import UserRow
 from app.services.crawler_service import (
     clear_logs,
     get_crawler_status,
+    get_schedule,
     list_history,
     list_logs,
     list_sources,
@@ -18,6 +19,7 @@ from app.services.crawler_service import (
     start_crawl_background,
     start_single_source,
     stop_crawl,
+    update_schedule,
 )
 
 router = APIRouter(prefix="/admin/crawler", tags=["admin-crawler"])
@@ -135,3 +137,29 @@ def crawler_history(
 ) -> list[dict]:
     """Recent crawl run records, newest first."""
     return list_history(limit=limit)
+
+
+from pydantic import BaseModel
+
+
+class ScheduleUpdate(BaseModel):
+    enabled: bool | None = None
+    interval_hours: int | None = None
+
+
+@router.get("/schedule", summary="定时采集配置")
+def crawler_schedule(admin: UserRow = Depends(get_current_admin)) -> dict:
+    """Current scheduler configuration."""
+    return get_schedule()
+
+
+@router.put("/schedule", summary="更新定时采集配置")
+def update_crawler_schedule(
+    body: ScheduleUpdate,
+    admin: UserRow = Depends(get_current_admin),
+) -> dict:
+    """Enable/disable the scheduler or change the interval."""
+    try:
+        return update_schedule(enabled=body.enabled, interval_hours=body.interval_hours)
+    except ValueError as e:
+        raise HTTPException(400, str(e))

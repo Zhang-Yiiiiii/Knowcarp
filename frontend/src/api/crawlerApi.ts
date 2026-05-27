@@ -167,6 +167,34 @@ export function fetchCrawlerHistory(
   )
 }
 
+export interface CrawlerSchedule {
+  enabled: boolean
+  interval_hours: number
+  last_run: string | null
+  next_run: string | null
+}
+
+export function fetchCrawlerSchedule(baseUrl: string): Promise<CrawlerSchedule> {
+  return withAuth(() =>
+    apiFetch<CrawlerSchedule>(baseUrl, '/admin/crawler/schedule', {
+      headers: authHeaders(),
+    }),
+  )
+}
+
+export function updateCrawlerSchedule(
+  baseUrl: string,
+  body: { enabled?: boolean; interval_hours?: number },
+): Promise<CrawlerSchedule> {
+  return withAuth(() =>
+    apiFetch<CrawlerSchedule>(baseUrl, '/admin/crawler/schedule', {
+      method: 'PUT',
+      headers: authHeaders(),
+      body: JSON.stringify(body),
+    }),
+  )
+}
+
 export async function downloadCrawlerLog(baseUrl: string, filename: string): Promise<void> {
   const url = `${baseUrl.replace(/\/+$/, '')}/admin/crawler/logs/${encodeURIComponent(filename)}?download=true`
   const resp = await fetch(url, { headers: authHeaders() })

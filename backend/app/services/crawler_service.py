@@ -7,7 +7,7 @@ import logging
 import os
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -17,6 +17,14 @@ KB_DIR = ROOT_DIR / "knowledgeBase"
 LOGS_DIR = KB_DIR / "logs"
 MANIFEST_PATH = KB_DIR / "crawl_manifest.json"
 HISTORY_PATH = LOGS_DIR / "run_history.jsonl"
+SCHEDULE_CONFIG_PATH = LOGS_DIR / "scheduler_config.json"
+
+_SCHEDULE_DEFAULTS = {
+    "enabled": False,
+    "interval_hours": 6,
+    "last_run": None,
+    "next_run": None,
+}
 
 
 class CrawlerStatus:
@@ -511,3 +519,113 @@ def stop_crawl() -> str:
         return "not_running"
     status.request_stop()
     return "stopping"
+
+
+# ---------------------------------------------------------------------------
+# scheduler
+# ---------------------------------------------------------------------------
+
+_scheduler_thread: threading.Thread | None = None
+_scheduler_stop = threading.Event()
+
+
+def _load_schedule_config() -> dict:
+    if not SCHEDULE_CONFIG_PATH.exists():
+        return dict(_SCHEDULE_DEFAULTS)
+    try:
+        data = json.loads(SCHEDULE_CONFIG_PATH.read_text(encoding="utf-8"))
+        merged = dict(_SCHEDULE_DEFAULTS)
+        merged.update(data)
+        return merged
+    except (json.JSONDecodeError, OSError):
+        return dict(_SCHEDULE_DEFAULTS)
+
+
+def _save_schedule_config(config: dict) -> None:
+    LOGS_DIR.mkdir(parents=True, exist_ok=True)
+    SCHEDULE_CONFIG_PATH.write_text(
+        json.dumps(config, ensure_ascii=False, indent=2), encoding="utf-8",
+    )
+
+
+def get_schedule() -> dict:
+    """Return the current scheduler configuration."""
+    config = _load_schedule_config()
+    # Compute next_run if not set
+    if config["enabled"] and config["next_run"] is None and config["last_run"] is not None:
+        try:
+            last = datetime.fromisoformat(config["last_run"])
+            config["next_run"] = (last + timedelta(hours=config["interval_hours"])).isoformat()
+        except (ValueError, TypeError):
+            config["next_run"] = datetime.now(timezone.utc).isoformat()
+    return config
+
+
+def update_schedule(enabled: bool | None = None, interval_hours: int | None = None) -> dict:
+    """Update scheduler config and return the new state."""
+    config = _load_schedule_config()
+    if enabled is not None:
+        config["enabled"] = enabled
+    if interval_hours is not None:
+        if interval_hours < 1 or interval_hours > 168:  # 1h ~ 1 week
+            raise ValueError("interval_hours must be between 1 and 168")
+        config["interval_hours"] = interval_hours
+    if config["enabled"] and config["next_run"] is None:
+        config["next_run"] = datetime.now(timezone.utc).isoformat()
+    _save_schedule_config(config)
+    return config
+
+
+def _scheduler_loop() -> None:
+    """Background daemon: check every 60s whether it's time for a scheduled crawl."""
+    logger.info("Scheduler thread started")
+    while not _scheduler_stop.is_set():
+        _scheduler_stop.wait(60)
+        if _scheduler_stop.is_set():
+            break
+        try:
+            config = _load_schedule_config()
+            if not config.get("enabled"):
+                continue
+            if _status.is_running:
+                continue
+
+            now = datetime.now(timezone.utc)
+            next_run_str = config.get("next_run")
+            if next_run_str is None:
+                continue
+
+            try:
+                next_run = datetime.fromisoformat(next_run_str)
+            except (ValueError, TypeError):
+                continue
+
+            if now >= next_run:
+                logger.info("Scheduler: triggering scheduled crawl")
+                start_crawl_background()
+
+                config["last_run"] = now.isoformat()
+                config["next_run"] = (
+                    now + timedelta(hours=config["interval_hours"])
+                ).isoformat()
+                _save_schedule_config(config)
+        except Exception:
+            logger.exception("Scheduler check failed")
+    logger.info("Scheduler thread stopped")
+
+
+def start_scheduler() -> None:
+    """Start the scheduler background thread (idempotent)."""
+    global _scheduler_thread
+    if _scheduler_thread is not None and _scheduler_thread.is_alive():
+        return
+    _scheduler_stop.clear()
+    _scheduler_thread = threading.Thread(
+        target=_scheduler_loop, daemon=True, name="crawler-scheduler",
+    )
+    _scheduler_thread.start()
+
+
+def stop_scheduler() -> None:
+    """Signal the scheduler thread to stop."""
+    _scheduler_stop.set()

@@ -5262,6 +5262,36 @@ button {
   background: color-mix(in srgb, #fbbf24 40%, transparent);
 }
 
+/* --- schedule --- */
+
+.cp-schedule-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cp-schedule-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.cp-schedule-row label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.cp-schedule-row input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+
 /* --- log viewer --- */
 
 .cp-log-grid {

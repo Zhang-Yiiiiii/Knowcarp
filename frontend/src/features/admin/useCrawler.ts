@@ -7,6 +7,7 @@ import {
   type CrawlerSource,
   type CrawlerLogEntry,
   type CrawlerHistoryRecord,
+  type CrawlerSchedule,
   triggerCrawl,
   stopCrawl,
   triggerSourceCrawl,
@@ -18,6 +19,8 @@ import {
   fetchCrawlerLogs,
   fetchCrawlerLogContent,
   fetchCrawlerHistory,
+  fetchCrawlerSchedule,
+  updateCrawlerSchedule,
 } from '../../api/crawlerApi'
 import { ApiError } from '../../api/client'
 
@@ -28,6 +31,8 @@ export interface CrawlerState {
   sources: CrawlerSource[]
   logs: CrawlerLogEntry[]
   history: CrawlerHistoryRecord[]
+  schedule: CrawlerSchedule | null
+  scheduleUpdating: boolean
   logContent: string
   logFilename: string
   loading: boolean
@@ -45,6 +50,8 @@ export function useCrawler() {
     sources: [],
     logs: [],
     history: [],
+    schedule: null,
+    scheduleUpdating: false,
     logContent: '',
     logFilename: '',
     loading: true,
@@ -60,14 +67,15 @@ export function useCrawler() {
   // Load initial data
   const load = useCallback(async () => {
     try {
-      const [status, sources, logs, history] = await Promise.all([
+      const [status, sources, logs, history, schedule] = await Promise.all([
         fetchCrawlerStatus(baseUrl),
         fetchCrawlerSources(baseUrl),
         fetchCrawlerLogs(baseUrl),
         fetchCrawlerHistory(baseUrl),
+        fetchCrawlerSchedule(baseUrl),
       ])
       if (!mounted.current) return
-      setState((prev) => ({ ...prev, status, sources, logs, history, loading: false, error: null }))
+      setState((prev) => ({ ...prev, status, sources, logs, history, schedule, loading: false, error: null }))
       return status
     } catch (err) {
       if (!mounted.current) return null
@@ -204,6 +212,20 @@ export function useCrawler() {
     } catch { /* silent */ }
   }, [baseUrl])
 
+  // Update schedule
+  const updateSchedule = useCallback(async (patch: { enabled?: boolean; interval_hours?: number }) => {
+    setState((prev) => ({ ...prev, scheduleUpdating: true }))
+    try {
+      const schedule = await updateCrawlerSchedule(baseUrl, patch)
+      if (mounted.current) {
+        setState((prev) => ({ ...prev, schedule, scheduleUpdating: false }))
+      }
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : '更新失败'
+      setState((prev) => ({ ...prev, scheduleUpdating: false, triggerError: msg }))
+    }
+  }, [baseUrl])
+
   // Download log
   const downloadLog = useCallback(async (filename: string) => {
     try {
@@ -221,5 +243,5 @@ export function useCrawler() {
     })
   }, [load, startPolling])
 
-  return { ...state, runCrawl, requestStop, viewLog, clearLogs, runSourceCrawl, resetSourceManifest, loadHistory, downloadLog, refresh }
+  return { ...state, runCrawl, requestStop, viewLog, clearLogs, runSourceCrawl, resetSourceManifest, loadHistory, updateSchedule, downloadLog, refresh }
 }

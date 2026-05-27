@@ -598,6 +598,82 @@ function HistoryTable({
   )
 }
 
+function ScheduleCard({
+  schedule,
+  updating,
+  onUpdateSchedule,
+}: {
+  schedule: ReturnType<typeof useCrawler>['schedule']
+  updating: boolean
+  onUpdateSchedule: (patch: { enabled?: boolean; interval_hours?: number }) => void
+}) {
+  if (!schedule) return null
+
+  const intervals = [
+    { h: 1, label: '1 小时' },
+    { h: 3, label: '3 小时' },
+    { h: 6, label: '6 小时' },
+    { h: 12, label: '12 小时' },
+    { h: 24, label: '24 小时' },
+    { h: 48, label: '48 小时' },
+    { h: 168, label: '7 天' },
+  ]
+
+  return (
+    <div className="cp-card">
+      <div className="cp-card-top">
+        <h3 className="cp-card-title" style={{ marginBottom: 0 }}>
+          定时采集
+          <span className={`cp-pill ${schedule.enabled ? 'cp-pill--run' : 'cp-pill--idle'}`}
+            style={{ fontSize: 11 }}>
+            <span className="cp-pill-dot" />
+            {schedule.enabled ? '已启用' : '已禁用'}
+          </span>
+        </h3>
+      </div>
+
+      <div className="cp-schedule-body">
+        <div className="cp-schedule-row">
+          <label>
+            <input
+              type="checkbox"
+              checked={schedule.enabled}
+              disabled={updating}
+              onChange={(e) => onUpdateSchedule({ enabled: e.target.checked })}
+            />
+            <span>启用定时采集</span>
+          </label>
+        </div>
+
+        <div className="cp-schedule-row">
+          <label style={{ fontSize: 12, color: 'var(--text-3)' }}>采集间隔</label>
+          <select
+            className="cp-sort-select"
+            value={schedule.interval_hours}
+            disabled={!schedule.enabled || updating}
+            onChange={(e) => onUpdateSchedule({ interval_hours: parseInt(e.target.value) })}
+          >
+            {intervals.map((iv) => (
+              <option key={iv.h} value={iv.h}>{iv.label}</option>
+            ))}
+          </select>
+        </div>
+
+        {schedule.enabled && schedule.next_run && (
+          <p className="cp-empty-desc" style={{ margin: '8px 0 0', textAlign: 'left' }}>
+            下次采集时间：{formatTime(schedule.next_run)}
+          </p>
+        )}
+        {schedule.last_run && (
+          <p className="cp-empty-desc" style={{ margin: '2px 0 0', textAlign: 'left' }}>
+            上次定时执行：{formatTime(schedule.last_run)}
+          </p>
+        )}
+      </div>
+    </div>
+  )
+}
+
 // ---------------------------------------------------------------------------
 // main
 // ---------------------------------------------------------------------------
@@ -623,6 +699,11 @@ export function CrawlerPanel() {
         running={crawler.status?.is_running ?? false}
         onRunSource={(name) => crawler.runSourceCrawl(name, false)}
         onResetSource={crawler.resetSourceManifest}
+      />
+      <ScheduleCard
+        schedule={crawler.schedule}
+        updating={crawler.scheduleUpdating}
+        onUpdateSchedule={crawler.updateSchedule}
       />
       <HistoryTable history={crawler.history} />
       <LogViewer

@@ -24,6 +24,7 @@ async def lifespan(app: FastAPI):  # noqa: ARG001
     _check_security_config()
     await asyncio.to_thread(_warm_up_knowledge_index)
     await asyncio.to_thread(_ensure_admin_account)
+    _start_crawler_scheduler()
     tasks = [
         t
         for t in (
@@ -35,12 +36,29 @@ async def lifespan(app: FastAPI):  # noqa: ARG001
     try:
         yield
     finally:
+        _stop_crawler_scheduler()
         for task in tasks:
             task.cancel()
             try:
                 await task
             except BaseException:  # noqa: BLE001 — 任何异常都不该让 lifespan 退出失败
                 pass
+
+
+def _start_crawler_scheduler() -> None:
+    try:
+        from app.services.crawler_service import start_scheduler
+        start_scheduler()
+    except Exception:
+        LOGGER.exception("crawler scheduler failed to start")
+
+
+def _stop_crawler_scheduler() -> None:
+    try:
+        from app.services.crawler_service import stop_scheduler
+        stop_scheduler()
+    except Exception:
+        pass
 
 
 _KNOWN_WEAK_JWT_SECRETS = {
