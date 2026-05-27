@@ -1,0 +1,5 @@
+{"run_at":"2026-05-18T08:00:05.123456+00:00","result":"success","duration_sec":842.3,"error":"","total_articles":710,"sources_count":27}
+{"run_at":"2026-05-19T08:00:03.654321+00:00","result":"success","duration_sec":798.7,"error":"","total_articles":718,"sources_count":27}
+{"run_at":"2026-05-20T08:00:08.987654+00:00","result":"success","duration_sec":815.2,"error":"","total_articles":725,"sources_count":27}
+{"run_at":"2026-05-20T14:30:01.111111+00:00","result":"stopped","duration_sec":234.5,"error":"","total_articles":725,"sources_count":27}
+{"run_at":"2026-05-20T15:00:02.222222+00:00","result":"success","duration_sec":612.8,"error":"","total_articles":725,"sources_count":27}

@@ -1,0 +1,76 @@
+{
+  "updated_at": "2026-05-20T10:00:00.000000+00:00",
+  "sources": {
+    "教务处-通知公告": {
+      "name": "教务处-通知公告",
+      "last_crawl": "2026-05-20T10:00:00.000000+00:00",
+      "articles_count": 546,
+      "last_article_date": "2026.05.20",
+      "newest_id_seen": "https://jw.scut.edu.cn/zhinan/cms/article/view.do?type=posts&id=abc123",
+      "urls_seen": [
+        "https://jw.scut.edu.cn/zhinan/cms/article/view.do?type=posts&id=abc123",
+        "https://jw.scut.edu.cn/zhinan/cms/article/view.do?type=posts&id=def456"
+      ]
+    },
+    "图书馆-本馆资讯": {
+      "name": "图书馆-本馆资讯",
+      "last_crawl": "2026-05-20T09:55:00.000000+00:00",
+      "articles_count": 15,
+      "last_article_date": "",
+      "newest_id_seen": "http://www.lib.scut.edu.cn/2023/0830/c8738a517122/page.htm",
+      "urls_seen": [
+        "http://www.lib.scut.edu.cn/2023/0830/c8738a517122/page.htm",
+        "http://www.lib.scut.edu.cn/2023/0801/c8738a517100/page.htm"
+      ]
+    },
+    "研究生院-通知公告": {
+      "name": "研究生院-通知公告",
+      "last_crawl": "2026-05-20T09:50:00.000000+00:00",
+      "articles_count": 14,
+      "last_article_date": "",
+      "newest_id_seen": "https://www2.scut.edu.cn/graduate/2026/0512/c14562a626731/page.htm",
+      "urls_seen": [
+        "https://www2.scut.edu.cn/graduate/2026/0512/c14562a626731/page.htm",
+        "https://www2.scut.edu.cn/graduate/2026/0501/c14562a626500/page.htm"
+      ]
+    },
+    "软件学院-通知公告": {
+      "name": "软件学院-通知公告",
+      "last_crawl": "2026-05-20T09:45:00.000000+00:00",
+      "articles_count": 10,
+      "last_article_date": "",
+      "newest_id_seen": "https://www2.scut.edu.cn/sse/2026/0429/c17496a625861/page.htm",
+      "urls_seen": [
+        "https://www2.scut.edu.cn/sse/2026/0429/c17496a625861/page.htm"
+      ]
+    },
+    "校团委-通知公告": {
+      "name": "校团委-通知公告",
+      "last_crawl": "2026-05-20T09:40:00.000000+00:00",
+      "articles_count": 10,
+      "last_article_date": "",
+      "newest_id_seen": "https://www2.scut.edu.cn/youth/2026/0521/c25651a627458/page.htm",
+      "urls_seen": [
+        "https://www2.scut.edu.cn/youth/2026/0521/c25651a627458/page.htm"
+      ]
+    },
+    "学生工作部-心理咨询": {
+      "name": "学生工作部-心理咨询",
+      "last_crawl": "2026-05-20T09:35:00.000000+00:00",
+      "articles_count": 14,
+      "last_article_date": "",
+      "newest_id_seen": "https://www2.scut.edu.cn/student/2026/0429/c46254a625891/page.htm",
+      "urls_seen": [
+        "https://www2.scut.edu.cn/student/2026/0429/c46254a625891/page.htm"
+      ]
+    },
+    "华南理工大学": {
+      "name": "华南理工大学",
+      "last_crawl": "",
+      "articles_count": 0,
+      "last_article_date": "",
+      "newest_id_seen": "",
+      "urls_seen": []
+    }
+  }
+}
