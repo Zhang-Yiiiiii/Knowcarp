@@ -196,20 +196,14 @@ export function useCrawler() {
   const resetSourceManifest = useCallback(async (sourceName: string) => {
     try {
       await resetSource(baseUrl, sourceName)
+      const sources = await fetchCrawlerSources(baseUrl)
+      if (mounted.current) {
+        setState((prev) => ({ ...prev, sources }))
+      }
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : '重置失败'
       setState((prev) => ({ ...prev, triggerError: msg }))
     }
-  }, [baseUrl])
-
-  // Load history
-  const loadHistory = useCallback(async () => {
-    try {
-      const records = await fetchCrawlerHistory(baseUrl)
-      if (mounted.current) {
-        setState((prev) => ({ ...prev, history: records }))
-      }
-    } catch { /* silent */ }
   }, [baseUrl])
 
   // Update schedule
@@ -243,5 +237,5 @@ export function useCrawler() {
     })
   }, [load, startPolling])
 
-  return { ...state, runCrawl, requestStop, viewLog, clearLogs, runSourceCrawl, resetSourceManifest, loadHistory, updateSchedule, downloadLog, refresh }
+  return { ...state, runCrawl, requestStop, viewLog, clearLogs, runSourceCrawl, resetSourceManifest, updateSchedule, downloadLog, refresh }
 }

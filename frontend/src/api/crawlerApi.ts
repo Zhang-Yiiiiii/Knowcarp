@@ -195,14 +195,16 @@ export function updateCrawlerSchedule(
   )
 }
 
-export async function downloadCrawlerLog(baseUrl: string, filename: string): Promise<void> {
-  const url = `${baseUrl.replace(/\/+$/, '')}/admin/crawler/logs/${encodeURIComponent(filename)}?download=true`
-  const resp = await fetch(url, { headers: authHeaders() })
-  if (!resp.ok) throw new ApiError(resp.status, '下载失败')
-  const blob = await resp.blob()
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob)
-  a.download = filename
-  a.click()
-  URL.revokeObjectURL(a.href)
+export function downloadCrawlerLog(baseUrl: string, filename: string): Promise<void> {
+  return withAuth(async () => {
+    const url = `${baseUrl.replace(/\/+$/, '')}/admin/crawler/logs/${encodeURIComponent(filename)}?download=true`
+    const resp = await fetch(url, { headers: authHeaders() })
+    if (!resp.ok) throw new ApiError(resp.status, '下载失败')
+    const blob = await resp.blob()
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = filename
+    a.click()
+    URL.revokeObjectURL(a.href)
+  })
 }
