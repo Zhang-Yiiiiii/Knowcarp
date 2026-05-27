@@ -1,48 +1,128 @@
-# 爬虫管理功能 — 分步实施方案
+# 爬虫管理面板 — 设计文档
 
-## 已完成
+## 架构概览
 
-### Step 1: 后端爬虫服务 `backend/app/services/crawler_service.py`
-- `CrawlerStatus` 类：线程安全的状态追踪（运行中/上次运行时间/耗时/当前阶段）
-- `start_crawl_background()`：后台线程执行增量爬虫（SCUT → 教务 → 合并知识库）
-- `read_manifest()` / `list_sources()`：读取 CrawlManifest 状态
-- `list_logs()` / `read_log()`：列出/读取爬虫日志文件
+```
+┌─ Frontend (CrawlerPanel.tsx) ─────────────────────────────────┐
+│  StatusCard │ ScheduleCard │ SourcesTable │ HistoryTable │ LogViewer │
+└──────────────────────────┬─────────────────────────────────────┘
+                           │ HTTP (JWT admin auth)
+                           ▼
+┌─ Backend API (admin_crawler.py) ───────────────────────────────┐
+│  /run  /stop  /status  /sources  /logs  /history  /schedule   │
+└──────────────────────────┬─────────────────────────────────────┘
+                           │
+                           ▼
+┌─ Crawler Service (crawler_service.py) ─────────────────────────┐
+│  CrawlerStatus · background workers · manifest · scheduler     │
+└──────────────────────────┬─────────────────────────────────────┘
+                           │
+                           ▼
+┌─ Crawler Framework (crawler/) ─────────────────────────────────┐
+│  BaseCrawler → ScutCrawler / JiaowuCrawler / WechatCrawler     │
+│  CrawlManifest → crawl_manifest.json                           │
+│  Pipeline: cleaner → dedup → relevancy → validator             │
+└────────────────────────────────────────────────────────────────┘
+```
 
-### Step 2: 后端 API 端点 `backend/app/api/endpoints/admin_crawler.py`
+## 后端
+
+### 服务层 `backend/app/services/crawler_service.py`
+
+**CrawlerStatus** — 线程安全的状态追踪器：
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `is_running` | `bool` | 当前是否有爬虫在运行 |
+| `stop_event` | `threading.Event` | 停止信号，在每篇文章循环中检查 |
+| `last_run` | `str` | 上次运行结束时间 (ISO) |
+| `last_result` | `str` | `success` / `stopped` / `failed` |
+| `last_error` | `str` | 失败时的错误信息 |
+| `last_duration_sec` | `float` | 上次运行耗时（秒） |
+| `current_stage` | `str` | 当前阶段描述（如 "SCUT — 图书馆-本馆资讯"） |
+
+**后台 worker：**
+
+| 函数 | 说明 |
+|------|------|
+| `_run_crawl_worker()` | 全量采集：SCUT 27 源 → 教务 2 源 → WeChat 10 公众号 → KB merge |
+| `_run_single_source_worker(name, reset)` | 单源采集，可选 reset 清空 manifest 后全量重抓 |
+
+**源注册表** (`_SOURCE_REGISTRY`)：37 个源映射到对应的爬虫类型和配置。
+
+**调度引擎：**
+
+- `get_schedule()` / `update_schedule()` — 读/写 `scheduler_config.json`
+- `_scheduler_loop()` — 后台 daemon 线程，每 60s 检查是否到 `next_run` 时间
+- `start_scheduler()` / `stop_scheduler()` — 由 FastAPI lifespan 管理生命周期
+- 配置项：`enabled`（默认 false）、`interval_hours`（1~168，默认 6）
+
+**持久化文件**（位于 `knowledgeBase/logs/`）：
+
+| 文件 | 格式 | 说明 |
+|------|------|------|
+| `crawl_manifest.json` | JSON | 来源状态、已抓 URL 集合 |
+| `crawl_*.log` | 纯文本 | 采集运行日志 |
+| `run_history.jsonl` | JSONL | 每次运行记录（时间/结果/耗时/文章数） |
+| `scheduler_config.json` | JSON | 定时配置（enabled/interval/next_run） |
+
+### API 端点 `backend/app/api/endpoints/admin_crawler.py`
+
+所有端点需管理员 JWT (`Bearer` token，`role=admin`)。
+
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| POST | `/admin/crawler/run` | 触发增量采集（需管理员） |
-| GET | `/admin/crawler/status` | 运行状态 + manifest 摘要 |
-| GET | `/admin/crawler/sources` | 各来源详情列表 |
-| GET | `/admin/crawler/logs` | 日志文件列表 |
-| GET | `/admin/crawler/logs/{filename}` | 日志内容（支持 ?lines=200） |
+| `POST` | `/admin/crawler/run` | 启动全量增量采集（409 if running） |
+| `POST` | `/admin/crawler/stop` | 请求停止（线程级 Event 信号） |
+| `GET` | `/admin/crawler/status` | 运行状态 + manifest 摘要（来源数/文章总数） |
+| `GET` | `/admin/crawler/sources` | 来源列表（名称/上次采集/文章数/最新文章日期） |
+| `POST` | `/admin/crawler/sources/{name}/run` | 单源采集（可选 `?reset=true` 清空历史） |
+| `DELETE` | `/admin/crawler/sources/{name}` | 重置来源 manifest 记录 |
+| `GET` | `/admin/crawler/logs` | 日志文件列表（最新 50 个，含大小/修改时间） |
+| `GET` | `/admin/crawler/logs/{filename}` | 日志内容（`?lines=200` 控制行数；`?download=true` 下载） |
+| `DELETE` | `/admin/crawler/logs` | 清除全部日志文件 |
+| `GET` | `/admin/crawler/history` | 运行历史（`?limit=20`，最新在前） |
+| `GET` | `/admin/crawler/schedule` | 当前定时配置 |
+| `PUT` | `/admin/crawler/schedule` | 更新定时配置（`{"enabled":true,"interval_hours":6}`） |
 
-### Step 3: 路由注册 `backend/app/api/routes.py`
-- 已添加 `admin_crawler_router`
+### 爬虫框架 `crawler/`
 
-### Step 4: 前端 API 层 `frontend/src/api/crawlerApi.ts`
-- `triggerCrawl` / `fetchCrawlerStatus` / `fetchCrawlerSources` / `fetchCrawlerLogs` / `fetchCrawlerLogContent`
-- 类型定义：`CrawlerStatusResponse`, `CrawlerSource`, `CrawlerLogEntry`, `CrawlerLogContent`
+**模板方法模式**：`BaseCrawler` 定义 `discover()` → `fetch` → `extract` → `save` 流程，子类实现站点特定选择器。
 
----
+- `BaseCrawler.__init__` 接受 `stop_event` 参数，在文章循环顶部检查
+- `BeautifulSoup` 首选 `lxml` 解析器，失败回退 `html.parser`
+- `CrawlManifest` 记录每个源的 `urls_seen` + `articles_count`，保存到 `knowledgeBase/crawl_manifest.json`
+- 增量模式：遇已知 URL 即停止该源
 
-## 待完成
+## 前端
 
-### Step 5: 前端爬虫管理 Hook `frontend/src/features/admin/useCrawler.ts`
-- 封装状态轮询逻辑（每 3 秒轮询 `/admin/crawler/status`，完成后停止）
-- 暴露：`status`, `sources`, `logs`, `triggerRun()`, `viewLog(filename)`
-- 拉取 sources 和 logs 列表
+### 组件层次
 
-### Step 6: 爬虫管理面板组件 `frontend/src/features/admin/CrawlerPanel.tsx`
-拆分为三个子区域：
-1. **状态卡片** — 运行指示灯（绿色脉冲/灰色停止）、上次运行时间、耗时、当前阶段
-2. **操作区** — "开始增量采集" 按钮（运行中禁用，显示进度文字）、刷新按钮
-3. **来源表格** — 来源名称、上次采集时间、文章数、最新文章日期
-4. **日志查看器** — 日志文件下拉列表 → 选中后显示最后 N 行内容
+```
+CrawlerPanel
+├── StatusCard      状态 pill + 指标卡片 + 错误/引导 + 开始/停止按钮
+├── ScheduleCard    启用开关 + 间隔下拉 + 下次运行时间
+├── SourcesTable    搜索 + 排序 + 单源重爬/重置按钮
+├── HistoryTable    运行历史记录（时间/结果/耗时/文章数）
+└── LogViewer       文件列表 + 内容查看 + 行数/搜索高亮 + 下载/清除
+```
 
-### Step 7: 接入 AdminPage `frontend/src/pages/AdminPage.tsx`
-- 将爬虫 tab 的占位内容替换为 `<CrawlerPanel />`
+### 数据流
 
-### Step 8: 验证
-- 后端重启，确认 `/admin/crawler/status` 返回正常
-- 前端确认爬虫 tab 各功能可用
+- **`useCrawler` hook**：初始加载 5 路并发（status + sources + logs + history + schedule）
+- **轮询**：爬虫运行时每 3 秒轮询 status，结束后刷新 sources/logs/history
+- **样式**：`cp-` 前缀独立命名空间，支持 `[data-theme='dark']` 暗色模式
+
+### API 层 `frontend/src/api/crawlerApi.ts`
+
+所有函数经 `withAuth()` 包装：401 时自动提示「认证已过期，请前往 /admin/login 重新登录」。
+
+日志下载使用 `fetch` + `Blob` + `URL.createObjectURL` 方式，不在 URL 中暴露 token。
+
+## 种子数据 `data/seed/`
+
+| 文件 | 说明 |
+|------|------|
+| `crawl_manifest.json` | 7 个来源的示例 manifest |
+| `run_history.jsonl` | 5 条运行记录（成功/停止/失败） |
+| `sample_crawl.log` | 40 行模拟采集日志 |

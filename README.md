@@ -8,6 +8,7 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 | --- | --- | --- |
 | **后端**（FastAPI） | [backend/app/](backend/app/) | 文档导入 → 索引构建 → 会话式聊天 API（同步 + SSE 流式）→ 来源片段返回 → 热点统计 → 排行榜 → 最小帖子库与互动接口 |
 | **推荐系统** | [backend/app/reco/](backend/app/reco/) | 三段式流水线（召回 → 排序 → 重排过滤）；在线接口接入最小帖子库，支持本地 bge 向量召回并可降级到热度 / 新鲜度兜底；含「问的最多」排行榜（LLM 打标聚类 → PII 过滤 → 同人去重 / 时间衰减 → LLM 生成标题，后台预计算写快照）、合成数据生成器、双塔实验代码与离线评估 |
+| **爬虫系统** | [crawler/](crawler/) | 模板方法模式的校园数据采集框架（SCUT 官网 / 教务处 / 微信公众号），支持增量采集、线程级停止、定时调度；管理员后台面板可查看状态/来源/日志/运行历史并触发单源重爬 |
 | **前端**（React + Vite） | [frontend/](frontend/) | 聊天 / 帖子 / 设置 三板块 + 登录/注册 + 个人资料 + 管理员后台；聊天页右侧「问的最多」排行榜（日 / 周 / 月，点击回填）；多主题（明暗 × 5 配色），完整对接后端契约 |
 
 后端双模式：配置在线大模型走 `rag+llm`（生成式回答），未配置则降级 `retrieval-only`（仅返回相关片段）。
@@ -20,6 +21,7 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 - [docs/recommendation-design.md](docs/recommendation-design.md) — 推荐系统方案设计稿
 - [docs/reco-integration-contract.md](docs/reco-integration-contract.md) — 推荐与帖子后端 / 前端的集成契约
 - [docs/user-auth-system.md](docs/user-auth-system.md) — 用户认证系统技术交接文档（架构、API、数据库、前端组件、常见操作）
+- [docs/crawler-management-plan.md](docs/crawler-management-plan.md) — 爬虫管理面板设计文档（后端服务、API 端点、前端组件、定时调度）
 - [frontend/README.md](frontend/README.md) — 前端独立说明
 
 > 如果你只想快速跑通后端，按下面的「快速开始」和「调用方式」即可。前端运行说明见 [frontend/README.md](frontend/README.md)。
@@ -43,6 +45,7 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 - 提供「问的最多」排行榜：对问题日志做语义聚类 + LLM 生成口语化标题，后台预计算、接口只读快照。
 - 提供用户注册与登录：用户可注册账户并登录，JWT 鉴权；管理员拥有独立后台入口。
 - 提供管理员后台：知识库条目增删改查与待审核队列（approve / reject 状态流转）、用户管理（列表/搜索/角色/禁用），经 JWT 管理员鉴权保护。
+- 提供爬虫管理面板：实时状态（运行中/空闲/已停止）、来源表格（27 个站点含搜索/排序/单源重爬/重置）、运行历史（每次采集结果/耗时/文章数）、日志查看器（搜索高亮/行数限制/下载/清除）、定时采集调度（可配置间隔 1h–7d，默认禁用）。
 - 用户贡献引导：`rag+llm` 模式下大模型判定知识库未能确切回答某问题时，随回答返回一份帖子草稿建议，前端据此弹卡片引导用户把问题发到帖子板块求助。
 - 帖子问答审核入库：管理员后台可手动或定时触发 LLM 审核帖子问答，把「有确切答案、值得沉淀」的整理成待审核候选，在**审核工作区**逐条精审——一屏看全原帖正文、采纳/忽略的评论原文、可编辑的问答草稿与 AI 判定理由，可勾选精选评论；管理员通过后该问答即增量写入 RAG 检索索引（手动新增/编辑/删除条目均联动索引；全量 rebuild 也会合并所有已通过条目）。审核轨迹（含被判无价值的）在审核日志区只读可查。
 
@@ -70,13 +73,16 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 - [backend/app/persistence/knowledge_store.py](backend/app/persistence/knowledge_store.py)：管理员知识库条目与审核队列的 SQLite 持久化层（条目 CRUD、`source`/`status` 字段、approve / reject 状态流转）。
 - [backend/app/auth/](backend/app/auth/)：用户认证模块（`jwt.py` 签发与校验 JWT、`password.py` bcrypt 哈希与验证、`rate_limit.py` 登录频率限制、`admin.py` 管理员凭据校验），由 `api/endpoints/auth.py` 暴露注册/登录/当前用户/令牌刷新端点，`api/endpoints/users.py` 暴露个人资料与密码修改端点，`api/endpoints/admin_users.py` 暴露管理员用户管理端点。
 - [backend/app/persistence/user_store.py](backend/app/persistence/user_store.py)：用户账户 SQLite 持久化（注册、登录、资料修改、角色/状态管理、管理员初始化）。
+- [backend/app/services/crawler_service.py](backend/app/services/crawler_service.py)：爬虫管理服务（状态追踪、后台 worker、日志/来源/历史读写、单源重爬、定时调度引擎）。
+- [backend/app/api/endpoints/admin_crawler.py](backend/app/api/endpoints/admin_crawler.py)：爬虫管理 API 端点（run / stop / status / sources / logs / history / schedule）。
+- [crawler/](crawler/)：独立爬虫框架（BaseCrawler 模板方法 + SCUT/教务/WeChat site 实现 + manifest 增量追踪 + pipeline 去重/清洗）。
 - [backend/app/rag/grounding.py](backend/app/rag/grounding.py)：`rag+llm` 模式下判定知识库是否确切回答了问题，未命中时生成帖子草稿建议（用户贡献引导），随 `ChatResponse.grounding` 返回。
 - [frontend/](frontend/)：React + Vite + TypeScript 前端（聊天 / 帖子 / 设置 三板块 + 管理员后台 + 多主题；聊天页含「问的最多」排行榜面板与「答不上引导发帖」贡献卡片）。
 - [scripts/build_index.py](scripts/build_index.py)：命令行索引构建脚本。
 - [scripts/sync_knowledgebase.py](scripts/sync_knowledgebase.py)：将 knowledgeBase/scut、课表、考试资料同步到 [data/raw/knowledgebase](data/raw/knowledgebase)。
 - [scripts/ask.py](scripts/ask.py)：命令行聊天脚本。
 - [data/raw](data/raw)：原始测试文档目录。
-- [data/seed](data/seed)：帖子页本地演示种子数据目录，不参与 RAG 知识库索引。
+- [data/seed](data/seed)：本地演示种子数据目录，含帖子示例、爬虫 manifest/历史/日志样例，不参与 RAG 知识库索引。
 - [data/index](data/index)：本地持久化索引目录。
 - [eval/questions.json](eval/questions.json)：样例评测问题。
 - [eval/reco/](eval/reco/)：推荐系统离线评估 driver 与结果报告。
