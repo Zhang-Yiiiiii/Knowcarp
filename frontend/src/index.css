@@ -5213,6 +5213,13 @@ button {
   word-break: break-all;
 }
 
+.cp-log-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .cp-log-lines {
   display: flex;
   align-items: center;

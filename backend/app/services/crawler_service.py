@@ -141,6 +141,20 @@ def list_logs() -> list[dict]:
     return entries[:50]
 
 
+def clear_logs() -> int:
+    """Delete all crawl log files. Returns count of deleted files."""
+    if not LOGS_DIR.exists():
+        return 0
+    count = 0
+    for p in LOGS_DIR.glob("crawl_*.log"):
+        try:
+            p.unlink()
+            count += 1
+        except OSError:
+            pass
+    return count
+
+
 def read_log(filename: str, tail_lines: int = 200) -> str:
     safe = Path(filename).name
     log_path = LOGS_DIR / safe

@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from app.api.dependencies import get_current_admin
 from app.persistence.user_store import UserRow
 from app.services.crawler_service import (
+    clear_logs,
     get_crawler_status,
     list_logs,
     list_sources,
@@ -78,3 +79,10 @@ def crawler_log_detail(
     except FileNotFoundError:
         raise HTTPException(404, f"日志文件不存在: {filename}")
     return {"filename": filename, "lines": len(content.splitlines()), "content": content}
+
+
+@router.delete("/logs", summary="清除所有爬虫日志")
+def clear_crawl_logs(admin: UserRow = Depends(get_current_admin)) -> dict:
+    """Delete all crawl log files."""
+    count = clear_logs()
+    return {"deleted": count}

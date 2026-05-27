@@ -267,12 +267,15 @@ function LogViewer({
   logContent,
   logFilename,
   viewLog,
+  clearLogs,
 }: {
   logs: ReturnType<typeof useCrawler>['logs']
   logContent: string
   logFilename: string
   viewLog: (filename: string) => void
+  clearLogs: () => void
 }) {
+  const [confirmClear, setConfirmClear] = useState(false)
   const [logLines, setLogLines] = useState(200)
 
   const handleSelect = (filename: string) => {
@@ -300,6 +303,25 @@ function LogViewer({
           采集日志
           <span className="cp-chip">{logs.length}</span>
         </h3>
+        {logs.length > 0 && (
+          <div className="cp-log-actions">
+            {confirmClear ? (
+              <>
+                <span className="cp-stage-hint">确认删除全部日志？</span>
+                <button className="cp-btn-danger" type="button" onClick={() => { clearLogs(); setConfirmClear(false) }}>
+                  确认清除
+                </button>
+                <button className="cp-btn-ghost" type="button" onClick={() => setConfirmClear(false)}>
+                  取消
+                </button>
+              </>
+            ) : (
+              <button className="cp-btn-ghost" type="button" onClick={() => setConfirmClear(true)}>
+                清除日志
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="cp-log-grid">
@@ -393,6 +415,7 @@ export function CrawlerPanel() {
         logContent={crawler.logContent}
         logFilename={crawler.logFilename}
         viewLog={crawler.viewLog}
+        clearLogs={crawler.clearLogs}
       />
     </div>
   )

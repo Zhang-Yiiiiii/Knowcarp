@@ -1,12 +1,24 @@
 // 爬虫管理 API：触发采集、查看状态、日志、来源。
 
-import { apiFetch } from './client'
+import { ApiError, apiFetch } from './client'
 import { getToken } from '../features/auth/authStore'
 
 function authHeaders(): Record<string, string> {
   const token = getToken()
   if (!token) return {}
   return { Authorization: `Bearer ${token}` }
+}
+
+/** 包装 API 调用，401 时给出明确的重新登录指引 */
+async function withAuth<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn()
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) {
+      throw new ApiError(401, '认证已过期，请前往 /admin/login 重新登录')
+    }
+    throw err
+  }
 }
 
 export interface CrawlerStatusResponse {
@@ -41,46 +53,67 @@ export interface CrawlerLogContent {
   content: string
 }
 
-export async function triggerCrawl(baseUrl: string): Promise<{ status: string }> {
-  return apiFetch<{ status: string }>(baseUrl, '/admin/crawler/run', {
-    method: 'POST',
-    headers: authHeaders(),
-  })
+export function triggerCrawl(baseUrl: string): Promise<{ status: string }> {
+  return withAuth(() =>
+    apiFetch<{ status: string }>(baseUrl, '/admin/crawler/run', {
+      method: 'POST',
+      headers: authHeaders(),
+    }),
+  )
 }
 
-export async function stopCrawl(baseUrl: string): Promise<{ status: string }> {
-  return apiFetch<{ status: string }>(baseUrl, '/admin/crawler/stop', {
-    method: 'POST',
-    headers: authHeaders(),
-  })
+export function stopCrawl(baseUrl: string): Promise<{ status: string }> {
+  return withAuth(() =>
+    apiFetch<{ status: string }>(baseUrl, '/admin/crawler/stop', {
+      method: 'POST',
+      headers: authHeaders(),
+    }),
+  )
 }
 
-export async function fetchCrawlerStatus(baseUrl: string): Promise<CrawlerStatusResponse> {
-  return apiFetch<CrawlerStatusResponse>(baseUrl, '/admin/crawler/status', {
-    headers: authHeaders(),
-  })
+export function fetchCrawlerStatus(baseUrl: string): Promise<CrawlerStatusResponse> {
+  return withAuth(() =>
+    apiFetch<CrawlerStatusResponse>(baseUrl, '/admin/crawler/status', {
+      headers: authHeaders(),
+    }),
+  )
 }
 
-export async function fetchCrawlerSources(baseUrl: string): Promise<CrawlerSource[]> {
-  return apiFetch<CrawlerSource[]>(baseUrl, '/admin/crawler/sources', {
-    headers: authHeaders(),
-  })
+export function fetchCrawlerSources(baseUrl: string): Promise<CrawlerSource[]> {
+  return withAuth(() =>
+    apiFetch<CrawlerSource[]>(baseUrl, '/admin/crawler/sources', {
+      headers: authHeaders(),
+    }),
+  )
 }
 
-export async function fetchCrawlerLogs(baseUrl: string): Promise<CrawlerLogEntry[]> {
-  return apiFetch<CrawlerLogEntry[]>(baseUrl, '/admin/crawler/logs', {
-    headers: authHeaders(),
-  })
+export function fetchCrawlerLogs(baseUrl: string): Promise<CrawlerLogEntry[]> {
+  return withAuth(() =>
+    apiFetch<CrawlerLogEntry[]>(baseUrl, '/admin/crawler/logs', {
+      headers: authHeaders(),
+    }),
+  )
 }
 
-export async function fetchCrawlerLogContent(
+export function clearCrawlerLogs(baseUrl: string): Promise<{ deleted: number }> {
+  return withAuth(() =>
+    apiFetch<{ deleted: number }>(baseUrl, '/admin/crawler/logs', {
+      method: 'DELETE',
+      headers: authHeaders(),
+    }),
+  )
+}
+
+export function fetchCrawlerLogContent(
   baseUrl: string,
   filename: string,
   lines: number = 200,
 ): Promise<CrawlerLogContent> {
-  return apiFetch<CrawlerLogContent>(
-    baseUrl,
-    `/admin/crawler/logs/${encodeURIComponent(filename)}?lines=${lines}`,
-    { headers: authHeaders() },
+  return withAuth(() =>
+    apiFetch<CrawlerLogContent>(
+      baseUrl,
+      `/admin/crawler/logs/${encodeURIComponent(filename)}?lines=${lines}`,
+      { headers: authHeaders() },
+    ),
   )
 }

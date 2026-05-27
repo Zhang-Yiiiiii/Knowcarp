@@ -8,6 +8,7 @@ import {
   type CrawlerLogEntry,
   triggerCrawl,
   stopCrawl,
+  clearCrawlerLogs,
   fetchCrawlerStatus,
   fetchCrawlerSources,
   fetchCrawlerLogs,
@@ -149,6 +150,18 @@ export function useCrawler() {
     [baseUrl],
   )
 
+  // Clear logs
+  const clearLogs = useCallback(async () => {
+    try {
+      const result = await clearCrawlerLogs(baseUrl)
+      if (result.deleted > 0) {
+        setState((prev) => ({ ...prev, logs: [], logContent: '', logFilename: '' }))
+      }
+    } catch {
+      // silently fail
+    }
+  }, [baseUrl])
+
   const refresh = useCallback(() => {
     setState((prev) => ({ ...prev, loading: true, error: null }))
     load().then((status) => {
@@ -156,5 +169,5 @@ export function useCrawler() {
     })
   }, [load, startPolling])
 
-  return { ...state, runCrawl, requestStop, viewLog, refresh }
+  return { ...state, runCrawl, requestStop, viewLog, clearLogs, refresh }
 }
