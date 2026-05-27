@@ -8,6 +8,8 @@ import {
   type CrawlerLogEntry,
   triggerCrawl,
   stopCrawl,
+  triggerSourceCrawl,
+  resetSource,
   clearCrawlerLogs,
   fetchCrawlerStatus,
   fetchCrawlerSources,
@@ -162,6 +164,29 @@ export function useCrawler() {
     }
   }, [baseUrl])
 
+  // Run single source
+  const runSourceCrawl = useCallback(async (sourceName: string, reset: boolean = false) => {
+    try {
+      const result = await triggerSourceCrawl(baseUrl, sourceName, reset)
+      if (result.status === 'started') {
+        startPolling()
+      }
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : '启动失败'
+      setState((prev) => ({ ...prev, triggerError: msg }))
+    }
+  }, [baseUrl, startPolling])
+
+  // Reset source manifest
+  const resetSourceManifest = useCallback(async (sourceName: string) => {
+    try {
+      await resetSource(baseUrl, sourceName)
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : '重置失败'
+      setState((prev) => ({ ...prev, triggerError: msg }))
+    }
+  }, [baseUrl])
+
   const refresh = useCallback(() => {
     setState((prev) => ({ ...prev, loading: true, error: null }))
     load().then((status) => {
@@ -169,5 +194,5 @@ export function useCrawler() {
     })
   }, [load, startPolling])
 
-  return { ...state, runCrawl, requestStop, viewLog, clearLogs, refresh }
+  return { ...state, runCrawl, requestStop, viewLog, clearLogs, runSourceCrawl, resetSourceManifest, refresh }
 }

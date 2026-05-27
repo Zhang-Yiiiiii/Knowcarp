@@ -167,6 +167,11 @@ function StatusCard({
               <span>{status.last_result === 'stopped' ? '已停止: ' : '采集失败: '}{status.last_error}</span>
             </div>
           )}
+          {!status.last_run && !running && (
+            <p className="cp-empty-desc" style={{ marginTop: 12, textAlign: 'left' }}>
+              首次使用？点击下方「开始增量采集」启动爬虫，自动收集校园网站数据。
+            </p>
+          )}
         </>
       ) : null}
 
@@ -216,7 +221,19 @@ function StatusCard({
   )
 }
 
-function SourcesTable({ sources }: { sources: ReturnType<typeof useCrawler>['sources'] }) {
+function SourcesTable({
+  sources,
+  running,
+  onRunSource,
+  onResetSource,
+}: {
+  sources: ReturnType<typeof useCrawler>['sources']
+  running: boolean
+  onRunSource: (name: string) => void
+  onResetSource: (name: string) => void
+}) {
+  const [actionSource, setActionSource] = useState<string | null>(null)
+
   if (sources.length === 0) {
     return (
       <div className="cp-card">
@@ -246,6 +263,7 @@ function SourcesTable({ sources }: { sources: ReturnType<typeof useCrawler>['sou
               <th className="cp-num-col">文章数</th>
               <th>最新文章</th>
               <th>上次采集</th>
+              <th className="cp-num-col" style={{ width: 100 }}>操作</th>
             </tr>
           </thead>
           <tbody>
@@ -253,13 +271,44 @@ function SourcesTable({ sources }: { sources: ReturnType<typeof useCrawler>['sou
               <tr key={s.name}>
                 <td>
                   <div className="cp-source-name">
-                    <span className="cp-source-mark" />
+                    <span className={`cp-source-mark${s.articles_count > 0 ? ' cp-source-mark--active' : ''}`} />
                     {s.name}
                   </div>
                 </td>
                 <td className="cp-num-col cp-bold">{s.articles_count}</td>
                 <td className="cp-muted-col">{s.last_article_date || '—'}</td>
                 <td className="cp-muted-col">{formatTime(s.last_crawl)}</td>
+                <td className="cp-num-col">
+                  <div className="cp-source-actions">
+                    <button
+                      className="cp-btn-mini"
+                      disabled={running || actionSource === s.name}
+                      title="增量采集此来源"
+                      onClick={() => {
+                        setActionSource(s.name)
+                        onRunSource(s.name)
+                      }}
+                    >
+                      {actionSource === s.name ? (
+                        <span className="cp-spin" style={{ width: 12, height: 12 }} />
+                      ) : (
+                        <SparkleIcon width={13} height={13} />
+                      )}
+                    </button>
+                    <button
+                      className="cp-btn-mini cp-btn-mini--reset"
+                      disabled={running || s.articles_count === 0}
+                      title="重置采集记录（下次将全量抓取）"
+                      onClick={() => {
+                        if (confirm(`确定重置「${s.name}」的采集记录？下次重爬将从第一页重新全量抓取。`)) {
+                          onResetSource(s.name)
+                        }
+                      }}
+                    >
+                      ↺
+                    </button>
+                  </div>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -416,7 +465,12 @@ export function CrawlerPanel() {
         requestStop={crawler.requestStop}
         refresh={crawler.refresh}
       />
-      <SourcesTable sources={crawler.sources} />
+      <SourcesTable
+        sources={crawler.sources}
+        running={crawler.status?.is_running ?? false}
+        onRunSource={(name) => crawler.runSourceCrawl(name, false)}
+        onResetSource={crawler.resetSourceManifest}
+      />
       <LogViewer
         logs={crawler.logs}
         logContent={crawler.logContent}

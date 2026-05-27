@@ -117,3 +117,30 @@ export function fetchCrawlerLogContent(
     ),
   )
 }
+
+export function triggerSourceCrawl(
+  baseUrl: string,
+  sourceName: string,
+  reset: boolean = false,
+): Promise<{ status: string }> {
+  return withAuth(() =>
+    apiFetch<{ status: string }>(
+      baseUrl,
+      `/admin/crawler/sources/${encodeURIComponent(sourceName)}/run?reset=${reset}`,
+      { method: 'POST', headers: authHeaders() },
+    ),
+  )
+}
+
+export function resetSource(
+  baseUrl: string,
+  sourceName: string,
+): Promise<{ ok: boolean }> {
+  return withAuth(() =>
+    apiFetch<{ ok: boolean }>(
+      baseUrl,
+      `/admin/crawler/sources/${encodeURIComponent(sourceName)}`,
+      { method: 'DELETE', headers: authHeaders() },
+    ),
+  )
+}

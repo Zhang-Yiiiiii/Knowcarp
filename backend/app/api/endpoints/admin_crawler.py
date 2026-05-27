@@ -11,7 +11,9 @@ from app.services.crawler_service import (
     list_sources,
     read_log,
     read_manifest,
+    reset_source_manifest,
     start_crawl_background,
+    start_single_source,
     stop_crawl,
 )
 
@@ -59,6 +61,30 @@ def crawler_status(admin: UserRow = Depends(get_current_admin)) -> dict:
 def crawler_sources(admin: UserRow = Depends(get_current_admin)) -> list[dict]:
     """All crawl sources with their state from the manifest."""
     return list_sources()
+
+
+@router.post("/sources/{source_name}/run", summary="单源重爬")
+def run_single_source(
+    source_name: str,
+    reset: bool = False,
+    admin: UserRow = Depends(get_current_admin),
+) -> dict:
+    """Trigger a single-source crawl (optionally reset its manifest first)."""
+    result = start_single_source(source_name, reset=reset)
+    if result == "already_running":
+        raise HTTPException(409, "爬虫正在运行中，请等待完成后再启动。")
+    if result == "unknown_source":
+        raise HTTPException(404, f"未知来源: {source_name}")
+    return {"status": "started"}
+
+
+@router.delete("/sources/{source_name}", summary="重置来源采集记录")
+def reset_source(source_name: str, admin: UserRow = Depends(get_current_admin)) -> dict:
+    """Clear a source's crawl history so next crawl is a full re-crawl."""
+    ok = reset_source_manifest(source_name)
+    if not ok:
+        raise HTTPException(404, f"来源不在 manifest 中或已为空: {source_name}")
+    return {"ok": True}
 
 
 @router.get("/logs", summary="爬虫日志文件列表")

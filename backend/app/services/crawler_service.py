@@ -166,7 +166,49 @@ def read_log(filename: str, tail_lines: int = 200) -> str:
 
 
 # ---------------------------------------------------------------------------
-# background runner
+# source registry — maps source name → crawler config
+# ---------------------------------------------------------------------------
+
+from crawler.sites.scut import SCUT_LIST_PAGES
+
+_SOURCE_REGISTRY: dict[str, dict] = {}
+for _name, _url in SCUT_LIST_PAGES.items():
+    _SOURCE_REGISTRY[_name] = {"type": "scut", "list_url": _url}
+
+for _tag, _tag_name in [("6", "教务处-通知公告"), ("5", "教务处-新闻动态")]:
+    _SOURCE_REGISTRY[_tag_name] = {"type": "jiaowu", "tag": _tag}
+
+_WECHAT_ACCOUNTS = [
+    "华南理工大学", "今日华园", "鲤工包打听", "华工后勤",
+    "华南理工大学图书馆", "华南理工大学研究生会", "华南理工大学学生会",
+    "华工社联", "华南理工大学招生办", "华南理工大学就业指导中心",
+]
+for _acc in _WECHAT_ACCOUNTS:
+    _SOURCE_REGISTRY[_acc] = {"type": "wechat", "account": _acc}
+
+
+def reset_source_manifest(source_name: str) -> bool:
+    """Clear a single source from the crawl manifest, allowing full re-crawl.
+
+    Returns False if the source wasn't in the manifest.
+    """
+    if not MANIFEST_PATH.exists():
+        return False
+    try:
+        data = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+        sources = data.get("sources", {})
+        if source_name not in sources:
+            return False
+        del sources[source_name]
+        data["updated_at"] = datetime.now(timezone.utc).isoformat()
+        MANIFEST_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        return True
+    except (json.JSONDecodeError, OSError):
+        return False
+
+
+# ---------------------------------------------------------------------------
+# background runner (all sources)
 # ---------------------------------------------------------------------------
 
 
@@ -223,6 +265,24 @@ def _run_crawl_worker() -> None:
                 logger.exception("Jiaowu crawl failed: %s", tag_name)
             time.sleep(1.5)
 
+        # -- WeChat (Sogou may be intermittently blocked) --
+        if not status.stop_requested:
+            status.set_stage("微信公众号…")
+            from crawler.sites.wechat import WechatCrawler
+            for acc in _WECHAT_ACCOUNTS:
+                if status.stop_event.is_set():
+                    break
+                try:
+                    crawler = WechatCrawler(
+                        output_dir="knowledgeBase/wechat", source_name=acc,
+                        delay=6.0, manifest=manifest,
+                        stop_event=status.stop_event,
+                    )
+                    crawler.run_by_account(acc, max_pages=3)
+                except Exception:
+                    logger.exception("WeChat crawl failed: %s", acc)
+                time.sleep(2.0)
+
         # -- Merge --
         if not status.stop_requested:
             status.set_stage("合并知识库…")
@@ -255,6 +315,94 @@ def _run_crawl_worker() -> None:
 
 
 # ---------------------------------------------------------------------------
+# single-source runner
+# ---------------------------------------------------------------------------
+
+
+def _run_single_source_worker(source_name: str, reset: bool = False) -> None:
+    """Crawl a single source in a background thread."""
+    from crawler.utils.logging import setup_logging
+    from crawler.core.manifest import CrawlManifest
+    from crawler.sites.scut import ScutCrawler
+    from crawler.sites.jiaowu import JiaowuCrawler
+    from crawler.sites.wechat import WechatCrawler
+
+    status = _status
+    started_at = time.perf_counter()
+
+    old_cwd = os.getcwd()
+    os.chdir(str(ROOT_DIR))
+
+    try:
+        setup_logging(force=True)
+
+        if reset:
+            reset_source_manifest(source_name)
+
+        manifest = CrawlManifest()
+        cfg = _SOURCE_REGISTRY.get(source_name)
+
+        if cfg is None:
+            status.finish(success=False, error=f"未知来源: {source_name}")
+            return
+
+        typ = cfg["type"]
+        status.set_stage(f"{source_name}")
+
+        if typ == "scut":
+            crawler = ScutCrawler(
+                output_dir=f"knowledgeBase/scut/{source_name}",
+                list_url=cfg["list_url"], source_name=source_name,
+                delay=2.0, manifest=manifest,
+                stop_event=status.stop_event,
+            )
+            crawler.run(incremental=not reset)
+        elif typ == "jiaowu":
+            crawler = JiaowuCrawler(
+                output_dir=f"knowledgeBase/scut/{source_name}",
+                source_name=source_name, tag=cfg["tag"],
+                delay=2.0, manifest=manifest,
+                stop_event=status.stop_event,
+            )
+            crawler.run(incremental=not reset)
+        elif typ == "wechat":
+            crawler = WechatCrawler(
+                output_dir="knowledgeBase/wechat", source_name=source_name,
+                delay=6.0, manifest=manifest,
+                stop_event=status.stop_event,
+            )
+            crawler.run_by_account(cfg["account"], max_pages=3)
+
+        # Merge updated manifest
+        if not status.stop_requested:
+            status.set_stage("合并知识库…")
+            try:
+                from crawler.utils.launcher import merge_to_kb
+                merge_to_kb()
+            except Exception:
+                logger.exception("KB merge failed")
+
+        manifest.save()
+
+        if status.stop_requested:
+            elapsed = time.perf_counter() - started_at
+            status.finish_stopped(duration=elapsed)
+        else:
+            elapsed = time.perf_counter() - started_at
+            status.finish(success=True, duration=elapsed)
+
+    except Exception as exc:
+        elapsed = time.perf_counter() - started_at
+        status.finish(success=False, error=str(exc), duration=elapsed)
+        logger.exception("Single-source crawl failed: %s", source_name)
+
+    finally:
+        os.chdir(old_cwd)
+        if status.is_running:
+            status.finish(success=False, error="unexpected termination")
+
+
+# ---------------------------------------------------------------------------
 # public API
 # ---------------------------------------------------------------------------
 
@@ -270,6 +418,28 @@ def start_crawl_background() -> str:
 
     status.start()
     t = threading.Thread(target=_run_crawl_worker, daemon=True, name="crawler-worker")
+    t.start()
+    return "started"
+
+
+def start_single_source(source_name: str, reset: bool = False) -> str:
+    """Start a single-source crawl in a background thread.
+
+    Returns "already_running" if a crawl is in progress, "unknown_source"
+    if the source_name is not registered, otherwise "started".
+    """
+    status = _status
+    if status.is_running:
+        return "already_running"
+
+    if source_name not in _SOURCE_REGISTRY:
+        return "unknown_source"
+
+    status.start()
+    t = threading.Thread(
+        target=_run_single_source_worker, args=(source_name, reset),
+        daemon=True, name=f"crawler-{source_name}",
+    )
     t.start()
     return "started"
 

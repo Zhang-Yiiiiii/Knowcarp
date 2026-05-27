@@ -5188,6 +5188,43 @@ button {
   flex-shrink: 0;
 }
 
+.cp-source-mark--active { background: #10b981; }
+
+[data-theme='dark'] .cp-source-mark--active { background: #34d399; }
+
+.cp-source-actions {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.cp-btn-mini {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.cp-btn-mini:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--brand);
+}
+
+.cp-btn-mini--reset:hover:not(:disabled) {
+  color: #ef4444;
+}
+
+.cp-btn-mini:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
 /* --- log viewer --- */
 
 .cp-log-grid {
