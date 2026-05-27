@@ -146,21 +146,28 @@ function StatusCard({
           </button>
         </div>
       ) : status ? (
-        <div className="cp-metrics">
-          <MetricCard
-            label="上次运行"
-            value={formatTime(status.last_run)}
-            tone={
-              status.last_result === 'success' ? 'ok'
-              : status.last_result === 'failed' ? 'fail'
-              : status.last_result === 'stopped' ? 'fail'
-              : 'neutral'
-            }
-          />
-          <MetricCard label="上次耗时" value={formatDuration(status.last_duration_sec)} />
-          <MetricCard label="来源数" value={status.sources_count} />
-          <MetricCard label="文章总数" value={status.total_articles} />
-        </div>
+        <>
+          <div className="cp-metrics">
+            <MetricCard
+              label="上次运行"
+              value={formatTime(status.last_run)}
+              tone={
+                status.last_result === 'success' ? 'ok'
+                : status.last_result === 'failed' ? 'fail'
+                : status.last_result === 'stopped' ? 'fail'
+                : 'neutral'
+              }
+            />
+            <MetricCard label="上次耗时" value={formatDuration(status.last_duration_sec)} />
+            <MetricCard label="来源数" value={status.sources_count} />
+            <MetricCard label="文章总数" value={status.total_articles} />
+          </div>
+          {(status.last_result === 'failed' || status.last_result === 'stopped') && status.last_error && (
+            <div className="cp-err-banner" role="alert">
+              <span>{status.last_result === 'stopped' ? '已停止: ' : '采集失败: '}{status.last_error}</span>
+            </div>
+          )}
+        </>
       ) : null}
 
       <div className="cp-card-actions">

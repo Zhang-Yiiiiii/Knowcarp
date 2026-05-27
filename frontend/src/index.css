@@ -5262,3 +5262,40 @@ button {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* --- dark mode overrides for hardcoded cp- colors --- */
+
+[data-theme='dark'] .cp-pill--run {
+  background: color-mix(in srgb, #34d399 18%, transparent);
+  color: #34d399;
+}
+
+[data-theme='dark'] .cp-pill--idle {
+  background: color-mix(in srgb, #94a3b8 16%, transparent);
+  color: #94a3b8;
+}
+
+[data-theme='dark'] .cp-pill--stop {
+  background: color-mix(in srgb, #fbbf24 18%, transparent);
+  color: #fbbf24;
+}
+
+[data-theme='dark'] .cp-err-banner {
+  background: color-mix(in srgb, #ef4444 12%, transparent);
+  border-color: color-mix(in srgb, #ef4444 26%, transparent);
+  color: #f87171;
+}
+
+[data-theme='dark'] .cp-err-note {
+  background: color-mix(in srgb, #ef4444 10%, transparent);
+  color: #f87171;
+}
+
+[data-theme='dark'] .cp-btn-text { color: #f87171; }
+
+[data-theme='dark'] .cp-metric--ok   { border-left-color: #34d399; }
+[data-theme='dark'] .cp-metric--fail { border-left-color: #f87171; }
+
+[data-theme='dark'] .cp-progress-track {
+  background: linear-gradient(90deg, var(--brand), #34d399);
+}
