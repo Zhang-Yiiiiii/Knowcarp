@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
+from pydantic import BaseModel
 
 from app.api.dependencies import get_current_admin
 from app.persistence.user_store import UserRow
@@ -137,9 +138,6 @@ def crawler_history(
 ) -> list[dict]:
     """Recent crawl run records, newest first."""
     return list_history(limit=limit)
-
-
-from pydantic import BaseModel
 
 
 class ScheduleUpdate(BaseModel):

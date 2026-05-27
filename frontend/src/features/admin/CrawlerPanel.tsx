@@ -98,7 +98,6 @@ function StatusCard({
 }) {
   const running = status?.is_running ?? false
   const stopped = status?.last_result === 'stopped'
-  const busy = running || triggering
 
   let pillLabel: string
   let pillClass: string
@@ -577,8 +576,8 @@ function HistoryTable({
             </tr>
           </thead>
           <tbody>
-            {history.map((h, i) => (
-              <tr key={i}>
+            {history.map((h) => (
+              <tr key={h.run_at}>
                 <td className="cp-muted-col">{formatTime(h.run_at)}</td>
                 <td>
                   <span className={`cp-pill${h.result === 'success' ? ' cp-pill--run' : h.result === 'stopped' ? ' cp-pill--stop' : ' cp-pill--idle'}`}
@@ -694,16 +693,16 @@ export function CrawlerPanel() {
         requestStop={crawler.requestStop}
         refresh={crawler.refresh}
       />
+      <ScheduleCard
+        schedule={crawler.schedule}
+        updating={crawler.scheduleUpdating}
+        onUpdateSchedule={crawler.updateSchedule}
+      />
       <SourcesTable
         sources={crawler.sources}
         running={crawler.status?.is_running ?? false}
         onRunSource={(name) => crawler.runSourceCrawl(name, false)}
         onResetSource={crawler.resetSourceManifest}
-      />
-      <ScheduleCard
-        schedule={crawler.schedule}
-        updating={crawler.scheduleUpdating}
-        onUpdateSchedule={crawler.updateSchedule}
       />
       <HistoryTable history={crawler.history} />
       <LogViewer
