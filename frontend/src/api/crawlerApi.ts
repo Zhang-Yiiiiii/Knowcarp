@@ -144,3 +144,37 @@ export function resetSource(
     ),
   )
 }
+
+export interface CrawlerHistoryRecord {
+  run_at: string
+  result: string
+  duration_sec: number
+  error: string
+  total_articles: number
+  sources_count: number
+}
+
+export function fetchCrawlerHistory(
+  baseUrl: string,
+  limit: number = 20,
+): Promise<CrawlerHistoryRecord[]> {
+  return withAuth(() =>
+    apiFetch<CrawlerHistoryRecord[]>(
+      baseUrl,
+      `/admin/crawler/history?limit=${limit}`,
+      { headers: authHeaders() },
+    ),
+  )
+}
+
+export async function downloadCrawlerLog(baseUrl: string, filename: string): Promise<void> {
+  const url = `${baseUrl.replace(/\/+$/, '')}/admin/crawler/logs/${encodeURIComponent(filename)}?download=true`
+  const resp = await fetch(url, { headers: authHeaders() })
+  if (!resp.ok) throw new ApiError(resp.status, '下载失败')
+  const blob = await resp.blob()
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = filename
+  a.click()
+  URL.revokeObjectURL(a.href)
+}

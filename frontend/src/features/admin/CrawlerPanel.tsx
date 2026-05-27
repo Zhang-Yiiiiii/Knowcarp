@@ -233,6 +233,19 @@ function SourcesTable({
   onResetSource: (name: string) => void
 }) {
   const [actionSource, setActionSource] = useState<string | null>(null)
+  const [search, setSearch] = useState('')
+  const [sortBy, setSortBy] = useState<'name' | 'articles' | 'last_crawl'>('name')
+
+  let filtered = sources
+  if (search.trim()) {
+    const q = search.trim().toLowerCase()
+    filtered = sources.filter((s) => s.name.toLowerCase().includes(q))
+  }
+  const sorted = [...filtered].sort((a, b) => {
+    if (sortBy === 'articles') return b.articles_count - a.articles_count
+    if (sortBy === 'last_crawl') return b.last_crawl.localeCompare(a.last_crawl)
+    return a.name.localeCompare(b.name)
+  })
 
   if (sources.length === 0) {
     return (
@@ -254,6 +267,24 @@ function SourcesTable({
           采集来源
           <span className="cp-chip">{sources.length}</span>
         </h3>
+        <div className="cp-log-actions">
+          <input
+            className="cp-search-input"
+            type="text"
+            placeholder="搜索来源…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          <select
+            className="cp-sort-select"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+          >
+            <option value="name">按名称</option>
+            <option value="articles">按文章数</option>
+            <option value="last_crawl">按最近采集</option>
+          </select>
+        </div>
       </div>
       <div className="cp-table-wrap">
         <table className="cp-table">
@@ -267,7 +298,7 @@ function SourcesTable({
             </tr>
           </thead>
           <tbody>
-            {sources.map((s) => (
+            {sorted.map((s) => (
               <tr key={s.name}>
                 <td>
                   <div className="cp-source-name">
@@ -311,6 +342,13 @@ function SourcesTable({
                 </td>
               </tr>
             ))}
+            {sorted.length === 0 && search.trim() && (
+              <tr>
+                <td colSpan={5} style={{ textAlign: 'center', padding: 20, color: 'var(--text-3)' }}>
+                  无匹配来源
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
@@ -324,19 +362,56 @@ function LogViewer({
   logFilename,
   viewLog,
   clearLogs,
+  downloadLog,
 }: {
   logs: ReturnType<typeof useCrawler>['logs']
   logContent: string
   logFilename: string
   viewLog: (filename: string) => void
   clearLogs: () => void
+  downloadLog: (filename: string) => void
 }) {
   const [confirmClear, setConfirmClear] = useState(false)
   const [logLines, setLogLines] = useState(200)
+  const [logSearch, setLogSearch] = useState('')
 
   const handleSelect = (filename: string) => {
     setLogLines(200)
+    setLogSearch('')
     viewLog(filename)
+  }
+
+  const renderContent = () => {
+    if (!logContent) return null
+    if (!logSearch.trim()) {
+      return <pre className="cp-log-content">{logContent}</pre>
+    }
+    const q = logSearch.trim().toLowerCase()
+    const lines = logContent.split('\n')
+    const result = lines
+      .map((line, i) => (line.toLowerCase().includes(q) ? line : null))
+      .filter((l): l is string => l !== null)
+    if (result.length === 0) {
+      return (
+        <pre className="cp-log-content" style={{ color: 'var(--text-3)', fontStyle: 'italic' }}>
+          未找到匹配 "{logSearch}" 的行
+        </pre>
+      )
+    }
+    return (
+      <pre className="cp-log-content">
+        {result.map((line, i) => (
+          <span key={i}>
+            {line.split(new RegExp(`(${logSearch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi')).map((part, j) =>
+              part.toLowerCase() === q.toLowerCase()
+                ? <mark key={j} className="cp-log-highlight">{part}</mark>
+                : part
+            )}
+            {'\n'}
+          </span>
+        ))}
+      </pre>
+    )
   }
 
   if (logs.length === 0) {
@@ -359,25 +434,28 @@ function LogViewer({
           采集日志
           <span className="cp-chip">{logs.length}</span>
         </h3>
-        {logs.length > 0 && (
-          <div className="cp-log-actions">
-            {confirmClear ? (
-              <>
-                <span className="cp-stage-hint">确认删除全部日志？</span>
-                <button className="cp-btn-danger" type="button" onClick={() => { clearLogs(); setConfirmClear(false) }}>
-                  确认清除
-                </button>
-                <button className="cp-btn-ghost" type="button" onClick={() => setConfirmClear(false)}>
-                  取消
-                </button>
-              </>
-            ) : (
-              <button className="cp-btn-ghost" type="button" onClick={() => setConfirmClear(true)}>
-                清除日志
+        <div className="cp-log-actions">
+          {logFilename && (
+            <button className="cp-btn-ghost" type="button" onClick={() => downloadLog(logFilename)}>
+              下载
+            </button>
+          )}
+          {confirmClear ? (
+            <>
+              <span className="cp-stage-hint">确认删除全部日志？</span>
+              <button className="cp-btn-danger" type="button" onClick={() => { clearLogs(); setConfirmClear(false) }}>
+                确认清除
               </button>
-            )}
-          </div>
-        )}
+              <button className="cp-btn-ghost" type="button" onClick={() => setConfirmClear(false)}>
+                取消
+              </button>
+            </>
+          ) : (
+            <button className="cp-btn-ghost" type="button" onClick={() => setConfirmClear(true)}>
+              清除日志
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="cp-log-grid">
@@ -408,29 +486,41 @@ function LogViewer({
           </div>
 
           {logFilename && (
-            <div className="cp-log-lines">
-              <label>行数</label>
-              <select
-                value={logLines}
-                onChange={(e) => {
-                  const n = Number(e.target.value)
-                  setLogLines(n)
-                  viewLog(logFilename)
-                }}
-              >
-                <option value={100}>100</option>
-                <option value={200}>200</option>
-                <option value={500}>500</option>
-                <option value={1000}>1000</option>
-              </select>
-            </div>
+            <>
+              <div className="cp-log-lines">
+                <label>行数</label>
+                <select
+                  value={logLines}
+                  onChange={(e) => {
+                    const n = Number(e.target.value)
+                    setLogLines(n)
+                    viewLog(logFilename)
+                  }}
+                >
+                  <option value={100}>100</option>
+                  <option value={200}>200</option>
+                  <option value={500}>500</option>
+                  <option value={1000}>1000</option>
+                </select>
+              </div>
+              <div className="cp-log-lines">
+                <input
+                  className="cp-search-input"
+                  type="text"
+                  placeholder="搜索日志…"
+                  value={logSearch}
+                  onChange={(e) => setLogSearch(e.target.value)}
+                  style={{ width: '100%' }}
+                />
+              </div>
+            </>
           )}
         </div>
 
         {/* --- 右侧日志内容 --- */}
         <div className="cp-log-body">
           {logContent ? (
-            <pre className="cp-log-content">{logContent}</pre>
+            renderContent()
           ) : logFilename ? (
             <SkeletonBlock rows={8} />
           ) : (
@@ -440,6 +530,64 @@ function LogViewer({
             </div>
           )}
         </div>
+      </div>
+    </div>
+  )
+}
+
+function HistoryTable({
+  history,
+}: {
+  history: ReturnType<typeof useCrawler>['history']
+}) {
+  if (history.length === 0) {
+    return (
+      <div className="cp-card">
+        <h3 className="cp-card-title">运行历史</h3>
+        <div className="cp-empty">
+          <ServerIcon width={36} height={36} strokeWidth={1.2} />
+          <p className="cp-empty-title">暂无历史记录</p>
+          <p className="cp-empty-desc">执行采集后将自动记录每次运行的结果</p>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="cp-card">
+      <div className="cp-card-top">
+        <h3 className="cp-card-title" style={{ marginBottom: 0 }}>
+          运行历史
+          <span className="cp-chip">{history.length}</span>
+        </h3>
+      </div>
+      <div className="cp-table-wrap">
+        <table className="cp-table">
+          <thead>
+            <tr>
+              <th>时间</th>
+              <th>结果</th>
+              <th className="cp-num-col">耗时</th>
+              <th className="cp-num-col">文章</th>
+            </tr>
+          </thead>
+          <tbody>
+            {history.map((h, i) => (
+              <tr key={i}>
+                <td className="cp-muted-col">{formatTime(h.run_at)}</td>
+                <td>
+                  <span className={`cp-pill${h.result === 'success' ? ' cp-pill--run' : h.result === 'stopped' ? ' cp-pill--stop' : ' cp-pill--idle'}`}
+                    style={{ fontSize: 11 }}>
+                    <span className="cp-pill-dot" />
+                    {h.result === 'success' ? '成功' : h.result === 'stopped' ? '已停止' : '失败'}
+                  </span>
+                </td>
+                <td className="cp-num-col">{formatDuration(h.duration_sec)}</td>
+                <td className="cp-num-col cp-bold">{h.total_articles}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </div>
   )
@@ -471,12 +619,14 @@ export function CrawlerPanel() {
         onRunSource={(name) => crawler.runSourceCrawl(name, false)}
         onResetSource={crawler.resetSourceManifest}
       />
+      <HistoryTable history={crawler.history} />
       <LogViewer
         logs={crawler.logs}
         logContent={crawler.logContent}
         logFilename={crawler.logFilename}
         viewLog={crawler.viewLog}
         clearLogs={crawler.clearLogs}
+        downloadLog={crawler.downloadLog}
       />
     </div>
   )

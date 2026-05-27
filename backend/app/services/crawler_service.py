@@ -16,6 +16,7 @@ ROOT_DIR = Path(__file__).resolve().parents[3]
 KB_DIR = ROOT_DIR / "knowledgeBase"
 LOGS_DIR = KB_DIR / "logs"
 MANIFEST_PATH = KB_DIR / "crawl_manifest.json"
+HISTORY_PATH = LOGS_DIR / "run_history.jsonl"
 
 
 class CrawlerStatus:
@@ -165,6 +166,54 @@ def read_log(filename: str, tail_lines: int = 200) -> str:
     return "".join(lines[-tail_lines:])
 
 
+def read_log_bytes(filename: str) -> bytes:
+    """Read the full log file as bytes (for download)."""
+    safe = Path(filename).name
+    log_path = LOGS_DIR / safe
+    if not log_path.exists():
+        raise FileNotFoundError(f"Log file not found: {safe}")
+    return log_path.read_bytes()
+
+
+def _append_history(result: str, duration_sec: float, error: str = "") -> None:
+    """Append a run history record in JSONL format."""
+    LOGS_DIR.mkdir(parents=True, exist_ok=True)
+    total = 0
+    sc = 0
+    manifest = read_manifest()
+    if manifest:
+        sc = len(manifest.get("sources", {}))
+        for s in manifest.get("sources", {}).values():
+            total += s.get("articles_count", 0)
+    record = {
+        "run_at": datetime.now(timezone.utc).isoformat(),
+        "result": result,
+        "duration_sec": round(duration_sec, 1),
+        "error": error,
+        "total_articles": total,
+        "sources_count": sc,
+    }
+    with open(HISTORY_PATH, "a", encoding="utf-8") as f:
+        f.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+def list_history(limit: int = 20) -> list[dict]:
+    """Return recent run history, newest first."""
+    if not HISTORY_PATH.exists():
+        return []
+    records: list[dict] = []
+    with open(HISTORY_PATH, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if line:
+                try:
+                    records.append(json.loads(line))
+                except json.JSONDecodeError:
+                    pass
+    records.reverse()
+    return records[:limit]
+
+
 # ---------------------------------------------------------------------------
 # source registry — maps source name → crawler config
 # ---------------------------------------------------------------------------
@@ -296,21 +345,25 @@ def _run_crawl_worker() -> None:
 
         if status.stop_requested:
             elapsed = time.perf_counter() - started_at
+            _append_history("stopped", elapsed)
             status.finish_stopped(duration=elapsed)
             logger.info("Crawl stopped by user after %.1fs", elapsed)
         else:
             elapsed = time.perf_counter() - started_at
+            _append_history("success", elapsed)
             status.finish(success=True, duration=elapsed)
             logger.info("Crawl finished in %.1fs", elapsed)
 
     except Exception as exc:
         elapsed = time.perf_counter() - started_at
+        _append_history("failed", elapsed, error=str(exc))
         status.finish(success=False, error=str(exc), duration=elapsed)
         logger.exception("Crawl failed")
 
     finally:
         os.chdir(old_cwd)
         if status.is_running:
+            _append_history("failed", 0, error="unexpected termination")
             status.finish(success=False, error="unexpected termination")
 
 
@@ -386,19 +439,23 @@ def _run_single_source_worker(source_name: str, reset: bool = False) -> None:
 
         if status.stop_requested:
             elapsed = time.perf_counter() - started_at
+            _append_history("stopped", elapsed)
             status.finish_stopped(duration=elapsed)
         else:
             elapsed = time.perf_counter() - started_at
+            _append_history("success", elapsed)
             status.finish(success=True, duration=elapsed)
 
     except Exception as exc:
         elapsed = time.perf_counter() - started_at
+        _append_history("failed", elapsed, error=str(exc))
         status.finish(success=False, error=str(exc), duration=elapsed)
         logger.exception("Single-source crawl failed: %s", source_name)
 
     finally:
         os.chdir(old_cwd)
         if status.is_running:
+            _append_history("failed", 0, error="unexpected termination")
             status.finish(success=False, error="unexpected termination")
 
 

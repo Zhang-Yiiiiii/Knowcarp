@@ -5225,6 +5225,43 @@ button {
   cursor: not-allowed;
 }
 
+.cp-search-input {
+  padding: 5px 10px;
+  font-size: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  outline: none;
+  min-width: 140px;
+}
+
+.cp-search-input:focus { border-color: var(--brand); }
+
+.cp-search-input::placeholder { color: var(--text-3); }
+
+.cp-sort-select {
+  padding: 5px 8px;
+  font-size: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  outline: none;
+  cursor: pointer;
+}
+
+.cp-log-highlight {
+  background: color-mix(in srgb, #f59e0b 35%, transparent);
+  color: inherit;
+  border-radius: 2px;
+  padding: 1px 0;
+}
+
+[data-theme='dark'] .cp-log-highlight {
+  background: color-mix(in srgb, #fbbf24 40%, transparent);
+}
+
 /* --- log viewer --- */
 
 .cp-log-grid {

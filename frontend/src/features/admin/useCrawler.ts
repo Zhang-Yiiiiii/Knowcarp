@@ -6,15 +6,18 @@ import {
   type CrawlerStatusResponse,
   type CrawlerSource,
   type CrawlerLogEntry,
+  type CrawlerHistoryRecord,
   triggerCrawl,
   stopCrawl,
   triggerSourceCrawl,
   resetSource,
   clearCrawlerLogs,
+  downloadCrawlerLog,
   fetchCrawlerStatus,
   fetchCrawlerSources,
   fetchCrawlerLogs,
   fetchCrawlerLogContent,
+  fetchCrawlerHistory,
 } from '../../api/crawlerApi'
 import { ApiError } from '../../api/client'
 
@@ -24,6 +27,7 @@ export interface CrawlerState {
   status: CrawlerStatusResponse | null
   sources: CrawlerSource[]
   logs: CrawlerLogEntry[]
+  history: CrawlerHistoryRecord[]
   logContent: string
   logFilename: string
   loading: boolean
@@ -40,6 +44,7 @@ export function useCrawler() {
     status: null,
     sources: [],
     logs: [],
+    history: [],
     logContent: '',
     logFilename: '',
     loading: true,
@@ -55,13 +60,14 @@ export function useCrawler() {
   // Load initial data
   const load = useCallback(async () => {
     try {
-      const [status, sources, logs] = await Promise.all([
+      const [status, sources, logs, history] = await Promise.all([
         fetchCrawlerStatus(baseUrl),
         fetchCrawlerSources(baseUrl),
         fetchCrawlerLogs(baseUrl),
+        fetchCrawlerHistory(baseUrl),
       ])
       if (!mounted.current) return
-      setState((prev) => ({ ...prev, status, sources, logs, loading: false, error: null }))
+      setState((prev) => ({ ...prev, status, sources, logs, history, loading: false, error: null }))
       return status
     } catch (err) {
       if (!mounted.current) return null
@@ -187,6 +193,26 @@ export function useCrawler() {
     }
   }, [baseUrl])
 
+  // Load history
+  const loadHistory = useCallback(async () => {
+    try {
+      const records = await fetchCrawlerHistory(baseUrl)
+      if (mounted.current) {
+        setState((prev) => ({ ...prev, history: records }))
+      }
+    } catch { /* silent */ }
+  }, [baseUrl])
+
+  // Download log
+  const downloadLog = useCallback(async (filename: string) => {
+    try {
+      await downloadCrawlerLog(baseUrl, filename)
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : '下载失败'
+      setState((prev) => ({ ...prev, triggerError: msg }))
+    }
+  }, [baseUrl])
+
   const refresh = useCallback(() => {
     setState((prev) => ({ ...prev, loading: true, error: null }))
     load().then((status) => {
@@ -194,5 +220,5 @@ export function useCrawler() {
     })
   }, [load, startPolling])
 
-  return { ...state, runCrawl, requestStop, viewLog, clearLogs, runSourceCrawl, resetSourceManifest, refresh }
+  return { ...state, runCrawl, requestStop, viewLog, clearLogs, runSourceCrawl, resetSourceManifest, loadHistory, downloadLog, refresh }
 }

@@ -1,15 +1,18 @@
 """Admin crawler management: trigger, status, logs, sources."""
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import Response
 
 from app.api.dependencies import get_current_admin
 from app.persistence.user_store import UserRow
 from app.services.crawler_service import (
     clear_logs,
     get_crawler_status,
+    list_history,
     list_logs,
     list_sources,
     read_log,
+    read_log_bytes,
     read_manifest,
     reset_source_manifest,
     start_crawl_background,
@@ -97,9 +100,20 @@ def crawler_logs(admin: UserRow = Depends(get_current_admin)) -> list[dict]:
 def crawler_log_detail(
     filename: str,
     lines: int = 200,
+    download: bool = Query(False, description="Set true to download the file"),
     admin: UserRow = Depends(get_current_admin),
-) -> dict:
-    """Read a crawl log file (last N lines)."""
+):
+    """Read a crawl log file (last N lines), or download the full file."""
+    if download:
+        try:
+            raw = read_log_bytes(filename)
+        except FileNotFoundError:
+            raise HTTPException(404, f"日志文件不存在: {filename}")
+        return Response(
+            content=raw,
+            media_type="text/plain; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
     try:
         content = read_log(filename, tail_lines=lines)
     except FileNotFoundError:
@@ -112,3 +126,12 @@ def clear_crawl_logs(admin: UserRow = Depends(get_current_admin)) -> dict:
     """Delete all crawl log files."""
     count = clear_logs()
     return {"deleted": count}
+
+
+@router.get("/history", summary="爬虫运行历史")
+def crawler_history(
+    limit: int = Query(20, ge=1, le=100),
+    admin: UserRow = Depends(get_current_admin),
+) -> list[dict]:
+    """Recent crawl run records, newest first."""
+    return list_history(limit=limit)
