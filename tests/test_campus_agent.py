@@ -10,8 +10,10 @@ from langchain_core.messages import AIMessageChunk
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR / "backend"))
 
+from app.agent.conversation_title import ConversationTitleResult
 from app.agent.campus_agent import CampusAgent
 from app.config import Settings
+from app.llm.llm_client import FakeLLMClient
 from app.models.schemas import (
     ChatRequest,
     ChatRequestMessage,
@@ -94,8 +96,9 @@ class _FakeConversationStore:
 
     def __init__(self) -> None:
         self.saved_turns: list[dict] = []
-        self.list_calls: list[tuple[str | None, int]] = []
-        self.message_calls: list[str] = []
+        self.list_calls: list[tuple[str | None, int, str | None]] = []
+        self.message_calls: list[tuple[str, str | None]] = []
+        self.delete_calls: list[tuple[str, str | None]] = []
         self.list_result = ConversationListResponse(items=[])
         self.messages: dict[str, ConversationMessagesResponse] = {}
 
@@ -107,16 +110,54 @@ class _FakeConversationStore:
         *,
         user_id: str | None = None,
         limit: int = 20,
+        query: str | None = None,
     ) -> ConversationListResponse:
-        self.list_calls.append((user_id, limit))
+        self.list_calls.append((user_id, limit, query))
         return self.list_result
 
     def get_conversation_messages(
         self,
         conversation_id: str,
+        *,
+        user_id: str | None = None,
     ) -> ConversationMessagesResponse | None:
-        self.message_calls.append(conversation_id)
+        self.message_calls.append((conversation_id, user_id))
         return self.messages.get(conversation_id)
+
+    def delete_conversation(
+        self,
+        conversation_id: str,
+        *,
+        user_id: str | None = None,
+    ) -> bool:
+        self.delete_calls.append((conversation_id, user_id))
+        return self.messages.pop(conversation_id, None) is not None
+
+
+class _FakeConversationSearchService:
+    """Minimal fake conversation search service used by tests."""
+
+    def __init__(self, result: ConversationListResponse) -> None:
+        self._result = result
+        self.calls: list[tuple[str | None, int, str | None]] = []
+
+    def list_conversations(
+        self,
+        *,
+        user_id: str | None = None,
+        limit: int = 20,
+        query: str | None = None,
+    ) -> ConversationListResponse:
+        self.calls.append((user_id, limit, query))
+        return self._result
+
+
+class _ExplodingLLMClient:
+    """Title client double that always fails."""
+
+    def invoke_json(self, *, prompt: str, schema):
+        del prompt, schema
+        raise RuntimeError("llm unavailable")
 
 
 def test_campus_agent_uses_agent_runtime_when_llm_is_configured(
@@ -302,6 +343,149 @@ def test_campus_agent_records_distinct_turn_timestamps(monkeypatch) -> None:
     assert response.message.created_at == saved_turn["assistant_created_at"]
 
 
+def test_campus_agent_generates_llm_title_for_new_conversation(monkeypatch) -> None:
+    """New conversations should persist an LLM-generated title when available."""
+
+    monkeypatch.setenv("LLM_API_KEY", "test-key")
+    config = Settings(_env_file=None)
+    query_log = _FakeQueryLogService()
+    conversation_store = _FakeConversationStore()
+    retrieved_documents = [
+        Document(
+            page_content="图书馆借阅区工作日开放到 22:00。",
+            metadata={"file_name": "campus_guide.md", "score": 0.92},
+        )
+    ]
+    runtime = _FakeRuntime(
+        {
+            "messages": [
+                _FakeMessage(
+                    message_type="ai", content="图书馆借阅区工作日开放到 22:00。"
+                )
+            ]
+        }
+    )
+    title_client = FakeLLMClient(
+        default=ConversationTitleResult(title="图书馆关门时间")
+    )
+    agent = CampusAgent(
+        config=config,
+        query_log_service_=query_log,
+        legacy_answerer=lambda _: (_ for _ in ()).throw(AssertionError("no legacy")),
+        agent_runtime=runtime,
+        retrieval_tool=_FakeRetrievalTool(retrieved_documents),
+        conversation_store_=conversation_store,
+        title_llm_client=title_client,
+    )
+
+    response = agent.chat(
+        ChatRequest(message=ChatRequestMessage(content="图书馆几点关门？"))
+    )
+
+    assert response.mode == "rag+llm"
+    assert conversation_store.saved_turns[0]["title"] == "图书馆关门时间"
+    assert len(title_client.calls) == 1
+
+
+def test_campus_agent_skips_title_generation_for_existing_conversation(
+    monkeypatch,
+) -> None:
+    """Follow-up turns should not call the title LLM again."""
+
+    monkeypatch.setenv("LLM_API_KEY", "test-key")
+    config = Settings(_env_file=None)
+    conversation_store = _FakeConversationStore()
+    title_client = FakeLLMClient(default=ConversationTitleResult(title="不应该被调用"))
+    runtime = _FakeRuntime(
+        {
+            "messages": [
+                _FakeMessage(
+                    message_type="ai", content="图书馆借阅区工作日开放到 22:00。"
+                )
+            ]
+        }
+    )
+    agent = CampusAgent(
+        config=config,
+        agent_runtime=runtime,
+        retrieval_tool=_FakeRetrievalTool([]),
+        conversation_store_=conversation_store,
+        title_llm_client=title_client,
+        legacy_answerer=lambda _: (_ for _ in ()).throw(AssertionError("no legacy")),
+    )
+
+    agent.chat(
+        ChatRequest(
+            conversation_id="conv-1",
+            message=ChatRequestMessage(content="继续追问图书馆几点关门？"),
+        )
+    )
+
+    assert title_client.calls == []
+    assert conversation_store.saved_turns[0]["title"] is None
+
+
+def test_campus_agent_falls_back_to_legacy_title_when_title_llm_fails(
+    monkeypatch,
+) -> None:
+    """Title generation failures must not affect the main chat flow."""
+
+    monkeypatch.setenv("LLM_API_KEY", "test-key")
+    config = Settings(_env_file=None)
+    conversation_store = _FakeConversationStore()
+    runtime = _FakeRuntime(
+        {
+            "messages": [
+                _FakeMessage(
+                    message_type="ai", content="图书馆借阅区工作日开放到 22:00。"
+                )
+            ]
+        }
+    )
+    agent = CampusAgent(
+        config=config,
+        agent_runtime=runtime,
+        retrieval_tool=_FakeRetrievalTool([]),
+        conversation_store_=conversation_store,
+        title_llm_client=_ExplodingLLMClient(),
+        legacy_answerer=lambda _: (_ for _ in ()).throw(AssertionError("no legacy")),
+    )
+
+    agent.chat(ChatRequest(message=ChatRequestMessage(content="图书馆几点关门？")))
+
+    assert conversation_store.saved_turns[0]["title"] == "图书馆几点关门？"
+
+
+def test_campus_agent_does_not_call_title_llm_in_retrieval_only_mode(
+    monkeypatch,
+) -> None:
+    """Retrieval-only mode keeps the old title rule and skips title LLM calls."""
+
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    monkeypatch.delenv("API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    config = Settings(_env_file=None)
+    conversation_store = _FakeConversationStore()
+    title_client = FakeLLMClient(default=ConversationTitleResult(title="不应该被调用"))
+    agent = CampusAgent(
+        config=config,
+        conversation_store_=conversation_store,
+        title_llm_client=title_client,
+        legacy_answerer=lambda _: RetrievedAnswer(
+            answer="当前未配置在线大模型。",
+            mode="retrieval-only",
+            sources=[],
+        ),
+    )
+
+    agent.chat(
+        ChatRequest(message=ChatRequestMessage(content="宿舍门禁时间是什么时候？"))
+    )
+
+    assert title_client.calls == []
+    assert conversation_store.saved_turns[0]["title"] == "宿舍门禁时间是什么时候？"
+
+
 def test_campus_agent_streams_chat_events_when_llm_is_configured(
     monkeypatch,
 ) -> None:
@@ -481,8 +665,7 @@ def test_campus_agent_stream_emits_error_event_on_non_runtime_error(
 def test_campus_agent_lists_persisted_conversations() -> None:
     """Expose persisted conversations for frontend list views."""
 
-    conversation_store = _FakeConversationStore()
-    conversation_store.list_result = ConversationListResponse(
+    search_result = ConversationListResponse(
         items=[
             ConversationSummary(
                 conversation_id="conv-1",
@@ -497,12 +680,13 @@ def test_campus_agent_lists_persisted_conversations() -> None:
             )
         ]
     )
-    agent = CampusAgent(conversation_store_=conversation_store)
+    conversation_search = _FakeConversationSearchService(search_result)
+    agent = CampusAgent(conversation_search_service_=conversation_search)
 
-    response = agent.list_conversations(limit=5, user_id="user-1")
+    response = agent.list_conversations(limit=5, user_id="user-1", query="图书馆")
 
     assert response.items[0].conversation_id == "conv-1"
-    assert conversation_store.list_calls == [("user-1", 5)]
+    assert conversation_search.calls == [("user-1", 5, "图书馆")]
 
 
 def test_campus_agent_returns_persisted_conversation_messages() -> None:
@@ -536,8 +720,28 @@ def test_campus_agent_returns_persisted_conversation_messages() -> None:
     )
     agent = CampusAgent(conversation_store_=conversation_store)
 
-    response = agent.get_conversation_messages("conv-1")
+    response = agent.get_conversation_messages("conv-1", user_id="user-1")
 
     assert response.messages[0].role == "user"
     assert response.messages[1].role == "assistant"
-    assert conversation_store.message_calls == ["conv-1"]
+    assert conversation_store.message_calls == [("conv-1", "user-1")]
+
+
+def test_campus_agent_deletes_persisted_conversation() -> None:
+    """Delete persisted conversations through the conversation store."""
+
+    conversation_store = _FakeConversationStore()
+    conversation_store.messages["conv-1"] = ConversationMessagesResponse(
+        conversation_id="conv-1",
+        user_id="user-1",
+        knowledge_base_id="campus_knowledge",
+        title="图书馆几点关门？",
+        created_at="2026-05-20T00:00:00Z",
+        updated_at="2026-05-20T00:01:00Z",
+        messages=[],
+    )
+    agent = CampusAgent(conversation_store_=conversation_store)
+
+    agent.delete_conversation("conv-1", user_id="user-1")
+
+    assert conversation_store.delete_calls == [("conv-1", "user-1")]

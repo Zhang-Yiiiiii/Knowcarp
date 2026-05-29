@@ -42,6 +42,46 @@ export interface ChatResponse {
   grounding?: GroundingInfo | null
 }
 
+/** GET /chat/conversations 的单条会话摘要。 */
+export interface ConversationSummary {
+  conversation_id: string
+  user_id: string | null
+  knowledge_base_id: string
+  title: string
+  created_at: string
+  updated_at: string
+  last_message_at: string
+  last_message_preview: string
+  message_count: number
+}
+
+/** GET /chat/conversations 的响应体。 */
+export interface ConversationListResponse {
+  items: ConversationSummary[]
+}
+
+/** GET /chat/conversations/{conversation_id}/messages 的单条历史消息。 */
+export interface ConversationMessage {
+  message_id: string
+  role: 'user' | 'assistant'
+  content: string
+  created_at: string
+  parent_message_id?: string | null
+  mode?: string | null
+  sources: SourceSnippet[]
+}
+
+/** GET /chat/conversations/{conversation_id}/messages 的响应体。 */
+export interface ConversationMessagesResponse {
+  conversation_id: string
+  user_id: string | null
+  knowledge_base_id: string
+  title: string
+  created_at: string
+  updated_at: string
+  messages: ConversationMessage[]
+}
+
 export interface ChatConversationStartedData {
   conversation_id: string
   user_message_id: string

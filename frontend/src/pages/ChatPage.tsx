@@ -3,9 +3,11 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { ChatSessionSidebar } from '../features/chat/ChatSessionSidebar'
+import { SidebarPanelIcon } from '../features/chat/SidebarPanelIcon'
 import { ChatInput } from '../features/chat/ChatInput'
 import { MessageList } from '../features/chat/MessageList'
-import { useChat } from '../features/chat/useChat'
+import { useChatWorkspace } from '../features/chat/useChatWorkspace'
 import type { ChatMessage, ContributionSuggestion } from '../features/chat/types'
 import { ContributionCard } from '../features/contribution/ContributionCard'
 import { LeaderboardPanel } from '../features/leaderboard/LeaderboardPanel'
@@ -33,15 +35,36 @@ function findContributionContext(messages: ChatMessage[]): ContributionContext |
 }
 
 export function ChatPage() {
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [isSidebarOpen, setIsSidebarOpen] = useState(true)
   const draft = searchParams.get('draft') ?? ''
   const { settings } = useSettings()
-  const { messages, isSending, error, send, reset } = useChat({
+  const {
+    messages,
+    isSending,
+    chatError,
+    send,
+    startNewConversation,
+    activeConversationId,
+    isLoadingConversation,
+    conversationLoadError,
+    conversations,
+    conversationSearchText,
+    setConversationSearchText,
+    isLoadingConversations,
+    conversationListError,
+    deletingConversationId,
+    openConversation,
+    deleteConversationById,
+  } = useChatWorkspace({
     apiBaseUrl: settings.apiBaseUrl,
     enableStreaming: settings.chatStreamEnabled,
     userId: settings.userId,
+    searchParams,
+    setSearchParams,
   })
   const bodyRef = useRef<HTMLDivElement>(null)
+  const error = chatError ?? conversationLoadError
   const lastMessage = messages[messages.length - 1]
   const lastMessageKey = lastMessage
     ? `${messages.length}:${lastMessage.id}:${lastMessage.content.length}:${lastMessage.status}:${lastMessage.activity?.phase ?? ''}:${lastMessage.activity?.label ?? ''}`
@@ -77,29 +100,60 @@ export function ChatPage() {
   }
 
   return (
-    <div className="chat-shell">
+    <div
+      className={
+        isSidebarOpen ? 'chat-shell' : 'chat-shell chat-shell--sidebar-hidden'
+      }
+    >
+      {isSidebarOpen ? (
+        <ChatSessionSidebar
+          conversations={conversations}
+          activeConversationId={activeConversationId}
+          searchText={conversationSearchText}
+          isLoading={isLoadingConversations}
+          error={conversationListError}
+          deletingConversationId={deletingConversationId}
+          disabled={isSending || isLoadingConversation}
+          onCloseSidebar={() => setIsSidebarOpen(false)}
+          onSearchTextChange={setConversationSearchText}
+          onStartNewConversation={startNewConversation}
+          onOpenConversation={openConversation}
+          onDeleteConversation={(conversationId) => {
+            void deleteConversationById(conversationId)
+          }}
+        />
+      ) : (
+        <button
+          className="chat-sidebar-dock"
+          type="button"
+          aria-label="打开边栏"
+          onClick={() => setIsSidebarOpen(true)}
+        >
+          <SidebarPanelIcon direction="open" />
+          <span className="chat-sidebar-dock-tooltip" aria-hidden="true">
+            打开边栏
+          </span>
+        </button>
+      )}
+
       <section className="page chat-main" aria-label="聊天">
         <header className="page-header">
           <div>
             <h1 className="page-title">聊天</h1>
             <p className="page-subtitle">校园生活智能问答</p>
           </div>
-          <button
-            className="ghost-button"
-            type="button"
-            onClick={reset}
-            disabled={isSending || (messages.length === 0 && !error)}
-          >
-            新对话
-          </button>
         </header>
 
         <div className="chat-body" ref={bodyRef}>
-          <MessageList
-            messages={messages}
-            isSending={isSending}
-            onSuggestionClick={send}
-          />
+          {isLoadingConversation && messages.length === 0 ? (
+            <p className="chat-loading">正在加载会话…</p>
+          ) : (
+            <MessageList
+              messages={messages}
+              isSending={isSending}
+              onSuggestionClick={send}
+            />
+          )}
           {contribution &&
           !isSending &&
           contribution.assistantId !== dismissedAssistantId ? (
@@ -118,7 +172,11 @@ export function ChatPage() {
           </p>
         )}
 
-        <ChatInput disabled={isSending} onSend={send} prefill={prefill} />
+        <ChatInput
+          disabled={isSending || isLoadingConversation}
+          onSend={send}
+          prefill={prefill}
+        />
       </section>
 
       <LeaderboardPanel

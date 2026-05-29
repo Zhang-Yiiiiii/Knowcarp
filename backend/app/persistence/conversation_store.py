@@ -27,6 +27,14 @@ class RecentUserMessage:
     created_at: datetime
 
 
+@dataclass(frozen=True)
+class ConversationSearchCandidate:
+    """One conversation summary plus message texts used for search ranking."""
+
+    summary: ConversationSummary
+    message_contents: tuple[str, ...]
+
+
 class ConversationStore:
     """Persist chat conversations in the application SQLite database."""
 
@@ -50,13 +58,21 @@ class ConversationStore:
         assistant_created_at: datetime,
         mode: str,
         sources: list[SourceSnippet],
+        title: str | None = None,
     ) -> None:
         """Persist one complete user/assistant turn into SQLite."""
 
         self._ensure_schema()
         user_created_at_text = user_created_at.isoformat()
         assistant_created_at_text = assistant_created_at.isoformat()
-        title = truncate_text(user_content, limit=80)
+        resolved_title = (
+            truncate_text(title, limit=80)
+            if title
+            else truncate_text(
+                user_content,
+                limit=80,
+            )
+        )
         preview = truncate_text(assistant_content, limit=120)
         sources_json = json.dumps(
             [source.model_dump(mode="json") for source in sources],
@@ -88,7 +104,7 @@ class ConversationStore:
                     conversation_id,
                     user_id,
                     knowledge_base_id,
-                    title,
+                    resolved_title,
                     user_created_at_text,
                     assistant_created_at_text,
                     assistant_created_at_text,
@@ -175,27 +191,36 @@ class ConversationStore:
         *,
         user_id: str | None = None,
         limit: int = 20,
+        query: str | None = None,
     ) -> ConversationListResponse:
         """Return persisted conversations ordered by latest activity."""
 
         self._ensure_schema()
-        query = """
+        statement = """
             SELECT conversation_id, user_id, knowledge_base_id, title,
                    created_at, updated_at, last_message_at,
                    last_message_preview, message_count
             FROM conversations
             """
-        parameters: tuple[object, ...]
+        normalized_query = self._normalize_search_query(query)
+        where_clauses: list[str] = []
+        parameters: list[object] = []
         if user_id:
-            query += " WHERE user_id = ?"
-            parameters = (user_id, limit)
-            query += " ORDER BY last_message_at DESC LIMIT ?"
-        else:
-            parameters = (limit,)
-            query += " ORDER BY last_message_at DESC LIMIT ?"
+            where_clauses.append("user_id = ?")
+            parameters.append(user_id)
+        if normalized_query:
+            like_pattern = self._build_like_pattern(normalized_query)
+            where_clauses.append(
+                "(title LIKE ? ESCAPE '\\' OR last_message_preview LIKE ? ESCAPE '\\')"
+            )
+            parameters.extend([like_pattern, like_pattern])
+        if where_clauses:
+            statement += f" WHERE {' AND '.join(where_clauses)}"
+        statement += " ORDER BY last_message_at DESC LIMIT ?"
+        parameters.append(limit)
 
         with self._connect() as connection:
-            rows = connection.execute(query, parameters).fetchall()
+            rows = connection.execute(statement, tuple(parameters)).fetchall()
 
         return ConversationListResponse(
             items=[self._row_to_summary(row) for row in rows]
@@ -204,19 +229,27 @@ class ConversationStore:
     def get_conversation_messages(
         self,
         conversation_id: str,
+        *,
+        user_id: str | None = None,
     ) -> ConversationMessagesResponse | None:
         """Return one persisted conversation and its full message history."""
 
         self._ensure_schema()
+        conversation_query = """
+            SELECT conversation_id, user_id, knowledge_base_id, title,
+                   created_at, updated_at
+            FROM conversations
+            WHERE conversation_id = ?
+            """
+        parameters: list[object] = [conversation_id]
+        if user_id:
+            conversation_query += " AND user_id = ?"
+            parameters.append(user_id)
+
         with self._connect() as connection:
             conversation_row = connection.execute(
-                """
-                SELECT conversation_id, user_id, knowledge_base_id, title,
-                       created_at, updated_at
-                FROM conversations
-                WHERE conversation_id = ?
-                """,
-                (conversation_id,),
+                conversation_query,
+                tuple(parameters),
             ).fetchone()
             if conversation_row is None:
                 return None
@@ -241,6 +274,90 @@ class ConversationStore:
             updated_at=conversation_row["updated_at"],
             messages=[self._row_to_message(row) for row in message_rows],
         )
+
+    def list_conversation_search_candidates(
+        self,
+        *,
+        user_id: str | None = None,
+        limit: int = 100,
+    ) -> list[ConversationSearchCandidate]:
+        """Return recent conversations together with their message contents."""
+
+        self._ensure_schema()
+        statement = """
+            SELECT conversation_id, user_id, knowledge_base_id, title,
+                   created_at, updated_at, last_message_at,
+                   last_message_preview, message_count
+            FROM conversations
+            """
+        parameters: list[object] = []
+        if user_id:
+            statement += " WHERE user_id = ?"
+            parameters.append(user_id)
+        statement += " ORDER BY last_message_at DESC LIMIT ?"
+        parameters.append(limit)
+
+        with self._connect() as connection:
+            conversation_rows = connection.execute(
+                statement,
+                tuple(parameters),
+            ).fetchall()
+            if not conversation_rows:
+                return []
+
+            conversation_ids = [
+                str(row["conversation_id"]) for row in conversation_rows
+            ]
+            placeholders = ", ".join("?" for _ in conversation_ids)
+            message_rows = connection.execute(
+                f"""
+                SELECT conversation_id, content
+                FROM messages
+                WHERE conversation_id IN ({placeholders})
+                ORDER BY created_at ASC, rowid ASC
+                """,
+                tuple(conversation_ids),
+            ).fetchall()
+
+        message_contents_by_conversation = {
+            conversation_id: [] for conversation_id in conversation_ids
+        }
+        for row in message_rows:
+            conversation_id = str(row["conversation_id"])
+            message_contents_by_conversation[conversation_id].append(
+                str(row["content"])
+            )
+
+        return [
+            ConversationSearchCandidate(
+                summary=self._row_to_summary(row),
+                message_contents=tuple(
+                    message_contents_by_conversation[
+                        str(row["conversation_id"])
+                        ]
+                ),
+            )
+            for row in conversation_rows
+        ]
+
+    def delete_conversation(
+        self,
+        conversation_id: str,
+        *,
+        user_id: str | None = None,
+    ) -> bool:
+        """Delete one persisted conversation and its message history."""
+
+        self._ensure_schema()
+        statement = "DELETE FROM conversations WHERE conversation_id = ?"
+        parameters: list[object] = [conversation_id]
+        if user_id:
+            statement += " AND user_id = ?"
+            parameters.append(user_id)
+
+        with self._connect() as connection:
+            cursor = connection.execute(statement, tuple(parameters))
+            return cursor.rowcount > 0
 
     def list_recent_user_messages(self, since: datetime) -> list[str]:
         """返回 ``created_at >= since`` 的所有用户提问内容，按时间升序。
@@ -337,6 +454,9 @@ class ConversationStore:
 
                 CREATE INDEX IF NOT EXISTS idx_conversations_last_message_at
                 ON conversations(last_message_at DESC);
+
+                CREATE INDEX IF NOT EXISTS idx_conversations_user_last_message_at
+                ON conversations(user_id, last_message_at DESC);
                 """)
 
         self._schema_ready = True
@@ -380,6 +500,20 @@ class ConversationStore:
             mode=row["mode"],
             sources=[SourceSnippet(**item) for item in source_items],
         )
+
+    def _normalize_search_query(self, query: str | None) -> str | None:
+        """Normalize optional search text used by conversation list queries."""
+
+        if query is None:
+            return None
+        stripped = query.strip()
+        return stripped or None
+
+    def _build_like_pattern(self, query: str) -> str:
+        """Escape LIKE wildcards for substring search against SQLite."""
+
+        escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        return f"%{escaped}%"
 
 
 conversation_store = ConversationStore()

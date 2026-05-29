@@ -201,12 +201,24 @@ data: {"detail":"错误信息"}
 
 ### 3.5 会话列表接口
 
-`GET /chat/conversations?user_id=frontend-demo-user&limit=10`
+`GET /chat/conversations?user_id=frontend-demo-user&limit=10&q=图书馆`
 
 查询参数：
 
 - `user_id`：可选，按调用方用户标识过滤会话
 - `limit`：可选，返回数量上限，默认 `20`，最大 `100`
+- `q`：可选，按会话标题、最近一条 assistant 摘要和会话消息内容做混合搜索；空串按未传处理
+
+搜索行为说明：
+
+- 当 `q` 为空时，接口按 `last_message_at` 倒序返回最近会话。
+- 当 `q` 非空时，接口使用“关键词 + 语义相似度”混合重排：
+  - 关键词分：标题命中、最近回复摘要命中、消息正文命中会叠加加权分。
+  - 语义分：使用 `BAAI/bge-small-zh-v1.5` 向量模型计算 query 与候选会话文本的余弦相似度。
+  - 总分：`combined_score = keyword_score + semantic_score`，按总分降序返回。
+- 候选会话池来自该用户最近会话（上限受内部候选池参数控制），再进行重排。
+- 若语义编码异常（例如模型不可用），接口会自动退化为仅关键词搜索，不影响可用性。
+- 模型采用惰性加载：首次语义搜索时加载模型；模型已在本机缓存时不会重复下载。
 
 响应体：
 
@@ -230,7 +242,11 @@ data: {"detail":"错误信息"}
 
 ### 3.6 会话消息历史接口
 
-`GET /chat/conversations/{conversation_id}/messages`
+`GET /chat/conversations/{conversation_id}/messages?user_id=frontend-demo-user`
+
+查询参数：
+
+- `user_id`：可选，按调用方用户标识过滤；传入后只允许读取该用户自己的会话
 
 响应体：
 
@@ -265,7 +281,22 @@ data: {"detail":"错误信息"}
 }
 ```
 
-### 3.7 热点问题接口
+当会话不存在，或传入的 `user_id` 与该会话不匹配时，接口返回 `404`。
+
+### 3.7 会话删除接口
+
+`DELETE /chat/conversations/{conversation_id}?user_id=frontend-demo-user`
+
+查询参数：
+
+- `user_id`：可选，按调用方用户标识过滤；传入后只允许删除该用户自己的会话
+
+响应：
+
+- 成功时返回 `204 No Content`
+- 会话不存在，或传入的 `user_id` 与该会话不匹配时返回 `404`
+
+### 3.8 热点问题接口
 
 `GET /qa/hot-questions?limit=10`
 
@@ -284,7 +315,7 @@ data: {"detail":"错误信息"}
 }
 ```
 
-### 3.8 帖子信息流接口
+### 3.9 帖子信息流接口
 
 `GET /reco/recommendations?user_id=frontend-demo-user&limit=10&scene=feed&sort=recommended`
 

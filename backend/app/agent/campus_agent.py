@@ -9,10 +9,12 @@ from uuid import uuid4
 
 from langchain_core.documents import Document
 
+from app.agent.conversation_title import generate_conversation_title
 from app.agent.runtime import AgentRuntimeFactory, CheckpointFactory
 from app.agent.tools import KnowledgeRetrievalTool
 from app.config import Settings, settings
 from app.llm import ChatModelFactory
+from app.llm.llm_client import LLMClient, OpenAILLMClient
 from app.models.schemas import (
     ChatRequest,
     ChatResponse,
@@ -28,6 +30,7 @@ from app.models.schemas import (
 from app.persistence.conversation_store import ConversationStore, conversation_store
 from app.rag.answering import answer_question
 from app.rag.grounding import GroundingEvaluator
+from app.services.conversation_search import ConversationSearchService
 from app.services.query_log import QueryLogService, query_log_service
 from app.utils.text_utils import format_retrieved_context, truncate_text
 from app.utils.time_utils import utc_now
@@ -42,6 +45,7 @@ class _ChatContext:
     assistant_message_id: str
     knowledge_base_id: str
     user_created_at: datetime
+    conversation_title: str | None = None
 
 
 _STATUS_LABELS = {
@@ -63,6 +67,8 @@ class CampusAgent:
         retrieval_tool: KnowledgeRetrievalTool | None = None,
         grounding_evaluator: GroundingEvaluator | None = None,
         conversation_store_: ConversationStore = conversation_store,
+        title_llm_client: LLMClient | None = None,
+        conversation_search_service_: ConversationSearchService | None = None,
         clock: Callable[[], datetime] = utc_now,
     ) -> None:
         """Store the dependencies used to answer campus questions.
@@ -74,6 +80,8 @@ class CampusAgent:
             agent_runtime: Optional prebuilt runtime for tests or overrides.
             retrieval_tool: Optional retrieval adapter for tests or overrides.
             conversation_store_: Persistence adapter for chat history.
+            title_llm_client: Optional structured-output LLM used for titles.
+            conversation_search_service_: Optional conversation search service.
             clock: Time provider used for persisted timestamps.
         """
 
@@ -84,6 +92,11 @@ class CampusAgent:
         self._retrieval_tool = retrieval_tool
         self._grounding_evaluator = grounding_evaluator
         self._conversation_store = conversation_store_
+        self._title_llm_client = title_llm_client
+        self._conversation_search_service = (
+            conversation_search_service_
+            or ConversationSearchService(conversation_store_)
+        )
         self._clock = clock
 
     def chat(self, request: ChatRequest) -> ChatResponse:
@@ -140,24 +153,44 @@ class CampusAgent:
         self,
         limit: int = 20,
         user_id: str | None = None,
+        query: str | None = None,
     ) -> ConversationListResponse:
         """Return persisted conversations ordered by latest activity."""
 
-        return self._conversation_store.list_conversations(
+        return self._conversation_search_service.list_conversations(
             user_id=user_id,
             limit=limit,
+            query=query,
         )
 
     def get_conversation_messages(
         self,
         conversation_id: str,
+        user_id: str | None = None,
     ) -> ConversationMessagesResponse:
         """Return one persisted conversation with its full message history."""
 
-        result = self._conversation_store.get_conversation_messages(conversation_id)
+        result = self._conversation_store.get_conversation_messages(
+            conversation_id,
+            user_id=user_id,
+        )
         if result is None:
             raise RuntimeError(f"会话 {conversation_id} 不存在。")
         return result
+
+    def delete_conversation(
+        self,
+        conversation_id: str,
+        user_id: str | None = None,
+    ) -> None:
+        """Delete one persisted conversation owned by the current user."""
+
+        deleted = self._conversation_store.delete_conversation(
+            conversation_id,
+            user_id=user_id,
+        )
+        if not deleted:
+            raise RuntimeError(f"会话 {conversation_id} 不存在。")
 
     def _chat_with_agent(
         self,
@@ -348,12 +381,19 @@ class CampusAgent:
         knowledge_base_id = self._resolve_knowledge_base_id(request)
         conversation_id = request.conversation_id or str(uuid4())
         user_message_id = request.message.message_id or str(uuid4())
+        conversation_title = None
+        if not request.conversation_id:
+            conversation_title = generate_conversation_title(
+                request.message.content,
+                self._title_llm_client if self._config.llm_api_key else None,
+            )
         return _ChatContext(
             conversation_id=conversation_id,
             user_message_id=user_message_id,
             assistant_message_id=str(uuid4()),
             knowledge_base_id=knowledge_base_id,
             user_created_at=self._clock(),
+            conversation_title=conversation_title,
         )
 
     def _resolve_knowledge_base_id(self, request: ChatRequest) -> str:
@@ -432,6 +472,7 @@ class CampusAgent:
             assistant_created_at=response.message.created_at,
             mode=response.mode,
             sources=response.sources,
+            title=context.conversation_title,
         )
         self._query_log_service.record_question(
             question=request.message.content,
@@ -731,4 +772,16 @@ class CampusAgent:
         return None
 
 
-campus_agent = CampusAgent()
+def _build_title_llm_client(config: Settings) -> LLMClient | None:
+    """Build the structured-output LLM client used for conversation titles."""
+
+    if not config.llm_api_key:
+        return None
+    return OpenAILLMClient(
+        api_key=config.llm_api_key,
+        base_url=config.llm_base_url,
+        model=config.llm_model_name,
+    )
+
+
+campus_agent = CampusAgent(title_llm_client=_build_title_llm_client(settings))

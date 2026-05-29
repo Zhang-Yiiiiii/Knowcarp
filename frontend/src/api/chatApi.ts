@@ -4,6 +4,8 @@ import type {
   ChatMessagePhase,
   ChatResponse,
   ChatStreamEvent,
+  ConversationListResponse,
+  ConversationMessagesResponse,
   HealthResponse,
   HotQuestionResponse,
   RecommendationResponse,
@@ -23,6 +25,20 @@ export interface SendMessageParams {
 
 export interface SendMessageStreamParams extends SendMessageParams {
   onEvent: (event: ChatStreamEvent) => void | Promise<void>
+}
+
+export interface FetchConversationsParams {
+  userId?: string | null
+  limit?: number
+  query?: string | null
+}
+
+export interface FetchConversationMessagesParams {
+  userId?: string | null
+}
+
+export interface DeleteConversationParams {
+  userId?: string | null
 }
 
 /** 调用 POST /chat/messages，发送一条用户消息并获取 assistant 回复。 */
@@ -55,6 +71,71 @@ export async function sendMessageStream(
       method: 'POST',
       body: JSON.stringify(buildSendMessagePayload(params, true)),
     },
+  )
+}
+
+/** 调用 GET /chat/conversations，读取会话历史列表。 */
+export async function fetchConversations(
+  baseUrl: string,
+  params: FetchConversationsParams = {},
+): Promise<ConversationListResponse> {
+  const searchParams = new URLSearchParams()
+  const userId = params.userId?.trim()
+  const limit = Math.min(100, Math.max(1, Math.floor(params.limit ?? 20)))
+  const query = params.query?.trim()
+
+  if (userId) {
+    searchParams.set('user_id', userId)
+  }
+  searchParams.set('limit', String(limit))
+  if (query) {
+    searchParams.set('q', query)
+  }
+
+  return apiFetch<ConversationListResponse>(
+    baseUrl,
+    `/chat/conversations?${searchParams.toString()}`,
+    { method: 'GET' },
+  )
+}
+
+/** 调用 GET /chat/conversations/{conversation_id}/messages，读取完整会话消息。 */
+export async function fetchConversationMessages(
+  baseUrl: string,
+  conversationId: string,
+  params: FetchConversationMessagesParams = {},
+): Promise<ConversationMessagesResponse> {
+  const searchParams = new URLSearchParams()
+  const userId = params.userId?.trim()
+  if (userId) {
+    searchParams.set('user_id', userId)
+  }
+  const suffix = searchParams.size > 0 ? `?${searchParams.toString()}` : ''
+
+  return apiFetch<ConversationMessagesResponse>(
+    baseUrl,
+    `/chat/conversations/${encodeURIComponent(conversationId)}/messages${suffix}`,
+    { method: 'GET' },
+  )
+}
+
+/** 调用 DELETE /chat/conversations/{conversation_id}，删除指定会话。 */
+export async function deleteConversation(
+  baseUrl: string,
+  conversationId: string,
+  params: DeleteConversationParams = {},
+): Promise<void> {
+  const searchParams = new URLSearchParams()
+  const userId = params.userId?.trim()
+  if (userId) {
+    searchParams.set('user_id', userId)
+  }
+  const suffix = searchParams.size > 0 ? `?${searchParams.toString()}` : ''
+
+  await apiFetch<void>(
+    baseUrl,
+    `/chat/conversations/${encodeURIComponent(conversationId)}${suffix}`,
+    { method: 'DELETE' },
   )
 }
 

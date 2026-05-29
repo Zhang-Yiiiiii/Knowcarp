@@ -39,14 +39,16 @@ def _save_turn(
     conversation_id: str,
     user_content: str,
     when: datetime,
+    user_id: str = "u1",
     user_message_id: str | None = None,
     assistant_message_id: str | None = None,
+    title: str | None = None,
 ) -> None:
     """便捷写入一条 user/assistant turn。"""
 
     store.save_turn(
         conversation_id=conversation_id,
-        user_id="u1",
+        user_id=user_id,
         knowledge_base_id="kb",
         user_message_id=user_message_id or f"m-{conversation_id}-u",
         user_content=user_content,
@@ -56,6 +58,7 @@ def _save_turn(
         assistant_created_at=when + timedelta(seconds=1),
         mode="rag+llm",
         sources=[],
+        title=title,
     )
 
 
@@ -94,8 +97,18 @@ def test_returns_in_ascending_time_order(store):
     """返回结果按 created_at 升序。"""
 
     base = datetime(2026, 5, 22, tzinfo=timezone.utc)
-    _save_turn(store, conversation_id="c-late", user_content="后问的", when=base + timedelta(hours=2))
-    _save_turn(store, conversation_id="c-mid", user_content="中间问的", when=base + timedelta(hours=1))
+    _save_turn(
+        store,
+        conversation_id="c-late",
+        user_content="后问的",
+        when=base + timedelta(hours=2),
+    )
+    _save_turn(
+        store,
+        conversation_id="c-mid",
+        user_content="中间问的",
+        when=base + timedelta(hours=1),
+    )
     _save_turn(store, conversation_id="c-early", user_content="先问的", when=base)
 
     result = store.list_recent_user_messages(base - timedelta(days=1))
@@ -107,8 +120,169 @@ def test_includes_duplicate_messages(store):
 
     when = datetime(2026, 5, 22, tzinfo=timezone.utc)
     _save_turn(store, conversation_id="c1", user_content="食堂几点关？", when=when)
-    _save_turn(store, conversation_id="c2", user_content="食堂几点关？", when=when + timedelta(minutes=1))
-    _save_turn(store, conversation_id="c3", user_content="食堂几点关？", when=when + timedelta(minutes=2))
+    _save_turn(
+        store,
+        conversation_id="c2",
+        user_content="食堂几点关？",
+        when=when + timedelta(minutes=1),
+    )
+    _save_turn(
+        store,
+        conversation_id="c3",
+        user_content="食堂几点关？",
+        when=when + timedelta(minutes=2),
+    )
 
     result = store.list_recent_user_messages(when - timedelta(days=1))
     assert result.count("食堂几点关？") == 3
+
+
+def test_list_conversations_filters_by_user_and_query(store):
+    """会话列表支持按 user_id 和关键词联合过滤。"""
+
+    when = datetime(2026, 5, 22, tzinfo=timezone.utc)
+    _save_turn(
+        store,
+        conversation_id="c1",
+        user_id="u1",
+        user_content="图书馆几点关门？",
+        when=when,
+    )
+    _save_turn(
+        store,
+        conversation_id="c2",
+        user_id="u1",
+        user_content="食堂几点关门？",
+        when=when + timedelta(minutes=1),
+    )
+    _save_turn(
+        store,
+        conversation_id="c3",
+        user_id="u2",
+        user_content="图书馆可以借伞吗？",
+        when=when + timedelta(minutes=2),
+    )
+
+    result = store.list_conversations(user_id="u1", limit=10, query="图书馆")
+
+    assert [item.conversation_id for item in result.items] == ["c1"]
+
+
+def test_blank_query_falls_back_to_regular_list(store):
+    """空白搜索串应退化为普通会话列表，而不是过滤掉所有结果。"""
+
+    when = datetime(2026, 5, 22, tzinfo=timezone.utc)
+    _save_turn(store, conversation_id="c1", user_content="先问的", when=when)
+    _save_turn(
+        store,
+        conversation_id="c2",
+        user_content="后问的",
+        when=when + timedelta(minutes=1),
+    )
+
+    result = store.list_conversations(user_id="u1", limit=10, query="   ")
+
+    assert [item.conversation_id for item in result.items] == ["c2", "c1"]
+
+
+def test_save_turn_uses_explicit_title_for_new_conversation(store):
+    """首轮写入时若显式提供 title，应优先持久化该标题。"""
+
+    when = datetime(2026, 5, 22, tzinfo=timezone.utc)
+    _save_turn(
+        store,
+        conversation_id="c1",
+        user_content="请问图书馆几点关门？",
+        when=when,
+        title="图书馆关门时间",
+    )
+
+    result = store.list_conversations(user_id="u1", limit=10)
+    detail = store.get_conversation_messages("c1", user_id="u1")
+
+    assert result.items[0].title == "图书馆关门时间"
+    assert detail is not None
+    assert detail.title == "图书馆关门时间"
+
+
+def test_save_turn_keeps_original_title_for_follow_up_turns(store):
+    """后续 turn 即使传入新 title，也不应覆盖已存在的会话标题。"""
+
+    when = datetime(2026, 5, 22, tzinfo=timezone.utc)
+    _save_turn(
+        store,
+        conversation_id="c1",
+        user_content="请问图书馆几点关门？",
+        when=when,
+        title="图书馆关门时间",
+        user_message_id="m-c1-u-1",
+        assistant_message_id="m-c1-a-1",
+    )
+    _save_turn(
+        store,
+        conversation_id="c1",
+        user_content="那周末开放到几点？",
+        when=when + timedelta(minutes=1),
+        title="周末开放时间",
+        user_message_id="m-c1-u-2",
+        assistant_message_id="m-c1-a-2",
+    )
+
+    result = store.list_conversations(user_id="u1", limit=10)
+    detail = store.get_conversation_messages("c1", user_id="u1")
+
+    assert result.items[0].title == "图书馆关门时间"
+    assert detail is not None
+    assert detail.title == "图书馆关门时间"
+
+
+def test_get_conversation_messages_filters_by_user_id(store):
+    """会话详情读取应遵循与列表一致的 user_id 过滤。"""
+
+    when = datetime(2026, 5, 22, tzinfo=timezone.utc)
+    _save_turn(
+        store,
+        conversation_id="c1",
+        user_id="u1",
+        user_content="图书馆几点关门？",
+        when=when,
+    )
+
+    assert store.get_conversation_messages("c1", user_id="u1") is not None
+    assert store.get_conversation_messages("c1", user_id="other-user") is None
+
+
+def test_delete_conversation_removes_messages_for_matching_user(store):
+    """删除会话时应级联删除其消息。"""
+
+    when = datetime(2026, 5, 22, tzinfo=timezone.utc)
+    _save_turn(
+        store,
+        conversation_id="c1",
+        user_id="u1",
+        user_content="图书馆几点关门？",
+        when=when,
+    )
+
+    deleted = store.delete_conversation("c1", user_id="u1")
+
+    assert deleted is True
+    assert store.get_conversation_messages("c1", user_id="u1") is None
+
+
+def test_delete_conversation_returns_false_for_other_user(store):
+    """删除其他用户会话时应返回 False 且不动数据。"""
+
+    when = datetime(2026, 5, 22, tzinfo=timezone.utc)
+    _save_turn(
+        store,
+        conversation_id="c1",
+        user_id="u1",
+        user_content="图书馆几点关门？",
+        when=when,
+    )
+
+    deleted = store.delete_conversation("c1", user_id="other-user")
+
+    assert deleted is False
+    assert store.get_conversation_messages("c1", user_id="u1") is not None

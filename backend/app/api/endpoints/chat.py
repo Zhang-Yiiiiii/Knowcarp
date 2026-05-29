@@ -3,7 +3,7 @@
 import json
 from collections.abc import Iterator
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi.responses import StreamingResponse
 
 from app.agent.campus_agent import CampusAgent
@@ -61,11 +61,12 @@ def stream_chat_message(
 def list_chat_conversations(
     user_id: str | None = Query(default=None, max_length=100),
     limit: int = Query(default=20, ge=1, le=100),
+    q: str | None = Query(default=None, max_length=200),
     agent: CampusAgent = Depends(get_campus_agent),
 ) -> ConversationListResponse:
     """Return persisted conversation summaries for the frontend."""
 
-    return agent.list_conversations(limit=limit, user_id=user_id)
+    return agent.list_conversations(limit=limit, user_id=user_id, query=q)
 
 
 @router.get(
@@ -74,14 +75,33 @@ def list_chat_conversations(
 )
 def get_chat_conversation_messages(
     conversation_id: str,
+    user_id: str | None = Query(default=None, max_length=100),
     agent: CampusAgent = Depends(get_campus_agent),
 ) -> ConversationMessagesResponse:
     """Return one conversation and its full persisted message history."""
 
     try:
-        return agent.get_conversation_messages(conversation_id)
+        return agent.get_conversation_messages(conversation_id, user_id=user_id)
     except RuntimeError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.delete(
+    "/chat/conversations/{conversation_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_chat_conversation(
+    conversation_id: str,
+    user_id: str | None = Query(default=None, max_length=100),
+    agent: CampusAgent = Depends(get_campus_agent),
+) -> Response:
+    """Delete one persisted conversation owned by the current user."""
+
+    try:
+        agent.delete_conversation(conversation_id, user_id=user_id)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 def _serialize_chat_events(events: Iterator[ChatStreamEvent]) -> Iterator[str]:
