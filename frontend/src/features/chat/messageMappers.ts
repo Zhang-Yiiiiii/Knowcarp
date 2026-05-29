@@ -17,6 +17,35 @@ interface AttachmentUrlOptions {
   userId?: string | null
 }
 
+function sanitizeUserMessageContent(
+  content: string,
+  attachments: ApiChatAttachment[],
+): string {
+  if (attachments.length === 0) {
+    return content
+  }
+
+  const trimmedContent = content.trim()
+  if (!trimmedContent) {
+    return ''
+  }
+
+  if (trimmedContent.startsWith('已上传附件：')) {
+    return ''
+  }
+
+  const attachmentMarkerIndex = content.indexOf('\n附件：\n- ')
+  if (attachmentMarkerIndex >= 0) {
+    return content.slice(0, attachmentMarkerIndex).trimEnd()
+  }
+
+  if (trimmedContent.startsWith('附件：\n- ')) {
+    return ''
+  }
+
+  return content
+}
+
 export function mapSources(sources: SourceSnippet[]): ChatMessage['sources'] {
   return sources.map((source) => ({
     fileName: source.file_name,
@@ -89,7 +118,10 @@ export function mapConversationMessages(
   return messages.map((message) => ({
     id: message.message_id,
     role: message.role,
-    content: message.content,
+    content:
+      message.role === 'user'
+        ? sanitizeUserMessageContent(message.content, message.attachments ?? [])
+        : message.content,
     status: 'sent',
     createdAt: message.created_at,
     mode: message.mode ?? undefined,
