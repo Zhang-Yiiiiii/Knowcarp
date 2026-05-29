@@ -1,20 +1,14 @@
-"""SQLite-backed persistence for user accounts.
+"""SQLite-backed persistence for user accounts (v2).
 
-Follows the same patterns as knowledge_store.py:
-  - _ensure_schema() for auto-creating the users table
-  - Dataclass row wrapper (UserRow)
-  - Class-based store with a module-level singleton
-
-Refs:
-  - calchiwo/auth-system-from-scratch: SQLite CRUD for users
-  - minsh30/Auth-RBAC-API: user model fields (id, username, hashed_password, role, is_active, created_at)
-  - Project own knowledge_store.py: class + _ensure_schema() + dataclass pattern
+v2 schema: user_v2 (login fields) + user_profile (display/stats).
+Public API unchanged — callers continue to use UserRow with the same fields.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from sqlite3 import Connection, connect
+from typing import Optional
 
 from app.auth.password import hash_password
 from app.config import settings
@@ -22,7 +16,7 @@ from app.config import settings
 
 @dataclass(frozen=True)
 class UserRow:
-    """In-memory representation of one user row."""
+    """In-memory representation of one user row (compatible with v1 callers)."""
 
     id: int
     username: str
@@ -37,12 +31,27 @@ class UserRow:
     updated_at: str
 
 
+@dataclass(frozen=True)
+class ProfileRow:
+    """In-memory representation of one user_profile row."""
+
+    user_id: int
+    nickname: str
+    avatar: str
+    bio: str
+    like_num: int
+    collect_num: int
+    post_count: int
+    follow_count: int
+    fan_count: int
+    updated_at: str
+
+
 class UserStore:
-    """Persist user accounts in the application SQLite database."""
+    """Persist user accounts in the application SQLite database (v2 schema)."""
 
     def __init__(self) -> None:
         self._db_path = str(settings.app_sqlite_path)
-        self._schema_ready = False
 
     def _connect(self) -> Connection:
         conn = connect(self._db_path)
@@ -51,48 +60,30 @@ class UserStore:
         conn.execute("PRAGMA foreign_keys=ON")
         return conn
 
-    def _ensure_schema(self) -> None:
-        if self._schema_ready:
-            return
-        with self._connect() as conn:
-            conn.executescript("""
-                CREATE TABLE IF NOT EXISTS users (
-                    id           INTEGER PRIMARY KEY AUTOINCREMENT,
-                    username     TEXT    NOT NULL UNIQUE,
-                    password     TEXT    NOT NULL,
-                    display_name TEXT    NOT NULL DEFAULT '',
-                    email        TEXT    DEFAULT '',
-                    avatar       TEXT    DEFAULT '',
-                    role         TEXT    NOT NULL DEFAULT 'user'
-                                 CHECK(role IN ('user', 'admin')),
-                    bio          TEXT    DEFAULT '',
-                    status       TEXT    NOT NULL DEFAULT 'active'
-                                 CHECK(status IN ('active', 'disabled')),
-                    created_at   TEXT    NOT NULL DEFAULT (datetime('now')),
-                    updated_at   TEXT    NOT NULL DEFAULT (datetime('now'))
-                );
-                CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username
-                    ON users(username);
-            """)
-        self._schema_ready = True
-
     @staticmethod
     def _row_to_user(row: tuple) -> UserRow:
+        # row comes from JOIN: user_v2.* + user_profile.(nickname, avatar, bio)
+        # user_v2: user_id, username, password, role, status, created_at, updated_at, last_login_at
+        # user_profile: nickname, avatar, bio
         return UserRow(
-            id=row[0],
-            username=row[1],
-            password=row[2],
-            display_name=row[3] or "",
-            email=row[4] or "",
-            avatar=row[5] or "",
-            role=row[6],
-            bio=row[7] or "",
-            status=row[8],
-            created_at=row[9],
-            updated_at=row[10],
+            id=row[0],          # user_v2.user_id
+            username=row[1],    # user_v2.username
+            password=row[2],    # user_v2.password
+            display_name=row[8] or "",   # user_profile.nickname
+            email="",           # deprecated, no longer stored
+            avatar=row[9] or "",  # user_profile.avatar
+            role=row[3],        # user_v2.role
+            bio=row[10] or "",   # user_profile.bio
+            status=row[4],      # user_v2.status
+            created_at=row[5],  # user_v2.created_at
+            updated_at=row[6],  # user_v2.updated_at
         )
 
-    # ---- CRUD ----
+    @staticmethod
+    def _row_to_profile(row: tuple) -> ProfileRow:
+        return ProfileRow(*row)
+
+    # ---- user_v2 CRUD ----
 
     def create(
         self,
@@ -103,60 +94,97 @@ class UserStore:
         role: str = "user",
     ) -> UserRow:
         hashed = hash_password(password)
-        self._ensure_schema()
         with self._connect() as conn:
-            cur = conn.execute(
-                """INSERT INTO users (username, password, display_name, email, role)
-                   VALUES (?, ?, ?, ?, ?)""",
-                (username, hashed, display_name, email, role),
-            )
-            conn.commit()
-            return self.get_by_id(cur.lastrowid)
+            try:
+                cur = conn.execute(
+                    "INSERT INTO user_v2 (username, password, role) VALUES (?, ?, ?)",
+                    (username, hashed, role),
+                )
+                user_id = cur.lastrowid
+                conn.execute(
+                    "INSERT INTO user_profile (user_id, nickname) VALUES (?, ?)",
+                    (user_id, display_name or username),
+                )
+                conn.commit()
+            except Exception:
+                raise ValueError(f"Username '{username}' already exists")
+            return self._get_by_id(conn, user_id)
 
     def get_by_id(self, user_id: int) -> UserRow | None:
-        self._ensure_schema()
         with self._connect() as conn:
-            row = conn.execute(
-                "SELECT * FROM users WHERE id = ?", (user_id,)
-            ).fetchone()
+            return self._get_by_id(conn, user_id)
+
+    def _get_by_id(self, conn: Connection, user_id: int) -> UserRow | None:
+        row = conn.execute(
+            """SELECT u.user_id, u.username, u.password, u.role, u.status,
+                      u.created_at, u.updated_at, u.last_login_at,
+                      p.nickname, p.avatar, p.bio
+               FROM user_v2 u
+               LEFT JOIN user_profile p ON p.user_id = u.user_id
+               WHERE u.user_id = ?""",
+            (user_id,),
+        ).fetchone()
         return self._row_to_user(row) if row else None
 
     def get_by_username(self, username: str) -> UserRow | None:
-        self._ensure_schema()
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT * FROM users WHERE username = ?", (username,)
+                """SELECT u.user_id, u.username, u.password, u.role, u.status,
+                          u.created_at, u.updated_at, u.last_login_at,
+                          p.nickname, p.avatar, p.bio
+                   FROM user_v2 u
+                   LEFT JOIN user_profile p ON p.user_id = u.user_id
+                   WHERE u.username = ?""",
+                (username,),
             ).fetchone()
-        return self._row_to_user(row) if row else None
+            return self._row_to_user(row) if row else None
 
     def update(self, user_id: int, **kwargs: object) -> bool:
-        """Update user fields by keyword. Only allowed columns are accepted.
+        """Update user fields. Allowed: display_name, email, avatar, bio, role, status, password."""
+        allowed_user = {"role", "status"}
+        allowed_profile = {"display_name", "email", "avatar", "bio"}
+        user_updates: dict[str, object] = {}
+        profile_updates: dict[str, object] = {}
 
-        Allowed keys: display_name, email, avatar, bio, role, status, password.
-        Returns True if at least one column was updated.
-        """
-        allowed = {"display_name", "email", "avatar", "bio", "role", "status"}
-        updates: dict[str, object] = {}
         for k, v in kwargs.items():
-            if k in allowed and v is not None:
-                updates[k] = v
-        # password needs hashing and is handled separately
+            if v is None:
+                continue
+            if k in allowed_user:
+                user_updates[k] = v
+            elif k in allowed_profile:
+                # map legacy field names to v2 profile columns
+                if k == "display_name":
+                    profile_updates["nickname"] = v
+                elif k == "email":
+                    continue  # email deprecated, silently drop
+                elif k == "avatar":
+                    profile_updates["avatar"] = v
+                elif k == "bio":
+                    profile_updates["bio"] = v
+
         if "password" in kwargs and kwargs["password"] is not None:
-            updates["password"] = hash_password(str(kwargs["password"]))
-        if not updates:
+            user_updates["password"] = hash_password(str(kwargs["password"]))
+
+        if not user_updates and not profile_updates:
             return False
-        # updated_at must be set via the SQL function inline — binding the
-        # string "datetime('now')" as a parameter stores the literal text.
-        set_clause = ", ".join(f"{k} = ?" for k in updates)
-        set_clause += ", updated_at = datetime('now')"
-        values = list(updates.values()) + [user_id]
-        self._ensure_schema()
+
         with self._connect() as conn:
-            cur = conn.execute(
-                f"UPDATE users SET {set_clause} WHERE id = ?", values
-            )
+            if user_updates:
+                set_u = ", ".join(f"{k} = ?" for k in user_updates)
+                vals_u = list(user_updates.values()) + [user_id]
+                conn.execute(
+                    f"UPDATE user_v2 SET {set_u}, updated_at = datetime('now','localtime') WHERE user_id = ?",
+                    vals_u,
+                )
+            if profile_updates:
+                set_p = ", ".join(f"{k} = ?" for k in profile_updates)
+                vals_p = list(profile_updates.values()) + [user_id]
+                conn.execute(
+                    f"UPDATE user_profile SET {set_p}, updated_at = datetime('now','localtime') WHERE user_id = ?",
+                    vals_p,
+                )
             conn.commit()
-            return cur.rowcount > 0
+            return True
 
     def list(
         self,
@@ -166,45 +194,78 @@ class UserStore:
         status: str = "",
         role: str = "",
     ) -> tuple[list[UserRow], int]:
-        """Paginated user list with optional search and status filter."""
         conditions: list[str] = []
         params: list[object] = []
         if search:
-            conditions.append("(username LIKE ? OR display_name LIKE ?)")
+            conditions.append(
+                "(u.username LIKE ? OR p.nickname LIKE ?)"
+            )
             params.extend([f"%{search}%", f"%{search}%"])
         if status:
-            conditions.append("status = ?")
+            conditions.append("u.status = ?")
             params.append(status)
         if role:
-            conditions.append("role = ?")
+            conditions.append("u.role = ?")
             params.append(role)
         where = (" WHERE " + " AND ".join(conditions)) if conditions else ""
         offset = (page - 1) * page_size
-        self._ensure_schema()
+
         with self._connect() as conn:
             total = conn.execute(
-                f"SELECT COUNT(*) FROM users{where}", params
+                f"SELECT COUNT(*) FROM user_v2 u LEFT JOIN user_profile p ON p.user_id = u.user_id{where}",
+                params,
             ).fetchone()[0]
             rows = conn.execute(
-                f"SELECT * FROM users{where} ORDER BY created_at DESC "
-                f"LIMIT ? OFFSET ?",
+                f"""SELECT u.user_id, u.username, u.password, u.role, u.status,
+                           u.created_at, u.updated_at, u.last_login_at,
+                           p.nickname, p.avatar, p.bio
+                    FROM user_v2 u
+                    LEFT JOIN user_profile p ON p.user_id = u.user_id
+                    {where}
+                    ORDER BY u.created_at DESC LIMIT ? OFFSET ?""",
                 tuple(params) + (page_size, offset),
             ).fetchall()
         return [self._row_to_user(r) for r in rows], total
 
     def delete(self, user_id: int) -> bool:
-        """Soft-delete: set status to 'disabled'."""
         return self.update(user_id, status="disabled")
+
+    def record_login(self, user_id: int) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE user_v2 SET last_login_at = datetime('now','localtime') WHERE user_id = ?",
+                (user_id,),
+            )
+            conn.commit()
+
+    # ---- user_profile CRUD ----
+
+    def get_profile(self, user_id: int) -> ProfileRow | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT user_id, nickname, avatar, bio, like_num, collect_num, post_count, follow_count, fan_count, updated_at FROM user_profile WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
+            return self._row_to_profile(row) if row else None
+
+    def update_profile(self, user_id: int, **kwargs) -> bool:
+        allowed = {"nickname", "avatar", "bio"}
+        updates = {k: v for k, v in kwargs.items() if k in allowed and v is not None}
+        if not updates:
+            return False
+        set_clause = ", ".join(f"{k} = ?" for k in updates)
+        values = list(updates.values()) + [user_id]
+        with self._connect() as conn:
+            conn.execute(
+                f"UPDATE user_profile SET {set_clause}, updated_at = datetime('now','localtime') WHERE user_id = ?",
+                values,
+            )
+            conn.commit()
+            return True
 
     # ---- admin bootstrap ----
 
     def ensure_admin(self) -> None:
-        """Create or sync the admin account from .env settings.
-
-        Called during app startup (lifespan). If the configured admin
-        account already exists its password is updated to match .env;
-        otherwise a fresh admin user is created.
-        """
         admin_user = settings.admin_username
         admin_pass = settings.admin_password
         if not admin_pass:
@@ -215,11 +276,9 @@ class UserStore:
             if existing.role != "admin" or existing.status != "active":
                 self.update(existing.id, role="admin", status="active")
             hashed = hash_password(admin_pass)
-            self._ensure_schema()
             with self._connect() as conn:
                 conn.execute(
-                    "UPDATE users SET password = ?, updated_at = datetime('now') "
-                    "WHERE id = ?",
+                    "UPDATE user_v2 SET password = ?, updated_at = datetime('now','localtime') WHERE user_id = ?",
                     (hashed, existing.id),
                 )
                 conn.commit()
@@ -227,5 +286,5 @@ class UserStore:
             self.create(admin_user, admin_pass, display_name="管理员", role="admin")
 
 
-# Module-level singleton — mirrors the pattern in knowledge_store.py
+# Module-level singleton
 user_store = UserStore()
