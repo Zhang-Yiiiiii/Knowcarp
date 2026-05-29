@@ -12,6 +12,7 @@ from langchain_core.documents import Document
 from app.agent.conversation_title import generate_conversation_title
 from app.agent.runtime import AgentRuntimeFactory, CheckpointFactory
 from app.agent.tools import KnowledgeRetrievalTool
+from app.attachments.base import PreparedAttachment
 from app.config import Settings, settings
 from app.llm import ChatModelFactory
 from app.llm.llm_client import LLMClient, OpenAILLMClient
@@ -30,6 +31,7 @@ from app.models.schemas import (
 from app.persistence.conversation_store import ConversationStore, conversation_store
 from app.rag.answering import answer_question
 from app.rag.grounding import GroundingEvaluator
+from app.services.attachment_service import AttachmentService, attachment_service
 from app.services.conversation_search import ConversationSearchService
 from app.services.query_log import QueryLogService, query_log_service
 from app.utils.text_utils import format_retrieved_context, truncate_text
@@ -46,6 +48,16 @@ class _ChatContext:
     knowledge_base_id: str
     user_created_at: datetime
     conversation_title: str | None = None
+
+
+@dataclass(frozen=True)
+class _ResolvedRequestInput:
+    """Normalized text and attachments used throughout one user turn."""
+
+    query_text: str
+    persisted_content: str
+    title_seed: str
+    attachments: tuple[PreparedAttachment, ...] = ()
 
 
 _STATUS_LABELS = {
@@ -67,6 +79,7 @@ class CampusAgent:
         retrieval_tool: KnowledgeRetrievalTool | None = None,
         grounding_evaluator: GroundingEvaluator | None = None,
         conversation_store_: ConversationStore = conversation_store,
+        attachment_service_: AttachmentService = attachment_service,
         title_llm_client: LLMClient | None = None,
         conversation_search_service_: ConversationSearchService | None = None,
         clock: Callable[[], datetime] = utc_now,
@@ -92,6 +105,7 @@ class CampusAgent:
         self._retrieval_tool = retrieval_tool
         self._grounding_evaluator = grounding_evaluator
         self._conversation_store = conversation_store_
+        self._attachment_service = attachment_service_
         self._title_llm_client = title_llm_client
         self._conversation_search_service = (
             conversation_search_service_
@@ -102,13 +116,14 @@ class CampusAgent:
     def chat(self, request: ChatRequest) -> ChatResponse:
         """Create one assistant reply for the incoming chat message."""
 
-        context = self._build_chat_context(request)
+        resolved_input = self._resolve_request_input(request)
+        context = self._build_chat_context(request, resolved_input)
         if self._config.llm_api_key:
-            response = self._chat_with_agent(request, context)
+            response = self._chat_with_agent(request, context, resolved_input)
         else:
-            response = self._chat_with_legacy(request, context)
+            response = self._chat_with_legacy(request, context, resolved_input)
 
-        self._record_chat_turn(request, response, context)
+        self._record_chat_turn(request, response, context, resolved_input)
         return response
 
     def stream_chat(self, request: ChatRequest) -> Iterator[ChatStreamEvent]:
@@ -116,7 +131,8 @@ class CampusAgent:
 
         def _event_iterator() -> Iterator[ChatStreamEvent]:
             try:
-                context = self._build_chat_context(request)
+                resolved_input = self._resolve_request_input(request)
+                context = self._build_chat_context(request, resolved_input)
                 yield ChatStreamEvent(
                     event="conversation.started",
                     data={
@@ -130,10 +146,18 @@ class CampusAgent:
                     },
                 )
                 if self._config.llm_api_key:
-                    response = yield from self._stream_with_agent(request, context)
+                    response = yield from self._stream_with_agent(
+                        request,
+                        context,
+                        resolved_input,
+                    )
                 else:
-                    response = yield from self._stream_with_legacy(request, context)
-                self._record_chat_turn(request, response, context)
+                    response = yield from self._stream_with_legacy(
+                        request,
+                        context,
+                        resolved_input,
+                    )
+                self._record_chat_turn(request, response, context, resolved_input)
             except Exception as exc:  # noqa: BLE001 - 流式生成中任何失败都要回报给前端
                 # 流式接口无法再退回 HTTP 4xx/5xx，必须以 error 事件收尾，
                 # 否则前端 assistant 气泡会永远停留在 pending 状态。
@@ -176,7 +200,17 @@ class CampusAgent:
         )
         if result is None:
             raise RuntimeError(f"会话 {conversation_id} 不存在。")
-        return result
+        messages = [
+            message.model_copy(
+                update={
+                    "attachments": self._attachment_service.list_message_attachments(
+                        message.message_id
+                    )
+                }
+            )
+            for message in result.messages
+        ]
+        return result.model_copy(update={"messages": messages})
 
     def delete_conversation(
         self,
@@ -196,14 +230,15 @@ class CampusAgent:
         self,
         request: ChatRequest,
         context: _ChatContext,
+        resolved_input: _ResolvedRequestInput,
     ) -> ChatResponse:
         """Answer a question through the LangChain agent runtime."""
 
         _, retrieved_documents = self._get_retrieval_tool().retrieve(
-            request.message.content
+            resolved_input.query_text
         )
         state = self._get_agent_runtime().invoke(
-            self._build_agent_input_state(request, retrieved_documents),
+            self._build_agent_input_state(request, resolved_input, retrieved_documents),
             config=self._build_agent_config(context),
         )
         sources = self._extract_sources(state) or self._documents_to_sources(
@@ -213,7 +248,7 @@ class CampusAgent:
         if not answer:
             answer = "未生成有效回答，请稍后重试。"
         grounding = self._get_grounding_evaluator().evaluate(
-            request.message.content,
+            resolved_input.query_text,
             retrieved_documents,
         )
 
@@ -229,10 +264,12 @@ class CampusAgent:
         self,
         request: ChatRequest,
         context: _ChatContext,
+        resolved_input: _ResolvedRequestInput,
     ) -> ChatResponse:
         """Answer a question through the retrieval-only fallback path."""
 
-        result = self._legacy_answerer(request.message.content)
+        del request
+        result = self._legacy_answerer(resolved_input.query_text)
         return self._build_chat_response(
             context=context,
             answer=result.answer,
@@ -244,13 +281,14 @@ class CampusAgent:
         self,
         request: ChatRequest,
         context: _ChatContext,
+        resolved_input: _ResolvedRequestInput,
     ) -> Iterator[ChatStreamEvent]:
         """Stream one LLM-backed assistant turn as chat events."""
 
         yield self._build_status_event(context, phase="thinking")
         yield self._build_status_event(context, phase="retrieving")
         _, retrieved_documents = self._get_retrieval_tool().retrieve(
-            request.message.content
+            resolved_input.query_text
         )
         full_answer = ""
         latest_sources = self._documents_to_sources(retrieved_documents)
@@ -260,7 +298,7 @@ class CampusAgent:
         yield self._build_status_event(context, phase=active_phase)
 
         for state in self._get_agent_runtime().stream(
-            self._build_agent_input_state(request, retrieved_documents),
+            self._build_agent_input_state(request, resolved_input, retrieved_documents),
             config=self._build_agent_config(context),
             stream_mode="messages",
         ):
@@ -299,7 +337,7 @@ class CampusAgent:
         if not full_answer:
             full_answer = "未生成有效回答，请稍后重试。"
         grounding = self._get_grounding_evaluator().evaluate(
-            request.message.content,
+            resolved_input.query_text,
             retrieved_documents,
         )
 
@@ -320,12 +358,14 @@ class CampusAgent:
         self,
         request: ChatRequest,
         context: _ChatContext,
+        resolved_input: _ResolvedRequestInput,
     ) -> Iterator[ChatStreamEvent]:
         """Stream one retrieval-only assistant turn as chat events."""
 
         yield self._build_status_event(context, phase="thinking")
         yield self._build_status_event(context, phase="retrieving")
-        result = self._legacy_answerer(request.message.content)
+        del request
+        result = self._legacy_answerer(resolved_input.query_text)
         yield self._build_status_event(context, phase="responding")
         yield ChatStreamEvent(
             event="message.delta",
@@ -375,7 +415,11 @@ class CampusAgent:
             self._grounding_evaluator = GroundingEvaluator(config=self._config)
         return self._grounding_evaluator
 
-    def _build_chat_context(self, request: ChatRequest) -> _ChatContext:
+    def _build_chat_context(
+        self,
+        request: ChatRequest,
+        resolved_input: _ResolvedRequestInput,
+    ) -> _ChatContext:
         """Resolve identifiers and storage scope for one chat turn."""
 
         knowledge_base_id = self._resolve_knowledge_base_id(request)
@@ -384,7 +428,7 @@ class CampusAgent:
         conversation_title = None
         if not request.conversation_id:
             conversation_title = generate_conversation_title(
-                request.message.content,
+                resolved_input.title_seed,
                 self._title_llm_client if self._config.llm_api_key else None,
             )
         return _ChatContext(
@@ -394,6 +438,32 @@ class CampusAgent:
             knowledge_base_id=knowledge_base_id,
             user_created_at=self._clock(),
             conversation_title=conversation_title,
+        )
+
+    def _resolve_request_input(self, request: ChatRequest) -> _ResolvedRequestInput:
+        """Load referenced attachments and derive stable text fallbacks."""
+
+        attachments = tuple(
+            self._attachment_service.resolve_attachments(
+                request.message.attachments,
+                user_id=request.user_id,
+            )
+        )
+        query_text = request.message.content or self._build_attachment_query_text(
+            attachments
+        )
+        persisted_content = self._build_persisted_user_content(
+            request.message.content,
+            attachments,
+        )
+        title_seed = request.message.content or self._build_attachment_title_seed(
+            attachments
+        )
+        return _ResolvedRequestInput(
+            query_text=query_text,
+            persisted_content=persisted_content,
+            title_seed=title_seed,
+            attachments=attachments,
         )
 
     def _resolve_knowledge_base_id(self, request: ChatRequest) -> str:
@@ -407,6 +477,7 @@ class CampusAgent:
     def _build_agent_input_state(
         self,
         request: ChatRequest,
+        resolved_input: _ResolvedRequestInput,
         retrieved_documents: list[Document],
     ) -> dict[str, Any]:
         """Convert one chat request into a grounded agent input state."""
@@ -416,8 +487,9 @@ class CampusAgent:
                 {
                     "role": request.message.role,
                     "content": self._build_grounded_user_content(
-                        request.message.content,
+                        resolved_input.query_text,
                         retrieved_documents,
+                        resolved_input.attachments,
                     ),
                 }
             ]
@@ -427,25 +499,50 @@ class CampusAgent:
         self,
         question: str,
         retrieved_documents: list[Document],
-    ) -> str:
+        attachments: tuple[PreparedAttachment, ...],
+    ) -> str | list[dict[str, Any]]:
         """Compose one grounded user message with pre-retrieved context."""
 
-        if not retrieved_documents:
-            return question
+        prompt_text = question
+        if retrieved_documents:
+            lines = [
+                f"用户问题：{question}",
+                "",
+                "以下是系统预先从校园知识库中检索到的相关内容。",
+                "请优先基于这些内容回答；如果仍不够，再继续调用检索工具。",
+                "",
+                format_retrieved_context(
+                    retrieved_documents,
+                    max_documents=self._config.similarity_top_k,
+                    per_document_limit=1200,
+                ),
+            ]
+            prompt_text = "\n".join(lines).strip()
 
-        lines = [
-            f"用户问题：{question}",
-            "",
-            "以下是系统预先从校园知识库中检索到的相关内容。",
-            "请优先基于这些内容回答；如果仍不够，再继续调用检索工具。",
-            "",
-            format_retrieved_context(
-                retrieved_documents,
-                max_documents=self._config.similarity_top_k,
-                per_document_limit=1200,
-            ),
-        ]
-        return "\n".join(lines).strip()
+        if not attachments:
+            return prompt_text
+
+        content_blocks: list[dict[str, Any]] = [{"type": "text", "text": prompt_text}]
+        for attachment in attachments:
+            if attachment.content_block is not None:
+                content_blocks.append(attachment.content_block)
+                continue
+
+            if attachment.extracted_text:
+                content_blocks.append(
+                    {
+                        "type": "text",
+                        "text": (
+                            f"用户上传附件《{attachment.file_name}》内容如下：\n"
+                            f"{attachment.extracted_text}"
+                        ),
+                    }
+                )
+                continue
+
+            content_blocks.append({"type": "text", "text": attachment.summary})
+
+        return content_blocks
 
     def _build_agent_config(self, context: _ChatContext) -> dict[str, Any]:
         """Build the LangGraph config used for one conversation turn."""
@@ -457,6 +554,7 @@ class CampusAgent:
         request: ChatRequest,
         response: ChatResponse,
         context: _ChatContext,
+        resolved_input: _ResolvedRequestInput,
     ) -> None:
         """Persist the user message metadata for later analytics."""
 
@@ -465,7 +563,7 @@ class CampusAgent:
             user_id=request.user_id,
             knowledge_base_id=response.knowledge_base_id,
             user_message_id=response.message.parent_message_id,
-            user_content=request.message.content,
+            user_content=resolved_input.persisted_content,
             user_created_at=context.user_created_at,
             assistant_message_id=response.message.message_id,
             assistant_content=response.message.content,
@@ -474,8 +572,14 @@ class CampusAgent:
             sources=response.sources,
             title=context.conversation_title,
         )
+        self._attachment_service.link_attachments(
+            request.message.attachments,
+            conversation_id=response.conversation_id,
+            message_id=response.message.parent_message_id,
+            user_id=request.user_id,
+        )
         self._query_log_service.record_question(
-            question=request.message.content,
+            question=resolved_input.persisted_content,
             user_id=request.user_id,
             mode=response.mode,
         )
@@ -724,6 +828,54 @@ class CampusAgent:
             return ""
 
         return str(content).strip()
+
+    def _build_attachment_query_text(
+        self,
+        attachments: tuple[PreparedAttachment, ...],
+    ) -> str:
+        """Build one text fallback for attachment-only user turns."""
+
+        detailed_texts = [item.extracted_text for item in attachments if item.extracted_text]
+        if detailed_texts:
+            return truncate_text(
+                "\n\n".join(detailed_texts),
+                limit=1200,
+            )
+
+        return truncate_text(
+            "；".join(item.summary for item in attachments),
+            limit=240,
+        )
+
+    def _build_attachment_title_seed(
+        self,
+        attachments: tuple[PreparedAttachment, ...],
+    ) -> str:
+        """Build one title seed when the user sends attachments without text."""
+
+        if not attachments:
+            return "新会话"
+        first_attachment = attachments[0]
+        return truncate_text(
+            first_attachment.summary or first_attachment.file_name,
+            limit=80,
+        )
+
+    def _build_persisted_user_content(
+        self,
+        content: str,
+        attachments: tuple[PreparedAttachment, ...],
+    ) -> str:
+        """Build the text stored in history for one user turn."""
+
+        parts: list[str] = []
+        if content:
+            parts.append(content)
+        if attachments:
+            parts.append("附件：")
+            for attachment in attachments:
+                parts.append(f"- {attachment.file_name}：{attachment.summary}")
+        return truncate_text("\n".join(parts).strip(), limit=1500)
 
     def _flatten_stream_chunk_content(self, content: Any) -> str:
         """Flatten one streamed message chunk while preserving whitespace."""

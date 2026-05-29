@@ -12,9 +12,12 @@ sys.path.insert(0, str(ROOT_DIR / "backend"))
 
 from app.agent.conversation_title import ConversationTitleResult
 from app.agent.campus_agent import CampusAgent
+from app.attachments.base import PreparedAttachment
 from app.config import Settings
 from app.llm.llm_client import FakeLLMClient
 from app.models.schemas import (
+    ChatAttachment,
+    ChatAttachmentRef,
     ChatRequest,
     ChatRequestMessage,
     ConversationListResponse,
@@ -150,6 +153,40 @@ class _FakeConversationSearchService:
     ) -> ConversationListResponse:
         self.calls.append((user_id, limit, query))
         return self._result
+
+
+class _FakeAttachmentService:
+    """Minimal fake attachment service used by chat tests."""
+
+    def __init__(
+        self,
+        prepared: list[PreparedAttachment] | None = None,
+        message_attachments: dict[str, list[ChatAttachment]] | None = None,
+    ) -> None:
+        self._prepared = prepared or []
+        self._message_attachments = message_attachments or {}
+        self.resolve_calls: list[tuple[str | None, list[str]]] = []
+        self.link_calls: list[tuple[str, str, str | None, list[str]]] = []
+
+    def resolve_attachments(self, attachment_refs, *, user_id: str | None):
+        attachment_ids = [ref.attachment_id for ref in attachment_refs]
+        self.resolve_calls.append((user_id, attachment_ids))
+        return list(self._prepared)
+
+    def link_attachments(
+        self,
+        attachment_refs,
+        *,
+        conversation_id: str,
+        message_id: str,
+        user_id: str | None,
+    ):
+        attachment_ids = [ref.attachment_id for ref in attachment_refs]
+        self.link_calls.append((conversation_id, message_id, user_id, attachment_ids))
+        return []
+
+    def list_message_attachments(self, message_id: str):
+        return list(self._message_attachments.get(message_id, []))
 
 
 class _ExplodingLLMClient:
@@ -341,6 +378,63 @@ def test_campus_agent_records_distinct_turn_timestamps(monkeypatch) -> None:
         tzinfo=timezone.utc,
     )
     assert response.message.created_at == saved_turn["assistant_created_at"]
+
+
+def test_campus_agent_includes_uploaded_attachments_in_agent_input(monkeypatch) -> None:
+    """Uploaded attachments should be converted into multimodal agent input."""
+
+    monkeypatch.setenv("LLM_API_KEY", "test-key")
+    config = Settings(_env_file=None)
+    runtime = _FakeRuntime(
+        {
+            "messages": [
+                _FakeMessage(message_type="ai", content="我已经阅读了附件内容。")
+            ]
+        }
+    )
+    prepared_attachment = PreparedAttachment(
+        attachment_id="att-1",
+        kind="text",
+        mime_type="text/plain",
+        file_name="guide.txt",
+        file_size=12,
+        created_at=datetime(2026, 5, 20, tzinfo=timezone.utc),
+        summary="测试附件内容",
+        extracted_text="测试附件内容",
+        content_block={
+            "type": "text",
+            "text": "用户上传的文本文件《guide.txt》内容如下：\n测试附件内容",
+        },
+    )
+    attachment_service = _FakeAttachmentService(prepared=[prepared_attachment])
+    conversation_store = _FakeConversationStore()
+    agent = CampusAgent(
+        config=config,
+        agent_runtime=runtime,
+        retrieval_tool=_FakeRetrievalTool([]),
+        conversation_store_=conversation_store,
+        attachment_service_=attachment_service,
+        legacy_answerer=lambda _: (_ for _ in ()).throw(AssertionError("no legacy")),
+    )
+
+    response = agent.chat(
+        ChatRequest(
+            user_id="user-1",
+            message=ChatRequestMessage(
+                content="请总结附件内容",
+                attachments=[ChatAttachmentRef(attachment_id="att-1")],
+            ),
+        )
+    )
+
+    request_content = runtime.invocations[0][0]["messages"][0]["content"]
+    assert isinstance(request_content, list)
+    assert request_content[0]["type"] == "text"
+    assert request_content[1]["type"] == "text"
+    assert "guide.txt" in request_content[1]["text"]
+    assert attachment_service.resolve_calls == [("user-1", ["att-1"])]
+    assert attachment_service.link_calls[0][0] == response.conversation_id
+    assert "guide.txt" in conversation_store.saved_turns[0]["user_content"]
 
 
 def test_campus_agent_generates_llm_title_for_new_conversation(monkeypatch) -> None:
@@ -693,6 +787,16 @@ def test_campus_agent_returns_persisted_conversation_messages() -> None:
     """Expose persisted conversation history for frontend detail views."""
 
     conversation_store = _FakeConversationStore()
+    attachment = ChatAttachment(
+        attachment_id="att-1",
+        kind="text",
+        mime_type="text/plain",
+        file_name="guide.txt",
+        file_size=12,
+        summary="测试附件",
+        extracted_text="测试附件正文",
+        created_at="2026-05-20T00:00:00Z",
+    )
     conversation_store.messages["conv-1"] = ConversationMessagesResponse(
         conversation_id="conv-1",
         user_id="user-1",
@@ -718,11 +822,17 @@ def test_campus_agent_returns_persisted_conversation_messages() -> None:
             ),
         ],
     )
-    agent = CampusAgent(conversation_store_=conversation_store)
+    agent = CampusAgent(
+        conversation_store_=conversation_store,
+        attachment_service_=_FakeAttachmentService(
+            message_attachments={"msg-user-1": [attachment]}
+        ),
+    )
 
     response = agent.get_conversation_messages("conv-1", user_id="user-1")
 
     assert response.messages[0].role == "user"
+    assert response.messages[0].attachments[0].attachment_id == "att-1"
     assert response.messages[1].role == "assistant"
     assert conversation_store.message_calls == [("conv-1", "user-1")]
 

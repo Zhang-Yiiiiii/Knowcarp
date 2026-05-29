@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class BuildIndexRequest(BaseModel):
@@ -60,12 +60,56 @@ class GroundingInfo(BaseModel):
     contribution_suggestion: ContributionSuggestion | None = None
 
 
+AttachmentKind = Literal["image", "pdf", "markdown", "text"]
+
+
+class ChatAttachmentRef(BaseModel):
+    """Reference to one uploaded attachment bound to a chat message."""
+
+    attachment_id: str = Field(min_length=1, max_length=100)
+
+
+class ChatAttachment(BaseModel):
+    """Persisted attachment metadata exposed to the frontend."""
+
+    attachment_id: str
+    kind: AttachmentKind
+    mime_type: str
+    file_name: str
+    file_size: int
+    summary: str = ""
+    extracted_text: str = ""
+    created_at: datetime
+
+
 class ChatRequestMessage(BaseModel):
     """One incoming user message within a conversation."""
 
     message_id: str | None = Field(default=None, max_length=100)
     role: Literal["user"] = "user"
-    content: str = Field(min_length=2, max_length=4000)
+    content: str = Field(default="", max_length=4000)
+    attachments: list[ChatAttachmentRef] = Field(default_factory=list)
+
+    @field_validator("content")
+    @classmethod
+    def normalize_content(cls, value: str) -> str:
+        """Strip surrounding whitespace from chat message text."""
+
+        return value.strip()
+
+    @model_validator(mode="after")
+    def validate_message_payload(self) -> "ChatRequestMessage":
+        """Require either user text or at least one uploaded attachment."""
+
+        if self.content:
+            if len(self.content) < 2:
+                raise ValueError("消息文本长度必须在 2 到 4000 字符之间。")
+            return self
+
+        if self.attachments:
+            return self
+
+        raise ValueError("消息文本和附件不能同时为空。")
 
 
 class ChatRequest(BaseModel):
@@ -130,6 +174,7 @@ class ConversationMessage(BaseModel):
     parent_message_id: str | None = None
     mode: str | None = None
     sources: list[SourceSnippet] = Field(default_factory=list)
+    attachments: list[ChatAttachment] = Field(default_factory=list)
 
 
 class ConversationMessagesResponse(BaseModel):
@@ -149,6 +194,18 @@ class ChatStreamEvent(BaseModel):
 
     event: str
     data: dict[str, Any] = Field(default_factory=dict)
+
+
+class AttachmentUploadItem(BaseModel):
+    """One uploaded chat attachment returned by the upload endpoint."""
+
+    attachment: ChatAttachment
+
+
+class AttachmentUploadResponse(BaseModel):
+    """Collection of uploaded attachments accepted by the backend."""
+
+    items: list[AttachmentUploadItem] = Field(default_factory=list)
 
 
 class RetrievedAnswer(BaseModel):

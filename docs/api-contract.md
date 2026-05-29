@@ -4,7 +4,7 @@
 
 本文件定义当前版本的对外 HTTP 接口格式，供前端、部署和联调使用。
 
-当前版本：`v2`
+当前版本：`v2.1`
 
 当前版本不兼容旧的单轮 `question/answer` 接口，统一切换为“消息 + 会话”
 聊天协议。
@@ -75,7 +75,10 @@
   "message": {
     "message_id": "msg-user-001",
     "role": "user",
-    "content": "图书馆借阅区什么时候关门？"
+    "content": "图书馆借阅区什么时候关门？",
+    "attachments": [
+      {"attachment_id": "att-demo-001"}
+    ]
   },
   "stream": false,
   "knowledge_base_id": "campus_knowledge"
@@ -88,9 +91,48 @@
 - `user_id`：可选，调用方用户标识，用于日志记录
 - `message.message_id`：可选，当前用户消息 ID；为空时由服务端生成
 - `message.role`：固定为 `user`
-- `message.content`：必填，消息文本，长度 2 到 4000 字符
+- `message.content`：可选，消息文本；若为空，则必须至少提供一个附件引用
+- `message.attachments`：可选，已上传附件的引用列表；每项为 `{attachment_id}`
 - `stream`：同步接口必须为 `false` 或省略；若为 `true`，应改调流式接口
 - `knowledge_base_id`：可选，当前版本仅支持默认值 `campus_knowledge`
+
+### 3.3.1 聊天附件上传接口
+
+`POST /chat/attachments`
+
+请求类型：`multipart/form-data`
+
+表单字段：
+
+- `files`：必填，可重复，支持图片、TXT、Markdown、PDF
+- `user_id`：可选，用于限制附件引用的所属用户
+
+响应体：
+
+```json
+{
+  "items": [
+    {
+      "attachment": {
+        "attachment_id": "att-demo-001",
+        "kind": "pdf",
+        "mime_type": "application/pdf",
+        "file_name": "guide.pdf",
+        "file_size": 24576,
+        "summary": "校园办事指南 PDF 摘要",
+        "extracted_text": "......",
+        "created_at": "2026-05-29T12:00:00.000000+00:00"
+      }
+    }
+  ]
+}
+```
+
+说明：
+
+- 聊天消息发送前，应先调用该接口上传附件，再把返回的 `attachment_id` 填入 `message.attachments`
+- 当前支持的附件类型：图片、TXT、Markdown、PDF
+- 附件上传成功后不会立即进入会话历史，只有在后续消息发送成功并引用该 `attachment_id` 后，才会绑定到对应用户消息
 
 响应体：
 

@@ -8,10 +8,11 @@ from fastapi.testclient import TestClient
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR / "backend"))
 
-from app.api.dependencies import get_campus_agent
+from app.api.dependencies import get_attachment_service, get_campus_agent
 from app.config import settings
 from app.main import create_app
 from app.models.schemas import (
+    ChatAttachment,
     ChatResponse,
     ChatResponseMessage,
     ChatStreamEvent,
@@ -217,6 +218,49 @@ def test_stream_chat_message_route() -> None:
     assert "event: message.delta" in body
     assert "event: message.completed" in body
     assert '"conversation_id": "conv-route-1"' in body
+
+
+def test_upload_chat_attachments_route() -> None:
+    """Accept multipart uploads and return attachment metadata."""
+
+    class _FakeAttachmentService:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str | None, list[str]]] = []
+
+        def upload_files(self, files, *, user_id: str | None):
+            self.calls.append((user_id, [file.file_name for file in files]))
+            return [
+                ChatAttachment(
+                    attachment_id="att-1",
+                    kind="text",
+                    mime_type="text/plain",
+                    file_name="guide.txt",
+                    file_size=12,
+                    summary="测试附件内容",
+                    extracted_text="测试附件内容",
+                    created_at="2026-05-20T00:00:00Z",
+                )
+            ]
+
+    app = create_app()
+    fake_attachment_service = _FakeAttachmentService()
+    app.dependency_overrides[get_campus_agent] = lambda: _FakeCampusAgent()
+    app.dependency_overrides[get_attachment_service] = (
+        lambda: fake_attachment_service
+    )
+    client = TestClient(app)
+
+    response = client.post(
+        "/chat/attachments",
+        data={"user_id": "user-route-1"},
+        files={"files": ("guide.txt", b"hello world!", "text/plain")},
+    )
+
+    assert response.status_code == 201
+    payload = response.json()
+    assert payload["items"][0]["attachment"]["attachment_id"] == "att-1"
+    assert payload["items"][0]["attachment"]["file_name"] == "guide.txt"
+    assert fake_attachment_service.calls == [("user-route-1", ["guide.txt"])]
 
 
 def test_list_chat_conversations_route() -> None:

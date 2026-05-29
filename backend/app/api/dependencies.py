@@ -13,6 +13,7 @@ from app.persistence.conversation_store import conversation_store
 from app.persistence.post_store import PostStore, post_store
 from app.persistence.user_store import UserRow, user_store
 from app.reco.pipeline import RecommendationPipeline
+from app.services.attachment_service import AttachmentService, attachment_service
 from app.services.index_service import IndexService, index_service
 
 
@@ -36,6 +37,12 @@ def get_campus_agent() -> CampusAgent:
     """Return the application-level campus agent singleton."""
 
     return campus_agent
+
+
+def get_attachment_service() -> AttachmentService:
+    """Return the application-level attachment service singleton."""
+
+    return attachment_service
 
 
 # ---- two-tier auth dependencies ----
