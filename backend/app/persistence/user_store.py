@@ -52,6 +52,39 @@ class UserStore:
 
     def __init__(self) -> None:
         self._db_path = str(settings.app_sqlite_path)
+        self._schema_ready = False
+
+    def _ensure_schema(self) -> None:
+        if self._schema_ready:
+            return
+        with self._connect() as conn:
+            conn.executescript("""
+                CREATE TABLE IF NOT EXISTS user_v2 (
+                    user_id     INTEGER PRIMARY KEY AUTOINCREMENT,
+                    username    TEXT NOT NULL UNIQUE,
+                    password    TEXT NOT NULL,
+                    role        TEXT NOT NULL CHECK(role IN ('user','admin')) DEFAULT 'user',
+                    status      TEXT NOT NULL CHECK(status IN ('active','disabled')) DEFAULT 'active',
+                    created_at  TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+                    updated_at  TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+                    last_login_at TEXT
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_user_v2_username ON user_v2(username);
+
+                CREATE TABLE IF NOT EXISTS user_profile (
+                    user_id       INTEGER PRIMARY KEY REFERENCES user_v2(user_id),
+                    nickname      TEXT NOT NULL DEFAULT '',
+                    avatar        TEXT DEFAULT '',
+                    bio           TEXT DEFAULT '',
+                    like_num      INTEGER NOT NULL DEFAULT 0,
+                    collect_num   INTEGER NOT NULL DEFAULT 0,
+                    post_count    INTEGER NOT NULL DEFAULT 0,
+                    follow_count  INTEGER NOT NULL DEFAULT 0,
+                    fan_count     INTEGER NOT NULL DEFAULT 0,
+                    updated_at    TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+                );
+            """)
+        self._schema_ready = True
 
     def _connect(self) -> Connection:
         conn = connect(self._db_path)
@@ -93,6 +126,7 @@ class UserStore:
         email: str = "",
         role: str = "user",
     ) -> UserRow:
+        self._ensure_schema()
         hashed = hash_password(password)
         with self._connect() as conn:
             try:
@@ -111,6 +145,7 @@ class UserStore:
             return self._get_by_id(conn, user_id)
 
     def get_by_id(self, user_id: int) -> UserRow | None:
+        self._ensure_schema()
         with self._connect() as conn:
             return self._get_by_id(conn, user_id)
 
@@ -127,6 +162,7 @@ class UserStore:
         return self._row_to_user(row) if row else None
 
     def get_by_username(self, username: str) -> UserRow | None:
+        self._ensure_schema()
         with self._connect() as conn:
             row = conn.execute(
                 """SELECT u.user_id, u.username, u.password, u.role, u.status,
@@ -141,6 +177,7 @@ class UserStore:
 
     def update(self, user_id: int, **kwargs: object) -> bool:
         """Update user fields. Allowed: display_name, email, avatar, bio, role, status, password."""
+        self._ensure_schema()
         allowed_user = {"role", "status"}
         allowed_profile = {"display_name", "email", "avatar", "bio"}
         user_updates: dict[str, object] = {}
@@ -169,22 +206,25 @@ class UserStore:
             return False
 
         with self._connect() as conn:
+            affected = 0
             if user_updates:
                 set_u = ", ".join(f"{k} = ?" for k in user_updates)
                 vals_u = list(user_updates.values()) + [user_id]
-                conn.execute(
+                cur = conn.execute(
                     f"UPDATE user_v2 SET {set_u}, updated_at = datetime('now','localtime') WHERE user_id = ?",
                     vals_u,
                 )
+                affected += cur.rowcount
             if profile_updates:
                 set_p = ", ".join(f"{k} = ?" for k in profile_updates)
                 vals_p = list(profile_updates.values()) + [user_id]
-                conn.execute(
+                cur = conn.execute(
                     f"UPDATE user_profile SET {set_p}, updated_at = datetime('now','localtime') WHERE user_id = ?",
                     vals_p,
                 )
+                affected += cur.rowcount
             conn.commit()
-            return True
+            return affected > 0
 
     def list(
         self,
@@ -194,6 +234,7 @@ class UserStore:
         status: str = "",
         role: str = "",
     ) -> tuple[list[UserRow], int]:
+        self._ensure_schema()
         conditions: list[str] = []
         params: list[object] = []
         if search:
@@ -256,12 +297,12 @@ class UserStore:
         set_clause = ", ".join(f"{k} = ?" for k in updates)
         values = list(updates.values()) + [user_id]
         with self._connect() as conn:
-            conn.execute(
+            cur = conn.execute(
                 f"UPDATE user_profile SET {set_clause}, updated_at = datetime('now','localtime') WHERE user_id = ?",
                 values,
             )
             conn.commit()
-            return True
+            return cur.rowcount > 0
 
     # ---- admin bootstrap ----
 
