@@ -145,10 +145,13 @@ knowledgeBase 原始输出
   `GET /admin/users` 用户管理（分页 / 搜索 / 角色筛选 / 状态筛选 / 禁用）；
   服务端两级鉴权：`get_current_user`（普通用户）/ `get_current_admin`（管理员）。
   自助注册和资料更新无法提权（role / status 服务端强制）。
-  前端 `apiFetch` 兜底拦截 401 / 403：清登录态 + 把原因暂存到 sessionStorage，
-  `AuthGuard` 感知 token 变 null 自动跳 `/login`；`LoginPage` 一次性消费该
-  hint 提示「登录态已失效」或「无管理员权限」——避免 token 过期后管理员
-  页面卡在错误条上（`/auth/login`、`/admin/login` 自身的 401 排除，不误踢密码错的人）。
+  前端 `apiFetch` 兜底拦截认证失效：401（token 过期/无效）一律清登录态；
+  403 仅在访问 `/admin/*` 接口时清（普通用户碰管理员接口）。其余 403——如删他人
+  帖子、账户被禁用——属业务/账户层拒绝，不登出，交调用方显示后端 detail。
+  清态后 `AuthGuard` 感知 token 变 null 自动跳 `/login`；`LoginPage` 一次性消费
+  sessionStorage 里的 hint 提示「登录态已失效」或「无管理员权限」——避免 token
+  过期后管理员页面卡在错误条上（`/auth/login`、`/admin/login` 自身的 401 排除，
+  不误踢密码错的人）。
 
 - [backend/app/rag/grounding.py](backend/app/rag/grounding.py)
   负责 `rag+llm` 模式下判定知识库是否确切回答了问题：让大模型读检索片段输出

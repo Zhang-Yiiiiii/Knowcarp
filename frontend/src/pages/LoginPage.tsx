@@ -26,7 +26,7 @@ export function LoginPage({ adminRedirect = false }: { adminRedirect?: boolean }
     try {
       const reason = sessionStorage.getItem('knowcarp.auth.expiredReason')
       if (reason) {
-        setExpiredHint(reason === '403' ? '账号无管理员权限，请用管理员账号登录。' : '登录态已失效，请重新登录。')
+        setExpiredHint(reason === 'forbidden' ? '账号无管理员权限，请用管理员账号登录。' : '登录态已失效，请重新登录。')
         sessionStorage.removeItem('knowcarp.auth.expiredReason')
       }
     } catch { /* ignore */ }

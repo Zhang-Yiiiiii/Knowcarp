@@ -2,13 +2,25 @@
 
 import { getToken, logout } from '../features/auth/authStore'
 
-/** 401/403 视为登录态失效，清掉 token；AuthGuard 会自动把用户踢回 /login。
- *  排除 /auth/login 与 /admin/login——登录接口本身的 401 是密码错，不能清。 */
+/** 认证失效时清掉 token，AuthGuard 会自动把用户踢回 /login。
+ *  - 401：token 过期/无效，认证层失效，一律登出。
+ *  - 403 且访问 /admin/* 接口：普通用户碰管理员接口，登出并提示无权限。
+ *  其余 403（删他人帖子、账户被禁用等业务/账户层拒绝）不登出，
+ *  交由调用方显示后端 detail——这些不是「会话失效」，踢人是错的。
+ *  排除 /auth/login 与 /admin/login——登录接口自身的 401 是密码错，不能清。 */
 function handleAuthFailure(path: string, status: number): void {
-  if (status !== 401 && status !== 403) return
-  if (path.startsWith('/auth/login') || path.startsWith('/admin/login')) return
   if (getToken() === null) return
-  try { sessionStorage.setItem('knowcarp.auth.expiredReason', String(status)) } catch { /* ignore */ }
+  if (path.startsWith('/auth/login') || path.startsWith('/admin/login')) return
+
+  let reason: string | null = null
+  if (status === 401) {
+    reason = 'expired'
+  } else if (status === 403 && path.startsWith('/admin/')) {
+    reason = 'forbidden'
+  }
+  if (reason === null) return
+
+  try { sessionStorage.setItem('knowcarp.auth.expiredReason', reason) } catch { /* ignore */ }
   logout()
 }
 
