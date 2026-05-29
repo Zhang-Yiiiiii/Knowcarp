@@ -1,6 +1,6 @@
-"""SQLite-backed persistence for user accounts (v2).
+"""SQLite-backed persistence for user accounts.
 
-v2 schema: user_v2 (login fields) + user_profile (display/stats).
+Schema: users (login fields) + user_profile (display/stats).
 Public API unchanged — callers continue to use UserRow with the same fields.
 """
 
@@ -48,7 +48,7 @@ class ProfileRow:
 
 
 class UserStore:
-    """Persist user accounts in the application SQLite database (v2 schema)."""
+    """Persist user accounts in the application SQLite database."""
 
     def __init__(self) -> None:
         self._db_path = str(settings.app_sqlite_path)
@@ -59,7 +59,7 @@ class UserStore:
             return
         with self._connect() as conn:
             conn.executescript("""
-                CREATE TABLE IF NOT EXISTS user_v2 (
+                CREATE TABLE IF NOT EXISTS users (
                     user_id     INTEGER PRIMARY KEY AUTOINCREMENT,
                     username    TEXT NOT NULL UNIQUE,
                     password    TEXT NOT NULL,
@@ -69,10 +69,10 @@ class UserStore:
                     updated_at  TEXT NOT NULL DEFAULT (datetime('now','localtime')),
                     last_login_at TEXT
                 );
-                CREATE UNIQUE INDEX IF NOT EXISTS idx_user_v2_username ON user_v2(username);
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username);
 
                 CREATE TABLE IF NOT EXISTS user_profile (
-                    user_id       INTEGER PRIMARY KEY REFERENCES user_v2(user_id),
+                    user_id       INTEGER PRIMARY KEY REFERENCES users(user_id),
                     nickname      TEXT NOT NULL DEFAULT '',
                     avatar        TEXT DEFAULT '',
                     bio           TEXT DEFAULT '',
@@ -95,28 +95,28 @@ class UserStore:
 
     @staticmethod
     def _row_to_user(row: tuple) -> UserRow:
-        # row comes from JOIN: user_v2.* + user_profile.(nickname, avatar, bio)
-        # user_v2: user_id, username, password, role, status, created_at, updated_at, last_login_at
+        # row comes from JOIN: users.* + user_profile.(nickname, avatar, bio)
+        # users: user_id, username, password, role, status, created_at, updated_at, last_login_at
         # user_profile: nickname, avatar, bio
         return UserRow(
-            id=row[0],          # user_v2.user_id
-            username=row[1],    # user_v2.username
-            password=row[2],    # user_v2.password
+            id=row[0],          # users.user_id
+            username=row[1],    # users.username
+            password=row[2],    # users.password
             display_name=row[8] or "",   # user_profile.nickname
             email="",           # deprecated, no longer stored
             avatar=row[9] or "",  # user_profile.avatar
-            role=row[3],        # user_v2.role
+            role=row[3],        # users.role
             bio=row[10] or "",   # user_profile.bio
-            status=row[4],      # user_v2.status
-            created_at=row[5],  # user_v2.created_at
-            updated_at=row[6],  # user_v2.updated_at
+            status=row[4],      # users.status
+            created_at=row[5],  # users.created_at
+            updated_at=row[6],  # users.updated_at
         )
 
     @staticmethod
     def _row_to_profile(row: tuple) -> ProfileRow:
         return ProfileRow(*row)
 
-    # ---- user_v2 CRUD ----
+    # ---- users CRUD ----
 
     def create(
         self,
@@ -131,7 +131,7 @@ class UserStore:
         with self._connect() as conn:
             try:
                 cur = conn.execute(
-                    "INSERT INTO user_v2 (username, password, role) VALUES (?, ?, ?)",
+                    "INSERT INTO users (username, password, role) VALUES (?, ?, ?)",
                     (username, hashed, role),
                 )
                 user_id = cur.lastrowid
@@ -154,7 +154,7 @@ class UserStore:
             """SELECT u.user_id, u.username, u.password, u.role, u.status,
                       u.created_at, u.updated_at, u.last_login_at,
                       p.nickname, p.avatar, p.bio
-               FROM user_v2 u
+               FROM users u
                LEFT JOIN user_profile p ON p.user_id = u.user_id
                WHERE u.user_id = ?""",
             (user_id,),
@@ -168,7 +168,7 @@ class UserStore:
                 """SELECT u.user_id, u.username, u.password, u.role, u.status,
                           u.created_at, u.updated_at, u.last_login_at,
                           p.nickname, p.avatar, p.bio
-                   FROM user_v2 u
+                   FROM users u
                    LEFT JOIN user_profile p ON p.user_id = u.user_id
                    WHERE u.username = ?""",
                 (username,),
@@ -189,7 +189,7 @@ class UserStore:
             if k in allowed_user:
                 user_updates[k] = v
             elif k in allowed_profile:
-                # map legacy field names to v2 profile columns
+                # map legacy field names to profile columns
                 if k == "display_name":
                     profile_updates["nickname"] = v
                 elif k == "email":
@@ -211,7 +211,7 @@ class UserStore:
                 set_u = ", ".join(f"{k} = ?" for k in user_updates)
                 vals_u = list(user_updates.values()) + [user_id]
                 cur = conn.execute(
-                    f"UPDATE user_v2 SET {set_u}, updated_at = datetime('now','localtime') WHERE user_id = ?",
+                    f"UPDATE users SET {set_u}, updated_at = datetime('now','localtime') WHERE user_id = ?",
                     vals_u,
                 )
                 affected += cur.rowcount
@@ -253,14 +253,14 @@ class UserStore:
 
         with self._connect() as conn:
             total = conn.execute(
-                f"SELECT COUNT(*) FROM user_v2 u LEFT JOIN user_profile p ON p.user_id = u.user_id{where}",
+                f"SELECT COUNT(*) FROM users u LEFT JOIN user_profile p ON p.user_id = u.user_id{where}",
                 params,
             ).fetchone()[0]
             rows = conn.execute(
                 f"""SELECT u.user_id, u.username, u.password, u.role, u.status,
                            u.created_at, u.updated_at, u.last_login_at,
                            p.nickname, p.avatar, p.bio
-                    FROM user_v2 u
+                    FROM users u
                     LEFT JOIN user_profile p ON p.user_id = u.user_id
                     {where}
                     ORDER BY u.created_at DESC LIMIT ? OFFSET ?""",
@@ -274,7 +274,7 @@ class UserStore:
     def record_login(self, user_id: int) -> None:
         with self._connect() as conn:
             conn.execute(
-                "UPDATE user_v2 SET last_login_at = datetime('now','localtime') WHERE user_id = ?",
+                "UPDATE users SET last_login_at = datetime('now','localtime') WHERE user_id = ?",
                 (user_id,),
             )
             conn.commit()
@@ -319,7 +319,7 @@ class UserStore:
             hashed = hash_password(admin_pass)
             with self._connect() as conn:
                 conn.execute(
-                    "UPDATE user_v2 SET password = ?, updated_at = datetime('now','localtime') WHERE user_id = ?",
+                    "UPDATE users SET password = ?, updated_at = datetime('now','localtime') WHERE user_id = ?",
                     (hashed, existing.id),
                 )
                 conn.commit()

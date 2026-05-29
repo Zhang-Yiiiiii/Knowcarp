@@ -82,7 +82,7 @@ class FollowStore:
         rows = conn.execute(
             """SELECT u.user_id, u.username, p.nickname, p.avatar, f.created_at
                FROM user_follow f
-               JOIN user_v2 u ON u.user_id = f.follow_user_id
+               JOIN users u ON u.user_id = f.follow_user_id
                JOIN user_profile p ON p.user_id = f.follow_user_id
                WHERE f.user_id = ? AND u.status = 'active'
                ORDER BY f.created_at DESC LIMIT ? OFFSET ?""",
@@ -98,7 +98,7 @@ class FollowStore:
         rows = conn.execute(
             """SELECT u.user_id, u.username, p.nickname, p.avatar, f.created_at
                FROM user_follow f
-               JOIN user_v2 u ON u.user_id = f.user_id
+               JOIN users u ON u.user_id = f.user_id
                JOIN user_profile p ON p.user_id = f.user_id
                WHERE f.follow_user_id = ? AND u.status = 'active'
                ORDER BY f.created_at DESC LIMIT ? OFFSET ?""",
