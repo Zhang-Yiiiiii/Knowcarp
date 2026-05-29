@@ -28,7 +28,9 @@
 
 - 聊天采用“先上传附件，再发送消息引用 attachment_id”的两段式协议。
 - 同步聊天和 SSE 流式聊天都支持附件引用。
+- 多文件上传采用请求级回滚；同一批次里只要有一个文件解析失败，之前已上传的未绑定附件会一并回收。
 - 会话历史支持回放附件；图片可直接预览，其他文件可点击打开或下载。
+- 聊天落库与附件绑定采用同一 SQLite 事务，不会出现消息历史已写入但附件仍未绑定的部分成功状态。
 - 删除会话时，数据库记录和会话已绑定附件的物理文件会一起清理。
 - 上传成功但未绑定到消息的附件会在发送失败时立即回收，并按 TTL 做机会清理。
 - 前端在附件发送失败时会明确提示“已回收附件，请重新上传”。
@@ -98,6 +100,11 @@ data/attachments/{attachment_id}/{file_name}
 
 此时附件已经存在，但尚未绑定到某条聊天消息。
 
+如果同一批次里的后续文件在解析阶段失败：
+
+- 本次请求里前面已成功上传的未绑定附件也会被立即回收。
+- 接口整体返回失败，而不是留下部分成功的上传结果。
+
 ### 4.3 消息发送阶段
 
 上传成功后，前端再调用 `POST /chat/messages` 或
@@ -133,14 +140,19 @@ data/attachments/{attachment_id}/{file_name}
 
 ### 4.5 会话持久化与绑定阶段
 
-在回答生成成功后，`CampusAgent` 会：
+在回答生成成功后，`CampusAgent` 会调用
+`ConversationStore.save_turn()`：
 
-1. 把 user / assistant 消息保存到会话历史。
-2. 调用 `AttachmentService.link_attachments()`，把这些
-   `attachment_id` 绑定到当前 user message。
+1. 在同一 SQLite 事务内写入 user / assistant 消息。
+2. 在同一事务内把这些 `attachment_id` 绑定到当前 user message。
+3. 完成持久化后，流式接口才会对前端发送 `message.completed`。
 
-绑定后，`chat_attachments` 表中的 `conversation_id`、`message_id`、
-`linked_at` 才会被写入。
+这意味着：
+
+- 只要附件绑定失败，本轮 user / assistant 消息也不会残留在会话历史中。
+- `chat_attachments` 表中的 `conversation_id`、`message_id`、`linked_at`
+  只会和对应消息一起成功写入。
+- query log 属于 best-effort 统计，不再影响已经成功完成的聊天请求。
 
 ### 4.6 历史回放阶段
 
@@ -173,6 +185,7 @@ GET /chat/attachments/{attachment_id}/content
 如果附件上传成功，但后续聊天请求失败：
 
 - 服务端会回收本次请求里仍未绑定的附件。
+- 如果失败发生在最终持久化阶段，已生成但尚未成功绑定的 user / assistant 消息也不会落库。
 - 对于用户上传后直接离开页面等未完成发送场景，旧的未绑定附件会在后续请求触发的 TTL 清理中被移除。
 
 ## 5. 存储模型

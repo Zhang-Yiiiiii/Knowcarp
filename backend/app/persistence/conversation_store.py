@@ -70,7 +70,9 @@ class ConversationStore:
         self._ensure_schema()
         if attachment_ids:
             if attachment_store_ is None or attachment_linked_at is None:
-                raise ValueError("持久化附件需要 attachment_store_ 和 attachment_linked_at。")
+                raise ValueError(
+                    "持久化附件需要 attachment_store_ 和 attachment_linked_at。"
+                )
 
         with self._connect() as connection:
             self._save_turn_in_connection(
@@ -385,9 +387,7 @@ class ConversationStore:
             ConversationSearchCandidate(
                 summary=self._row_to_summary(row),
                 message_contents=tuple(
-                    message_contents_by_conversation[
-                        str(row["conversation_id"])
-                        ]
+                    message_contents_by_conversation[str(row["conversation_id"])]
                 ),
             )
             for row in conversation_rows

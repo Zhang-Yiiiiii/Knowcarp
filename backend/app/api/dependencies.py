@@ -23,7 +23,9 @@ class PaginationParams:
     def __init__(
         self,
         page: int = Query(1, ge=1, description="页码"),
-        page_size: int = Query(20, ge=1, le=100, alias="page_size", description="每页条数"),
+        page_size: int = Query(
+            20, ge=1, le=100, alias="page_size", description="每页条数"
+        ),
     ):
         self.page = page
         self.page_size = page_size
@@ -159,7 +161,9 @@ _post_review_service = None
 _post_review_service_lock = threading.Lock()
 
 
-def get_reco_pipeline(store: PostStore = Depends(get_post_store)) -> RecommendationPipeline:
+def get_reco_pipeline(
+    store: PostStore = Depends(get_post_store),
+) -> RecommendationPipeline:
     """Return the online recommendation pipeline backed by the real post store."""
 
     global _online_pipeline, _online_pipeline_store_id
@@ -274,7 +278,10 @@ def get_post_review_service():
     测试可通过 dependency_overrides 注入用 FakeLLMClient 的服务。
     """
 
-    from app.services.post_review import DEFAULT_REVIEW_INTERVAL_SECONDS, PostReviewService
+    from app.services.post_review import (
+        DEFAULT_REVIEW_INTERVAL_SECONDS,
+        PostReviewService,
+    )
 
     global _post_review_service
     if _post_review_service is None:

@@ -61,7 +61,9 @@ async def upload_chat_attachments(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return AttachmentUploadResponse(
-        items=[AttachmentUploadItem(attachment=attachment) for attachment in attachments]
+        items=[
+            AttachmentUploadItem(attachment=attachment) for attachment in attachments
+        ]
     )
 
 

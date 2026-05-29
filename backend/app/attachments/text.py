@@ -23,7 +23,9 @@ class TextAttachmentStrategy(AttachmentStrategy):
 
     def extract(self, context: AttachmentContext) -> AttachmentExtraction:
         text = _read_text_file(context.stored_path)
-        summary = truncate_text(text or f"用户上传文本文件《{context.file_name}》。", limit=240)
+        summary = truncate_text(
+            text or f"用户上传文本文件《{context.file_name}》。", limit=240
+        )
         return AttachmentExtraction(
             kind="text",
             mime_type=context.mime_type,

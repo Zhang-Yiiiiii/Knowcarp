@@ -425,9 +425,7 @@ def test_campus_agent_releases_unlinked_attachments_when_chat_fails(
             )
         )
 
-    assert attachment_service.released_attachment_calls == [
-        ("user-1", ["att-1"])
-    ]
+    assert attachment_service.released_attachment_calls == [("user-1", ["att-1"])]
 
 
 def test_campus_agent_does_not_leave_history_when_attachment_link_fails(
@@ -490,7 +488,9 @@ def test_campus_agent_does_not_leave_history_when_attachment_link_fails(
         )
         is None
     )
-    assert attachment_store.get_attachment_records([attachment_id], user_id="user-1") == []
+    assert (
+        attachment_store.get_attachment_records([attachment_id], user_id="user-1") == []
+    )
     assert not any(path.is_file() for path in config.attachments_dir.rglob("*"))
 
 
@@ -573,7 +573,9 @@ def test_campus_agent_ignores_query_log_failures_after_turn_is_saved(
     )
 
     assert response.mode == "retrieval-only"
-    assert conversation_store.saved_turns[0]["conversation_id"] == response.conversation_id
+    assert (
+        conversation_store.saved_turns[0]["conversation_id"] == response.conversation_id
+    )
 
 
 def test_campus_agent_includes_uploaded_attachments_in_agent_input(monkeypatch) -> None:
@@ -630,7 +632,10 @@ def test_campus_agent_includes_uploaded_attachments_in_agent_input(monkeypatch) 
     assert "guide.txt" in request_content[1]["text"]
     assert attachment_service.resolve_calls == [("user-1", ["att-1"])]
     assert conversation_store.saved_turns[0]["attachment_ids"] == ["att-1"]
-    assert conversation_store.saved_turns[0]["attachment_store_"] is attachment_service.attachment_store
+    assert (
+        conversation_store.saved_turns[0]["attachment_store_"]
+        is attachment_service.attachment_store
+    )
     assert "guide.txt" in conversation_store.saved_turns[0]["user_content"]
 
 
@@ -997,9 +1002,7 @@ def test_campus_agent_stream_releases_unlinked_attachments_on_error(
     )
 
     assert events[-1].event == "error"
-    assert attachment_service.released_attachment_calls == [
-        ("user-1", ["att-1"])
-    ]
+    assert attachment_service.released_attachment_calls == [("user-1", ["att-1"])]
 
 
 def test_campus_agent_stream_does_not_emit_completed_when_persist_fails(
