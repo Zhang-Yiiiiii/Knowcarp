@@ -1,5 +1,17 @@
 // 统一的后端请求封装：拼接地址、设置 JSON 头、解析错误体。
 
+import { getToken, logout } from '../features/auth/authStore'
+
+/** 401/403 视为登录态失效，清掉 token；AuthGuard 会自动把用户踢回 /login。
+ *  排除 /auth/login 与 /admin/login——登录接口本身的 401 是密码错，不能清。 */
+function handleAuthFailure(path: string, status: number): void {
+  if (status !== 401 && status !== 403) return
+  if (path.startsWith('/auth/login') || path.startsWith('/admin/login')) return
+  if (getToken() === null) return
+  try { sessionStorage.setItem('knowcarp.auth.expiredReason', String(status)) } catch { /* ignore */ }
+  logout()
+}
+
 /** 后端请求失败时抛出的错误，status 为 0 表示网络层失败。 */
 export class ApiError extends Error {
   readonly status: number
@@ -27,6 +39,7 @@ export async function apiFetch<T>(
   }
 
   if (!response.ok) {
+    handleAuthFailure(path, response.status)
     throw new ApiError(response.status, await extractErrorDetail(response))
   }
 
@@ -63,6 +76,7 @@ export async function streamApiFetch(
   }
 
   if (!response.ok) {
+    handleAuthFailure(path, response.status)
     throw new ApiError(response.status, await extractErrorDetail(response))
   }
 

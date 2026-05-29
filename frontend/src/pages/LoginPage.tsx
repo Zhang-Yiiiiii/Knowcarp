@@ -1,7 +1,7 @@
 // 登录页 — 用户和管理员共用
 // Ref: ant-design/pro-components LoginForm 布局
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { adminLoginApi } from '../api/adminApi'
 import { ApiError } from '../api/client'
@@ -20,6 +20,17 @@ export function LoginPage({ adminRedirect = false }: { adminRedirect?: boolean }
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [expiredHint, setExpiredHint] = useState<string>('')
+
+  useEffect(() => {
+    try {
+      const reason = sessionStorage.getItem('knowcarp.auth.expiredReason')
+      if (reason) {
+        setExpiredHint(reason === '403' ? '账号无管理员权限，请用管理员账号登录。' : '登录态已失效，请重新登录。')
+        sessionStorage.removeItem('knowcarp.auth.expiredReason')
+      }
+    } catch { /* ignore */ }
+  }, [])
 
   // 管理员登录页：已经是管理员则直接进，否则允许重新登录
   if (adminRedirect && isAdmin) {
@@ -79,6 +90,7 @@ export function LoginPage({ adminRedirect = false }: { adminRedirect?: boolean }
         </div>
 
         <form className="login-form" onSubmit={handleSubmit}>
+          {expiredHint && !error && <div className="login-error">{expiredHint}</div>}
           {error && <div className="login-error">{error}</div>}
 
           <label className="login-field">
