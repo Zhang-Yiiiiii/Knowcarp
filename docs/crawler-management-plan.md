@@ -45,10 +45,15 @@
 
 | 函数 | 说明 |
 |------|------|
-| `_run_crawl_worker()` | 全量采集：SCUT 27 源 → 教务 2 源 → WeChat 10 公众号 → KB merge |
+| `_run_crawl_worker()` | 全量采集：SCUT 26 源 → 教务 2 源 → WeChat 10 公众号 → KB merge |
 | `_run_single_source_worker(name, reset)` | 单源采集，可选 reset 清空 manifest 后全量重抓 |
 
-**源注册表** (`_SOURCE_REGISTRY`)：37 个源映射到对应的爬虫类型和配置。
+**源注册表** (`_SOURCE_REGISTRY`)：38 个源（SCUT 26 + 教务 2 + WeChat 10）映射到对应的爬虫类型和配置。
+
+> ⚠️ **能力边界**：worker 的 `KB merge` 只把采集结果写入 `knowledgeBase/` 并 `merge_to_kb`
+> 生成 `knowledgeBase/knowledge_base.json`，**不会自动**同步到 `data/raw/knowledgebase` 也不重建索引。
+> 新采集内容进入 RAG 检索仍需手动跑 `scripts/sync_knowledgebase.py` + `scripts/build_index.py`。
+> 完整链路：爬虫 → `knowledgeBase/` → `merge_to_kb` → **手动** `sync_knowledgebase` → `data/raw/knowledgebase` → `build_index`。
 
 **调度引擎：**
 
