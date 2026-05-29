@@ -6,14 +6,16 @@ import { SendIcon } from '../../components/icons'
 
 interface ChatInputProps {
   disabled: boolean
-  onSend: (content: string) => void
+  onSend: (content: string, files: File[]) => void
   /** 外部塞入的预填文本；变化时覆盖当前输入框并聚焦。null 表示不预填。 */
   prefill?: { value: string; nonce: number } | null
 }
 
 export function ChatInput({ disabled, onSend, prefill }: ChatInputProps) {
   const [value, setValue] = useState('')
+  const [files, setFiles] = useState<File[]>([])
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
   const lastNonceRef = useRef<number | null>(null)
 
   // prefill.nonce 变化时把外部文本灌进输入框并聚焦光标到末尾。
@@ -37,11 +39,15 @@ export function ChatInput({ disabled, onSend, prefill }: ChatInputProps) {
 
   const submit = () => {
     const content = value.trim()
-    if (!content || disabled) {
+    if ((!content && files.length === 0) || disabled) {
       return
     }
-    onSend(content)
+    onSend(content, files)
     setValue('')
+    setFiles([])
+    if (fileInputRef.current) {
+      fileInputRef.current.value = ''
+    }
   }
 
   return (
@@ -52,6 +58,49 @@ export function ChatInput({ disabled, onSend, prefill }: ChatInputProps) {
         submit()
       }}
     >
+      <div className="chat-input-toolbar">
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          hidden
+          accept=".txt,.md,.markdown,.pdf,image/*"
+          onChange={(event) => {
+            const selectedFiles = Array.from(event.target.files ?? [])
+            if (selectedFiles.length === 0) {
+              return
+            }
+            setFiles((prev) => [...prev, ...selectedFiles])
+            event.target.value = ''
+          }}
+        />
+        <button
+          className="chat-input-attach"
+          type="button"
+          disabled={disabled}
+          onClick={() => fileInputRef.current?.click()}
+        >
+          添加附件
+        </button>
+        {files.length > 0 && (
+          <ul className="chat-input-attachments" aria-label="已选择附件">
+            {files.map((file, index) => (
+              <li key={`${file.name}-${file.size}-${index}`}>
+                <span>{file.name}</span>
+                <button
+                  type="button"
+                  className="chat-input-attachment-remove"
+                  onClick={() => {
+                    setFiles((prev) => prev.filter((_, itemIndex) => itemIndex !== index))
+                  }}
+                >
+                  移除
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
       <textarea
         ref={textareaRef}
         className="chat-input-field"
@@ -70,7 +119,7 @@ export function ChatInput({ disabled, onSend, prefill }: ChatInputProps) {
       <button
         className="chat-input-send"
         type="submit"
-        disabled={disabled || !value.trim()}
+        disabled={disabled || (!value.trim() && files.length === 0)}
       >
         <SendIcon width={18} height={18} />
         <span>发送</span>

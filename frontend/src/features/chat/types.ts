@@ -20,6 +20,18 @@ export interface ChatSource {
   score: number | null
 }
 
+/** 用户上传到聊天中的附件。 */
+export interface ChatAttachment {
+  id: string
+  kind: 'image' | 'pdf' | 'markdown' | 'text'
+  mimeType: string
+  fileName: string
+  fileSize: number
+  summary: string
+  extractedText: string
+  createdAt: string
+}
+
 /** 答不上时 AI 给出的帖子草稿。 */
 export interface ContributionSuggestion {
   title: string
@@ -59,6 +71,8 @@ export interface ChatMessage {
   activity?: ChatMessageActivity
   /** assistant 回答引用的知识库来源。 */
   sources?: ChatSource[]
+  /** 本条消息附带的用户附件。 */
+  attachments?: ChatAttachment[]
   /** 证据判定；answerFound 为 false 时可引导用户把问题贡献到帖子板块。 */
   grounding?: ChatGrounding
 }

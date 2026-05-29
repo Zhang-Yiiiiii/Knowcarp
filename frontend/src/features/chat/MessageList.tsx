@@ -65,6 +65,26 @@ function SourceList({ sources }: { sources: NonNullable<ChatMessage['sources']> 
   )
 }
 
+function AttachmentList({
+  attachments,
+}: {
+  attachments: NonNullable<ChatMessage['attachments']>
+}) {
+  if (attachments.length === 0) {
+    return null
+  }
+  return (
+    <ul className="chat-attachments">
+      {attachments.map((attachment) => (
+        <li key={attachment.id} className="chat-attachment-item">
+          <span className="chat-attachment-name">{attachment.fileName}</span>
+          <span className="chat-attachment-meta">{attachment.kind}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 export function MessageList({
   messages,
   isSending,
@@ -140,6 +160,9 @@ export function MessageList({
                 <span className="chat-bubble-flag"> · 发送失败</span>
               )}
             </div>
+            {message.attachments && message.attachments.length > 0 && (
+              <AttachmentList attachments={message.attachments} />
+            )}
             {message.role === 'assistant' && message.sources && (
               <SourceList sources={message.sources} />
             )}

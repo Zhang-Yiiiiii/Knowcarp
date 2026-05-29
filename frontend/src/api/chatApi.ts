@@ -1,6 +1,7 @@
 // 聊天相关后端接口的调用入口。
 
 import type {
+  AttachmentUploadResponse,
   ChatMessagePhase,
   ChatResponse,
   ChatStreamEvent,
@@ -21,6 +22,7 @@ export interface SendMessageParams {
   conversationId?: string | null
   userId?: string | null
   messageId?: string | null
+  attachmentIds?: string[]
 }
 
 export interface SendMessageStreamParams extends SendMessageParams {
@@ -39,6 +41,31 @@ export interface FetchConversationMessagesParams {
 
 export interface DeleteConversationParams {
   userId?: string | null
+}
+
+export interface UploadAttachmentsParams {
+  baseUrl: string
+  files: File[]
+  userId?: string | null
+}
+
+/** 调用 POST /chat/attachments，上传一组聊天附件。 */
+export async function uploadAttachments(
+  params: UploadAttachmentsParams,
+): Promise<AttachmentUploadResponse> {
+  const formData = new FormData()
+  for (const file of params.files) {
+    formData.append('files', file)
+  }
+  const userId = params.userId?.trim()
+  if (userId) {
+    formData.append('user_id', userId)
+  }
+
+  return apiFetch<AttachmentUploadResponse>(params.baseUrl, '/chat/attachments', {
+    method: 'POST',
+    body: formData,
+  })
 }
 
 /** 调用 POST /chat/messages，发送一条用户消息并获取 assistant 回复。 */
@@ -199,14 +226,21 @@ function buildSendMessagePayload(
   params: SendMessageParams,
   stream: boolean,
 ) {
+  const message: Record<string, unknown> = {
+    message_id: params.messageId ?? null,
+    role: 'user' as const,
+    content: params.content,
+  }
+  if (params.attachmentIds && params.attachmentIds.length > 0) {
+    message.attachments = params.attachmentIds.map((attachmentId) => ({
+      attachment_id: attachmentId,
+    }))
+  }
+
   return {
     conversation_id: params.conversationId ?? null,
     user_id: params.userId ?? null,
-    message: {
-      message_id: params.messageId ?? null,
-      role: 'user' as const,
-      content: params.content,
-    },
+    message,
     stream,
     knowledge_base_id: null,
   }

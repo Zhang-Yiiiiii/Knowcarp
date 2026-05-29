@@ -2,9 +2,14 @@
 
 import { useCallback, useState } from 'react'
 import type { ChatMessage, ChatMessageActivity } from './types'
-import { mapGrounding, mapSources } from './messageMappers'
-import { sendMessage, sendMessageStream } from '../../api/chatApi'
+import { mapAttachments, mapGrounding, mapSources } from './messageMappers'
+import {
+  sendMessage,
+  sendMessageStream,
+  uploadAttachments,
+} from '../../api/chatApi'
 import type {
+  ChatAttachment,
   ChatMessageStatusData,
   ChatResponse,
 } from '../../api/types'
@@ -32,7 +37,7 @@ export interface UseChatResult {
   conversationId: string | null
   isSending: boolean
   error: string | null
-  send: (content: string) => Promise<void>
+  send: (content: string, files?: File[]) => Promise<void>
   hydrateConversation: (
     conversationId: string,
     messages: ChatMessage[],
@@ -51,29 +56,46 @@ export function useChat({
   const [error, setError] = useState<string | null>(null)
 
   const send = useCallback(
-    async (rawContent: string) => {
+    async (rawContent: string, files: File[] = []) => {
       const content = rawContent.trim()
-      if (!content || isSending) {
+      if ((!content && files.length === 0) || isSending) {
         return
       }
 
-      const userMessage: ChatMessage = {
-        id: generateId('msg-user'),
-        role: 'user',
-        content,
-        status: 'sent',
-        createdAt: new Date().toISOString(),
-      }
-      setMessages((prev) => [...prev, userMessage])
       setIsSending(true)
       setError(null)
 
+      let uploadedAttachments: ChatAttachment[] = []
+      let userMessage: ChatMessage | null = null
+
       try {
+        if (files.length > 0) {
+          const uploadResponse = await uploadAttachments({
+            baseUrl: apiBaseUrl,
+            files,
+            userId,
+          })
+          uploadedAttachments = uploadResponse.items.map((item) => item.attachment)
+        }
+
+        userMessage = {
+          id: generateId('msg-user'),
+          role: 'user',
+          content: buildUserMessageContent(content, uploadedAttachments),
+          status: 'sent',
+          createdAt: new Date().toISOString(),
+          attachments: mapAttachments(uploadedAttachments),
+        }
+        setMessages((prev) => [...prev, userMessage as ChatMessage])
+
         if (enableStreaming) {
           let streamCompleted = false
           await sendMessageStream({
             baseUrl: apiBaseUrl,
             content,
+            attachmentIds: uploadedAttachments.map(
+              (attachment) => attachment.attachment_id,
+            ),
             conversationId,
             userId,
             messageId: userMessage.id,
@@ -123,7 +145,7 @@ export function useChat({
           // 否则 assistant 气泡会永远卡在 pending。
           if (!streamCompleted) {
             setError((prev) => prev ?? '回答未完成，请稍后重试。')
-            setMessages((prev) => markFailedMessage(prev, userMessage.id))
+            setMessages((prev) => markFailedMessage(prev, userMessage!.id))
           }
           return
         }
@@ -131,6 +153,9 @@ export function useChat({
         const response = await sendMessage({
           baseUrl: apiBaseUrl,
           content,
+          attachmentIds: uploadedAttachments.map(
+            (attachment) => attachment.attachment_id,
+          ),
           conversationId,
           userId,
           messageId: userMessage.id,
@@ -153,9 +178,9 @@ export function useChat({
         const message =
           err instanceof ApiError ? err.message : '发送失败，请稍后重试。'
         setError(message)
-        setMessages((prev) =>
-          markFailedMessage(prev, userMessage.id),
-        )
+        if (userMessage !== null) {
+          setMessages((prev) => markFailedMessage(prev, userMessage!.id))
+        }
       } finally {
         setIsSending(false)
       }
@@ -188,6 +213,19 @@ export function useChat({
     hydrateConversation,
     reset,
   }
+}
+
+function buildUserMessageContent(
+  content: string,
+  attachments: ChatAttachment[],
+): string {
+  if (content) {
+    return content
+  }
+  if (attachments.length === 0) {
+    return ''
+  }
+  return `已上传附件：${attachments.map((attachment) => attachment.file_name).join('、')}`
 }
 
 function ensurePendingAssistantMessage(

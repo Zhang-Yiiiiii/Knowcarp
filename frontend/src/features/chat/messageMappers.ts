@@ -1,16 +1,36 @@
 import type {
+  ChatAttachment as ApiChatAttachment,
   ChatResponse,
   ConversationMessage,
   ConversationSummary,
   SourceSnippet,
 } from '../../api/types'
-import type { ChatConversationSummary, ChatMessage } from './types'
+import type {
+  ChatAttachment,
+  ChatConversationSummary,
+  ChatMessage,
+} from './types'
 
 export function mapSources(sources: SourceSnippet[]): ChatMessage['sources'] {
   return sources.map((source) => ({
     fileName: source.file_name,
     snippet: source.snippet,
     score: source.score,
+  }))
+}
+
+export function mapAttachments(
+  attachments: ApiChatAttachment[],
+): ChatAttachment[] {
+  return attachments.map((attachment) => ({
+    id: attachment.attachment_id,
+    kind: attachment.kind,
+    mimeType: attachment.mime_type,
+    fileName: attachment.file_name,
+    fileSize: attachment.file_size,
+    summary: attachment.summary,
+    extractedText: attachment.extracted_text,
+    createdAt: attachment.created_at,
   }))
 }
 
@@ -58,6 +78,7 @@ export function mapConversationMessages(
     status: 'sent',
     createdAt: message.created_at,
     mode: message.mode ?? undefined,
+    attachments: mapAttachments(message.attachments),
     sources:
       message.role === 'assistant' ? mapSources(message.sources) : undefined,
   }))
