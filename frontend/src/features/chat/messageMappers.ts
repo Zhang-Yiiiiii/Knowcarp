@@ -10,6 +10,12 @@ import type {
   ChatConversationSummary,
   ChatMessage,
 } from './types'
+import { buildChatAttachmentContentUrl } from '../../api/chatApi'
+
+interface AttachmentUrlOptions {
+  apiBaseUrl: string
+  userId?: string | null
+}
 
 export function mapSources(sources: SourceSnippet[]): ChatMessage['sources'] {
   return sources.map((source) => ({
@@ -21,6 +27,7 @@ export function mapSources(sources: SourceSnippet[]): ChatMessage['sources'] {
 
 export function mapAttachments(
   attachments: ApiChatAttachment[],
+  options?: AttachmentUrlOptions,
 ): ChatAttachment[] {
   return attachments.map((attachment) => ({
     id: attachment.attachment_id,
@@ -31,6 +38,13 @@ export function mapAttachments(
     summary: attachment.summary,
     extractedText: attachment.extracted_text,
     createdAt: attachment.created_at,
+    contentUrl: options
+      ? buildChatAttachmentContentUrl(
+          options.apiBaseUrl,
+          attachment.attachment_id,
+          options.userId,
+        )
+      : undefined,
   }))
 }
 
@@ -70,6 +84,7 @@ export function mapConversationSummary(
 
 export function mapConversationMessages(
   messages: ConversationMessage[],
+  options?: AttachmentUrlOptions,
 ): ChatMessage[] {
   return messages.map((message) => ({
     id: message.message_id,
@@ -78,8 +93,8 @@ export function mapConversationMessages(
     status: 'sent',
     createdAt: message.created_at,
     mode: message.mode ?? undefined,
-    attachments: mapAttachments(message.attachments),
+    attachments: mapAttachments(message.attachments ?? [], options),
     sources:
-      message.role === 'assistant' ? mapSources(message.sources) : undefined,
+      message.role === 'assistant' ? mapSources(message.sources ?? []) : undefined,
   }))
 }

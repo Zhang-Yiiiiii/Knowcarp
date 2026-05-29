@@ -99,7 +99,7 @@ export async function streamApiFetch(
   await consumeEventStream(response.body, onEvent)
 }
 
-function buildApiUrl(baseUrl: string, path: string): string {
+export function buildApiUrl(baseUrl: string, path: string): string {
   return `${baseUrl.replace(/\/+$/, '')}${path}`
 }
 

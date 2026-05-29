@@ -14,6 +14,7 @@ from fastapi import (
     UploadFile,
     status,
 )
+from fastapi.responses import FileResponse
 from fastapi.responses import StreamingResponse
 
 from app.agent.campus_agent import CampusAgent
@@ -61,6 +62,34 @@ async def upload_chat_attachments(
 
     return AttachmentUploadResponse(
         items=[AttachmentUploadItem(attachment=attachment) for attachment in attachments]
+    )
+
+
+@router.get("/chat/attachments/{attachment_id}/content")
+def get_chat_attachment_content(
+    attachment_id: str,
+    user_id: str | None = Query(default=None, max_length=100),
+    attachment_service: AttachmentService = Depends(get_attachment_service),
+) -> FileResponse:
+    """Return one stored chat attachment for preview or download."""
+
+    try:
+        attachment_file = attachment_service.get_attachment_file(
+            attachment_id,
+            user_id=user_id,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    disposition = "inline"
+    if attachment_file.attachment.kind != "image":
+        disposition = "attachment"
+
+    return FileResponse(
+        attachment_file.stored_path,
+        media_type=attachment_file.attachment.mime_type,
+        filename=attachment_file.attachment.file_name,
+        content_disposition_type=disposition,
     )
 
 

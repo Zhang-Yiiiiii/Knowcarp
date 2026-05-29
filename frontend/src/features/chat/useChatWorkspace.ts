@@ -119,7 +119,10 @@ export function useChatWorkspace({
         hydratedConversationIdRef.current = response.conversation_id
         hydrateConversation(
           response.conversation_id,
-          mapConversationMessages(response.messages),
+          mapConversationMessages(response.messages, {
+            apiBaseUrl,
+            userId,
+          }),
         )
       } catch (err) {
         if (cancelled) {

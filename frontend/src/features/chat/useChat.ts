@@ -84,7 +84,10 @@ export function useChat({
           content: buildUserMessageContent(content, uploadedAttachments),
           status: 'sent',
           createdAt: new Date().toISOString(),
-          attachments: mapAttachments(uploadedAttachments),
+          attachments: mapAttachments(uploadedAttachments, {
+            apiBaseUrl,
+            userId,
+          }),
         }
         setMessages((prev) => [...prev, userMessage as ChatMessage])
 
@@ -222,10 +225,8 @@ function buildUserMessageContent(
   if (content) {
     return content
   }
-  if (attachments.length === 0) {
-    return ''
-  }
-  return `已上传附件：${attachments.map((attachment) => attachment.file_name).join('、')}`
+  void attachments
+  return ''
 }
 
 function ensurePendingAssistantMessage(

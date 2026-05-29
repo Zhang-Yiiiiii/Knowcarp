@@ -32,6 +32,14 @@ class UploadAttachmentInput:
     content: bytes
 
 
+@dataclass(frozen=True)
+class StoredAttachmentFile:
+    """One stored attachment file resolved for frontend rendering."""
+
+    attachment: ChatAttachment
+    stored_path: Path
+
+
 _ALLOWED_MIME_TYPES = {
     "application/pdf",
     "image/gif",
@@ -144,6 +152,30 @@ class AttachmentService:
         """Return all attachments linked to one persisted message."""
 
         return self._attachment_store.list_message_attachments(message_id)
+
+    def get_attachment_file(
+        self,
+        attachment_id: str,
+        *,
+        user_id: str | None,
+    ) -> StoredAttachmentFile:
+        """Return one stored attachment file for preview or download."""
+
+        records = self._attachment_store.get_attachment_records(
+            [attachment_id],
+            user_id=user_id,
+        )
+        if len(records) != 1:
+            raise RuntimeError("附件不存在或无权访问。")
+
+        record = records[0]
+        if not record.stored_path.is_file():
+            raise RuntimeError("附件文件不存在。")
+
+        return StoredAttachmentFile(
+            attachment=record.attachment,
+            stored_path=record.stored_path,
+        )
 
     def _upload_one_file(
         self,

@@ -11,7 +11,7 @@ import type {
   HotQuestionResponse,
   RecommendationResponse,
 } from './types'
-import { ApiError, apiFetch, streamApiFetch } from './client'
+import { ApiError, apiFetch, buildApiUrl, streamApiFetch } from './client'
 
 export type RecommendationSort = 'recommended' | 'hot' | 'latest'
 
@@ -47,6 +47,24 @@ export interface UploadAttachmentsParams {
   baseUrl: string
   files: File[]
   userId?: string | null
+}
+
+export function buildChatAttachmentContentUrl(
+  baseUrl: string,
+  attachmentId: string,
+  userId?: string | null,
+): string {
+  const url = new URL(
+    buildApiUrl(
+      baseUrl,
+      `/chat/attachments/${encodeURIComponent(attachmentId)}/content`,
+    ),
+  )
+  const normalizedUserId = userId?.trim()
+  if (normalizedUserId) {
+    url.searchParams.set('user_id', normalizedUserId)
+  }
+  return url.toString()
 }
 
 /** 调用 POST /chat/attachments，上传一组聊天附件。 */

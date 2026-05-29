@@ -30,6 +30,7 @@ export interface ChatAttachment {
   summary: string
   extractedText: string
   createdAt: string
+  contentUrl?: string
 }
 
 /** 答不上时 AI 给出的帖子草稿。 */

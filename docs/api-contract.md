@@ -4,7 +4,7 @@
 
 本文件定义当前版本的对外 HTTP 接口格式，供前端、部署和联调使用。
 
-当前版本：`v2.1`
+当前版本：`v2.2`
 
 当前版本不兼容旧的单轮 `question/answer` 接口，统一切换为“消息 + 会话”
 聊天协议。
@@ -133,6 +133,28 @@
 - 聊天消息发送前，应先调用该接口上传附件，再把返回的 `attachment_id` 填入 `message.attachments`
 - 当前支持的附件类型：图片、TXT、Markdown、PDF
 - 附件上传成功后不会立即进入会话历史，只有在后续消息发送成功并引用该 `attachment_id` 后，才会绑定到对应用户消息
+
+### 3.3.2 聊天附件内容读取接口
+
+`GET /chat/attachments/{attachment_id}/content?user_id=frontend-demo-user`
+
+查询参数：
+
+- `user_id`：可选；当附件上传时带了 `user_id`，读取时也必须提供相同值
+
+说明：
+
+- 图片附件会以 `inline` 方式返回，适合直接作为前端 `img.src` 使用
+- PDF、TXT、Markdown 等非图片附件会以文件响应形式返回，前端可用于打开或下载
+- 若附件不存在、文件丢失，或当前 `user_id` 无权访问，返回 `404`
+
+响应头示例：
+
+```text
+HTTP/1.1 200 OK
+Content-Type: image/png
+Content-Disposition: inline; filename="photo.png"
+```
 
 响应体：
 
