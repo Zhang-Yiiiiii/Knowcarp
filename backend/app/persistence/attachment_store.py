@@ -85,32 +85,12 @@ class AttachmentStore:
             return []
 
         self._ensure_schema()
-        placeholders = ", ".join("?" for _ in attachment_ids)
-        parameters: list[object] = list(attachment_ids)
-        statement = f"""
-            SELECT attachment_id, conversation_id, message_id, user_id,
-                   kind, mime_type, file_name, file_size,
-                   summary, extracted_text, stored_path, created_at
-            FROM chat_attachments
-            WHERE attachment_id IN ({placeholders})
-        """
-        if user_id is None:
-            statement += " AND user_id IS NULL"
-        else:
-            statement += " AND user_id = ?"
-            parameters.append(user_id)
-
         with self._connect() as connection:
-            rows = connection.execute(statement, tuple(parameters)).fetchall()
-
-        row_by_id = {
-            str(row["attachment_id"]): self._row_to_record(row) for row in rows
-        }
-        return [
-            row_by_id[attachment_id]
-            for attachment_id in attachment_ids
-            if attachment_id in row_by_id
-        ]
+            return self._get_attachment_records_in_connection(
+                connection,
+                attachment_ids,
+                user_id=user_id,
+            )
 
     def link_attachments(
         self,
@@ -123,33 +103,59 @@ class AttachmentStore:
     ) -> list[ChatAttachment]:
         """Associate uploaded attachments with one persisted user message."""
 
+        self._ensure_schema()
+        with self._connect() as connection:
+            return self.link_attachments_in_connection(
+                connection,
+                attachment_ids,
+                conversation_id=conversation_id,
+                message_id=message_id,
+                user_id=user_id,
+                linked_at=linked_at,
+            )
+
+    def link_attachments_in_connection(
+        self,
+        connection: Connection,
+        attachment_ids: list[str],
+        *,
+        conversation_id: str,
+        message_id: str,
+        user_id: str | None,
+        linked_at: datetime,
+    ) -> list[ChatAttachment]:
+        """Associate uploaded attachments using one existing SQLite transaction."""
+
         if not attachment_ids:
             return []
 
-        records = self.get_attachment_records(attachment_ids, user_id=user_id)
+        self._ensure_schema()
+        records = self._get_attachment_records_in_connection(
+            connection,
+            attachment_ids,
+            user_id=user_id,
+        )
         if len(records) != len(attachment_ids):
             raise RuntimeError("存在无效或无权访问的附件引用。")
 
-        self._ensure_schema()
-        with self._connect() as connection:
-            for record in records:
-                if record.message_id is not None and record.message_id != message_id:
-                    raise RuntimeError("附件已绑定到其他消息，不能重复发送。")
-                connection.execute(
-                    """
-                    UPDATE chat_attachments
-                    SET conversation_id = ?,
-                        message_id = ?,
-                        linked_at = ?
-                    WHERE attachment_id = ?
-                    """,
-                    (
-                        conversation_id,
-                        message_id,
-                        linked_at.isoformat(),
-                        record.attachment.attachment_id,
-                    ),
-                )
+        for record in records:
+            if record.message_id is not None and record.message_id != message_id:
+                raise RuntimeError("附件已绑定到其他消息，不能重复发送。")
+            connection.execute(
+                """
+                UPDATE chat_attachments
+                SET conversation_id = ?,
+                    message_id = ?,
+                    linked_at = ?
+                WHERE attachment_id = ?
+                """,
+                (
+                    conversation_id,
+                    message_id,
+                    linked_at.isoformat(),
+                    record.attachment.attachment_id,
+                ),
+            )
 
         return [record.attachment for record in records]
 
@@ -282,6 +288,12 @@ class AttachmentStore:
         if self._schema_ready:
             return
 
+        # chat_attachments has foreign keys to the conversation tables, so a
+        # fresh SQLite database must create those parent tables first.
+        from app.persistence.conversation_store import ConversationStore
+
+        ConversationStore(self._config)._ensure_schema()
+
         with self._connect() as connection:
             connection.executescript("""
                 CREATE TABLE IF NOT EXISTS chat_attachments (
@@ -314,6 +326,38 @@ class AttachmentStore:
                 """)
 
         self._schema_ready = True
+
+    def _get_attachment_records_in_connection(
+        self,
+        connection: Connection,
+        attachment_ids: list[str],
+        *,
+        user_id: str | None,
+    ) -> list[AttachmentRecord]:
+        placeholders = ", ".join("?" for _ in attachment_ids)
+        parameters: list[object] = list(attachment_ids)
+        statement = f"""
+            SELECT attachment_id, conversation_id, message_id, user_id,
+                   kind, mime_type, file_name, file_size,
+                   summary, extracted_text, stored_path, created_at
+            FROM chat_attachments
+            WHERE attachment_id IN ({placeholders})
+        """
+        if user_id is None:
+            statement += " AND user_id IS NULL"
+        else:
+            statement += " AND user_id = ?"
+            parameters.append(user_id)
+
+        rows = connection.execute(statement, tuple(parameters)).fetchall()
+        row_by_id = {
+            str(row["attachment_id"]): self._row_to_record(row) for row in rows
+        }
+        return [
+            row_by_id[attachment_id]
+            for attachment_id in attachment_ids
+            if attachment_id in row_by_id
+        ]
 
     def _connect(self) -> Connection:
         database_path = self._config.app_sqlite_path

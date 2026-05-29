@@ -27,7 +27,13 @@ from app.models.schemas import (
     ConversationSummary,
     RetrievedAnswer,
 )
-from app.services.attachment_service import StoredAttachmentFile
+from app.persistence.attachment_store import AttachmentStore
+from app.persistence.conversation_store import ConversationStore
+from app.services.attachment_service import (
+    AttachmentService,
+    StoredAttachmentFile,
+    UploadAttachmentInput,
+)
 
 
 class _FakeMessage:
@@ -176,6 +182,7 @@ class _FakeAttachmentService:
         self.conversation_file_calls: list[tuple[str, str | None]] = []
         self.deleted_attachment_file_calls: list[list[str]] = []
         self.released_attachment_calls: list[tuple[str | None, list[str]]] = []
+        self.attachment_store = object()
 
     def resolve_attachments(self, attachment_refs, *, user_id: str | None):
         attachment_ids = [ref.attachment_id for ref in attachment_refs]
@@ -222,6 +229,31 @@ class _ExplodingLLMClient:
     def invoke_json(self, *, prompt: str, schema):
         del prompt, schema
         raise RuntimeError("llm unavailable")
+
+
+class _ExplodingQueryLogService(_FakeQueryLogService):
+    """Query-log double that simulates disk or filesystem failures."""
+
+    def record_question(self, question: str, user_id: str | None, mode: str) -> None:
+        del question, user_id, mode
+        raise OSError("disk full")
+
+
+class _FailingLinkAttachmentStore(AttachmentStore):
+    """Attachment store double that fails during the transactional link step."""
+
+    def link_attachments_in_connection(
+        self,
+        connection,
+        attachment_ids: list[str],
+        *,
+        conversation_id: str,
+        message_id: str,
+        user_id: str | None,
+        linked_at: datetime,
+    ) -> list[ChatAttachment]:
+        del connection, attachment_ids, conversation_id, message_id, user_id, linked_at
+        raise RuntimeError("附件绑定失败")
 
 
 def test_campus_agent_uses_agent_runtime_when_llm_is_configured(
@@ -398,6 +430,70 @@ def test_campus_agent_releases_unlinked_attachments_when_chat_fails(
     ]
 
 
+def test_campus_agent_does_not_leave_history_when_attachment_link_fails(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    """A failed attachment bind must not leave a persisted conversation turn."""
+
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    config = Settings(
+        _env_file=None,
+        APP_SQLITE_PATH=tmp_path / "state" / "knowcarp.sqlite3",
+        ATTACHMENTS_DIR=tmp_path / "attachments",
+    )
+    conversation_store = ConversationStore(config)
+    attachment_store = _FailingLinkAttachmentStore(config)
+    attachment_service = AttachmentService(
+        config=config,
+        attachment_store_=attachment_store,
+    )
+    uploaded = attachment_service.upload_files(
+        [
+            UploadAttachmentInput(
+                file_name="guide.txt",
+                mime_type="text/plain",
+                content=b"hello world",
+            )
+        ],
+        user_id="user-1",
+    )
+    attachment_id = uploaded[0].attachment_id
+    agent = CampusAgent(
+        config=config,
+        conversation_store_=conversation_store,
+        attachment_service_=attachment_service,
+        legacy_answerer=lambda _: RetrievedAnswer(
+            answer="我已阅读附件。",
+            mode="retrieval-only",
+            sources=[],
+        ),
+    )
+
+    with pytest.raises(RuntimeError, match="附件绑定失败"):
+        agent.chat(
+            ChatRequest(
+                conversation_id="conv-rollback-1",
+                user_id="user-1",
+                message=ChatRequestMessage(
+                    message_id="msg-user-1",
+                    content="请阅读附件",
+                    attachments=[ChatAttachmentRef(attachment_id=attachment_id)],
+                ),
+            )
+        )
+
+    assert (
+        conversation_store.get_conversation_messages(
+            "conv-rollback-1",
+            user_id="user-1",
+        )
+        is None
+    )
+    assert attachment_store.get_attachment_records([attachment_id], user_id="user-1") == []
+    assert not any(path.is_file() for path in config.attachments_dir.rglob("*"))
+
+
 def test_campus_agent_records_distinct_turn_timestamps(monkeypatch) -> None:
     """Persist separate user and assistant timestamps for one chat turn."""
 
@@ -453,6 +549,33 @@ def test_campus_agent_records_distinct_turn_timestamps(monkeypatch) -> None:
     assert response.message.created_at == saved_turn["assistant_created_at"]
 
 
+def test_campus_agent_ignores_query_log_failures_after_turn_is_saved(
+    monkeypatch,
+) -> None:
+    """Analytics failures should not turn one successful chat into an error."""
+
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    config = Settings(_env_file=None)
+    conversation_store = _FakeConversationStore()
+    agent = CampusAgent(
+        config=config,
+        query_log_service_=_ExplodingQueryLogService(),
+        legacy_answerer=lambda _: RetrievedAnswer(
+            answer="当前未配置在线大模型。",
+            mode="retrieval-only",
+            sources=[],
+        ),
+        conversation_store_=conversation_store,
+    )
+
+    response = agent.chat(
+        ChatRequest(message=ChatRequestMessage(content="宿舍门禁时间是什么时候？"))
+    )
+
+    assert response.mode == "retrieval-only"
+    assert conversation_store.saved_turns[0]["conversation_id"] == response.conversation_id
+
+
 def test_campus_agent_includes_uploaded_attachments_in_agent_input(monkeypatch) -> None:
     """Uploaded attachments should be converted into multimodal agent input."""
 
@@ -506,7 +629,8 @@ def test_campus_agent_includes_uploaded_attachments_in_agent_input(monkeypatch) 
     assert request_content[1]["type"] == "text"
     assert "guide.txt" in request_content[1]["text"]
     assert attachment_service.resolve_calls == [("user-1", ["att-1"])]
-    assert attachment_service.link_calls[0][0] == response.conversation_id
+    assert conversation_store.saved_turns[0]["attachment_ids"] == ["att-1"]
+    assert conversation_store.saved_turns[0]["attachment_store_"] is attachment_service.attachment_store
     assert "guide.txt" in conversation_store.saved_turns[0]["user_content"]
 
 
@@ -876,6 +1000,72 @@ def test_campus_agent_stream_releases_unlinked_attachments_on_error(
     assert attachment_service.released_attachment_calls == [
         ("user-1", ["att-1"])
     ]
+
+
+def test_campus_agent_stream_does_not_emit_completed_when_persist_fails(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    """Streaming should end with error only when transactional persistence fails."""
+
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    config = Settings(
+        _env_file=None,
+        APP_SQLITE_PATH=tmp_path / "state" / "knowcarp.sqlite3",
+        ATTACHMENTS_DIR=tmp_path / "attachments",
+    )
+    conversation_store = ConversationStore(config)
+    attachment_store = _FailingLinkAttachmentStore(config)
+    attachment_service = AttachmentService(
+        config=config,
+        attachment_store_=attachment_store,
+    )
+    uploaded = attachment_service.upload_files(
+        [
+            UploadAttachmentInput(
+                file_name="guide.txt",
+                mime_type="text/plain",
+                content=b"hello world",
+            )
+        ],
+        user_id="user-1",
+    )
+    attachment_id = uploaded[0].attachment_id
+    agent = CampusAgent(
+        config=config,
+        conversation_store_=conversation_store,
+        attachment_service_=attachment_service,
+        legacy_answerer=lambda _: RetrievedAnswer(
+            answer="当前未配置在线大模型。",
+            mode="retrieval-only",
+            sources=[],
+        ),
+    )
+
+    events = list(
+        agent.stream_chat(
+            ChatRequest(
+                conversation_id="conv-stream-rollback",
+                user_id="user-1",
+                message=ChatRequestMessage(
+                    message_id="msg-user-stream",
+                    content="请阅读附件",
+                    attachments=[ChatAttachmentRef(attachment_id=attachment_id)],
+                ),
+                stream=True,
+            )
+        )
+    )
+
+    assert all(event.event != "message.completed" for event in events)
+    assert events[-1].event == "error"
+    assert (
+        conversation_store.get_conversation_messages(
+            "conv-stream-rollback",
+            user_id="user-1",
+        )
+        is None
+    )
 
 
 def test_campus_agent_lists_persisted_conversations() -> None:

@@ -95,8 +95,18 @@ class AttachmentService:
         self.cleanup_stale_unlinked_attachments()
 
         attachments: list[ChatAttachment] = []
-        for file in files:
-            attachments.append(self._upload_one_file(file, user_id=user_id))
+        try:
+            for file in files:
+                attachments.append(self._upload_one_file(file, user_id=user_id))
+        except Exception:
+            self.release_unlinked_attachments(
+                [
+                    ChatAttachmentRef(attachment_id=attachment.attachment_id)
+                    for attachment in attachments
+                ],
+                user_id=user_id,
+            )
+            raise
         return attachments
 
     def resolve_attachments(
@@ -217,6 +227,12 @@ class AttachmentService:
             self._delete_one_file(record.stored_path)
         return len(records)
 
+    @property
+    def attachment_store(self) -> AttachmentStore:
+        """Expose the attachment persistence adapter for transaction-scoped writes."""
+
+        return self._attachment_store
+
     def get_attachment_file(
         self,
         attachment_id: str,
@@ -275,25 +291,24 @@ class AttachmentService:
 
         try:
             extraction = self._registry.extract(context)
+            attachment = ChatAttachment(
+                attachment_id=attachment_id,
+                kind=extraction.kind,
+                mime_type=extraction.mime_type,
+                file_name=file_name,
+                file_size=len(file.content),
+                summary=extraction.summary,
+                extracted_text=extraction.extracted_text,
+                created_at=created_at,
+            )
+            return self._attachment_store.save_attachment(
+                attachment=attachment,
+                stored_path=stored_path,
+                user_id=user_id,
+            )
         except Exception:
-            stored_path.unlink(missing_ok=True)
+            self._delete_one_file(stored_path)
             raise
-
-        attachment = ChatAttachment(
-            attachment_id=attachment_id,
-            kind=extraction.kind,
-            mime_type=extraction.mime_type,
-            file_name=file_name,
-            file_size=len(file.content),
-            summary=extraction.summary,
-            extracted_text=extraction.extracted_text,
-            created_at=created_at,
-        )
-        return self._attachment_store.save_attachment(
-            attachment=attachment,
-            stored_path=stored_path,
-            user_id=user_id,
-        )
 
     def _build_storage_path(self, attachment_id: str, file_name: str) -> Path:
         return self._config.attachments_dir / attachment_id / file_name
@@ -351,7 +366,6 @@ def _normalize_mime_type(file_name: str, mime_type: str | None) -> str:
         return "text/plain"
     if file_name.lower().endswith(".docx"):
         return (
-            "application/vnd.openxmlformats-officedocument"
-            ".wordprocessingml.document"
+            "application/vnd.openxmlformats-officedocument" ".wordprocessingml.document"
         )
     return "application/octet-stream"

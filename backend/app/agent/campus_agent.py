@@ -162,6 +162,10 @@ class CampusAgent:
                         resolved_input,
                     )
                 self._record_chat_turn(request, response, context, resolved_input)
+                yield ChatStreamEvent(
+                    event="message.completed",
+                    data=response.model_dump(mode="json"),
+                )
             except Exception as exc:  # noqa: BLE001 - 流式生成中任何失败都要回报给前端
                 # 流式接口无法再退回 HTTP 4xx/5xx，必须以 error 事件收尾，
                 # 否则前端 assistant 气泡会永远停留在 pending 状态。
@@ -358,10 +362,6 @@ class CampusAgent:
             sources=latest_sources,
             grounding=grounding,
         )
-        yield ChatStreamEvent(
-            event="message.completed",
-            data=response.model_dump(mode="json"),
-        )
         return response
 
     def _stream_with_legacy(
@@ -390,10 +390,6 @@ class CampusAgent:
             answer=result.answer,
             mode=result.mode,
             sources=result.sources,
-        )
-        yield ChatStreamEvent(
-            event="message.completed",
-            data=response.model_dump(mode="json"),
         )
         return response
 
@@ -581,18 +577,24 @@ class CampusAgent:
             mode=response.mode,
             sources=response.sources,
             title=context.conversation_title,
+            attachment_ids=[
+                attachment_ref.attachment_id
+                for attachment_ref in request.message.attachments
+            ],
+            attachment_store_=self._attachment_service.attachment_store,
+            attachment_user_id=request.user_id,
+            attachment_linked_at=(
+                self._clock() if request.message.attachments else None
+            ),
         )
-        self._attachment_service.link_attachments(
-            request.message.attachments,
-            conversation_id=response.conversation_id,
-            message_id=response.message.parent_message_id,
-            user_id=request.user_id,
-        )
-        self._query_log_service.record_question(
-            question=resolved_input.persisted_content,
-            user_id=request.user_id,
-            mode=response.mode,
-        )
+        try:
+            self._query_log_service.record_question(
+                question=resolved_input.persisted_content,
+                user_id=request.user_id,
+                mode=response.mode,
+            )
+        except Exception:
+            return
 
     def _release_failed_request_attachments(self, request: ChatRequest) -> None:
         """Best-effort cleanup for attachments left unbound by failed sends."""

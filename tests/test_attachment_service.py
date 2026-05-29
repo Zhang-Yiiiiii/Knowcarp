@@ -3,6 +3,7 @@
 from datetime import datetime, timezone
 import io
 from pathlib import Path
+import pytest
 import sys
 from uuid import uuid4
 import zipfile
@@ -25,8 +26,8 @@ def test_attachment_service_deletes_conversation_files(tmp_path) -> None:
     attachment_id = f"att-{uuid4()}"
     config = Settings(
         _env_file=None,
-        app_sqlite_path=tmp_path / "state" / "knowcarp.sqlite3",
-        attachments_dir=tmp_path / "attachments",
+        APP_SQLITE_PATH=tmp_path / "state" / "knowcarp.sqlite3",
+        ATTACHMENTS_DIR=tmp_path / "attachments",
     )
     store = AttachmentStore(config)
     conversation_store = ConversationStore(config)
@@ -97,8 +98,8 @@ def test_attachment_service_releases_only_unlinked_attachments(tmp_path) -> None
     orphan_attachment_id = f"att-{uuid4()}"
     config = Settings(
         _env_file=None,
-        app_sqlite_path=tmp_path / "state" / "knowcarp.sqlite3",
-        attachments_dir=tmp_path / "attachments",
+        APP_SQLITE_PATH=tmp_path / "state" / "knowcarp.sqlite3",
+        ATTACHMENTS_DIR=tmp_path / "attachments",
     )
     store = AttachmentStore(config)
     conversation_store = ConversationStore(config)
@@ -194,9 +195,9 @@ def test_attachment_service_upload_cleans_stale_unlinked_attachments(
     fresh_attachment_id = f"att-{uuid4()}"
     config = Settings(
         _env_file=None,
-        app_sqlite_path=tmp_path / "state" / "knowcarp.sqlite3",
-        attachments_dir=tmp_path / "attachments",
-        attachment_unlinked_ttl_hours=24,
+        APP_SQLITE_PATH=tmp_path / "state" / "knowcarp.sqlite3",
+        ATTACHMENTS_DIR=tmp_path / "attachments",
+        ATTACHMENT_UNLINKED_TTL_HOURS=24,
     )
     store = AttachmentStore(config)
     service = AttachmentService(
@@ -263,13 +264,51 @@ def test_attachment_service_upload_cleans_stale_unlinked_attachments(
     ]
 
 
+def test_attachment_service_rolls_back_batch_when_later_file_fails(
+    tmp_path,
+) -> None:
+    """One failed file should roll back earlier successful uploads in the batch."""
+
+    config = Settings(
+        _env_file=None,
+        APP_SQLITE_PATH=tmp_path / "state" / "knowcarp.sqlite3",
+        ATTACHMENTS_DIR=tmp_path / "attachments",
+    )
+    store = AttachmentStore(config)
+    service = AttachmentService(config=config, attachment_store_=store)
+
+    with pytest.raises(RuntimeError, match="broken.pdf"):
+        service.upload_files(
+            [
+                UploadAttachmentInput(
+                    file_name="guide.txt",
+                    mime_type="text/plain",
+                    content=b"hello world",
+                ),
+                UploadAttachmentInput(
+                    file_name="broken.pdf",
+                    mime_type="application/pdf",
+                    content=b"not-a-real-pdf",
+                ),
+            ],
+            user_id="user-1",
+        )
+
+    assert not any(path.is_file() for path in config.attachments_dir.rglob("*"))
+    with store._connect() as connection:
+        row = connection.execute(
+            "SELECT COUNT(*) AS count FROM chat_attachments"
+        ).fetchone()
+    assert int(row["count"]) == 0
+
+
 def test_attachment_service_uploads_docx_and_extracts_text(tmp_path) -> None:
         """Accept DOCX uploads and expose extracted text for chat use."""
 
         config = Settings(
                 _env_file=None,
-                app_sqlite_path=tmp_path / "state" / "knowcarp.sqlite3",
-                attachments_dir=tmp_path / "attachments",
+            APP_SQLITE_PATH=tmp_path / "state" / "knowcarp.sqlite3",
+            ATTACHMENTS_DIR=tmp_path / "attachments",
         )
         store = AttachmentStore(config)
         service = AttachmentService(config=config, attachment_store_=store)

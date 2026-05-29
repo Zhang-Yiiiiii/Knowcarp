@@ -272,8 +272,8 @@ def test_upload_chat_attachments_route_returns_400_for_invalid_pdf(
 
     config = Settings(
         _env_file=None,
-        app_sqlite_path=tmp_path / "state" / "knowcarp.sqlite3",
-        attachments_dir=tmp_path / "attachments",
+        APP_SQLITE_PATH=tmp_path / "state" / "knowcarp.sqlite3",
+        ATTACHMENTS_DIR=tmp_path / "attachments",
     )
     attachment_service = AttachmentService(
         config=config,
