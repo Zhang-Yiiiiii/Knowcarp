@@ -178,8 +178,7 @@ export function useChat({
           },
         ])
       } catch (err) {
-        const message =
-          err instanceof ApiError ? err.message : '发送失败，请稍后重试。'
+        const message = buildSendFailureMessage(err, uploadedAttachments)
         setError(message)
         if (userMessage !== null) {
           setMessages((prev) => markFailedMessage(prev, userMessage!.id))
@@ -227,6 +226,38 @@ function buildUserMessageContent(
   }
   void attachments
   return ''
+}
+
+function buildSendFailureMessage(
+  error: unknown,
+  uploadedAttachments: ChatAttachment[],
+): string {
+  if (error instanceof ApiError) {
+    const detail = (error.message || '发送失败，请稍后重试。').trim()
+    if (uploadedAttachments.length === 0) {
+      return detail
+    }
+    if (detail.includes('已回收附件，请重新上传')) {
+      return detail.startsWith('附件发送失败')
+        ? detail
+        : `附件发送失败：${detail}`
+    }
+    return detail.startsWith('附件发送失败')
+      ? `${ensureSentencePunctuation(detail)}已回收附件，请重新上传。`
+      : `附件发送失败：${ensureSentencePunctuation(detail)}已回收附件，请重新上传。`
+  }
+
+  if (uploadedAttachments.length > 0) {
+    return '附件发送失败，请检查网络后重新上传附件。'
+  }
+  return '发送失败，请稍后重试。'
+}
+
+function ensureSentencePunctuation(message: string): string {
+  if (/[。！？.!?]$/.test(message)) {
+    return message
+  }
+  return `${message}。`
 }
 
 function ensurePendingAssistantMessage(

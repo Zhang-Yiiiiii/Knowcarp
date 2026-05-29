@@ -123,7 +123,9 @@ function AttachmentFileCard({
       <span className="chat-attachment-file-icon" aria-hidden="true">
         {attachment.kind === 'pdf' ? (
           <BookIcon width={18} height={18} />
-        ) : attachment.kind === 'text' || attachment.kind === 'markdown' ? (
+        ) : attachment.kind === 'text' ||
+          attachment.kind === 'markdown' ||
+          attachment.kind === 'docx' ? (
           <ClipboardIcon width={18} height={18} />
         ) : (
           <SourceIcon width={18} height={18} />
@@ -160,6 +162,9 @@ function formatAttachmentLabel(kind: NonNullable<ChatMessage['attachments']>[num
   }
   if (kind === 'markdown') {
     return 'Markdown 文件'
+  }
+  if (kind === 'docx') {
+    return 'Word 文档'
   }
   if (kind === 'text') {
     return '文本文件'

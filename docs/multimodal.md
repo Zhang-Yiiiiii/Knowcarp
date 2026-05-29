@@ -10,7 +10,7 @@
 - 当前多模态聊天支持哪些附件类型。
 - 附件是如何上传、落盘、持久化、绑定到会话消息的。
 - 多模态输入是在什么阶段进入模型的。
-- 图片、PDF、文本类附件当前分别能做什么，不能做什么。
+- 图片、PDF、文本类、Word 附件当前分别能做什么，不能做什么。
 
 ## 2. 当前能力概览
 
@@ -22,6 +22,7 @@
 | PDF | `.pdf` | 抽取文本供查询与摘要使用，同时把原始 PDF 作为文件输入发送给模型 |
 | 文本 | `.txt` | 读取文本内容，作为文本块发送给模型 |
 | Markdown | `.md` `.markdown` | 读取文本内容，作为文本块发送给模型 |
+| Word | `.docx` | 抽取正文文本，作为文本块发送给模型，并以文件卡片形式回放 |
 
 当前能力特点：
 
@@ -30,6 +31,7 @@
 - 会话历史支持回放附件；图片可直接预览，其他文件可点击打开或下载。
 - 删除会话时，数据库记录和会话已绑定附件的物理文件会一起清理。
 - 上传成功但未绑定到消息的附件会在发送失败时立即回收，并按 TTL 做机会清理。
+- 前端在附件发送失败时会明确提示“已回收附件，请重新上传”。
 
 当前明确未实现：
 
@@ -122,7 +124,7 @@ data/attachments/{attachment_id}/{file_name}
 
 - 图片：`image` 内容块。
 - PDF：`file` 内容块。
-- TXT / Markdown：`text` 内容块。
+- TXT / Markdown / DOCX：`text` 内容块。
 
 如果用户没有输入文字，只上传附件：
 
@@ -251,6 +253,13 @@ data/state/knowcarp.sqlite3
 
 其中，文本读取会兼容常见 Windows 编码（UTF-8 with BOM、UTF-16、GB18030）。
 
+### 6.4 Word DOCX
+
+- 保存原始文件。
+- 使用 `docx2txt` 抽取正文文本。
+- `summary` 和 `extracted_text` 来自文档正文。
+- 作为普通 `text` 内容块发给模型。
+
 ## 7. 前端展示规则
 
 当前前端展示规则是：
@@ -275,6 +284,7 @@ data/state/knowcarp.sqlite3
 当前允许的 MIME 类型：
 
 - `application/pdf`
+- `application/vnd.openxmlformats-officedocument.wordprocessingml.document`
 - `image/gif`
 - `image/jpeg`
 - `image/png`
@@ -302,13 +312,13 @@ embedding 文档参与知识库检索。
 ### 9.3 retrieval-only 不提供多模态文件理解
 
 未配置在线大模型时，系统走 `retrieval-only` 路径。
-该路径不会把图片、PDF 等文件作为真正的多模态输入交给模型理解，
+该路径不会把图片、PDF、DOCX 等文件作为真正的多模态输入交给模型理解，
 只能依赖现有的纯文本 query fallback。
 
 因此：
 
 - 不应把 `retrieval-only` 视为图片理解或文件理解能力。
-- 若需要基于图片、PDF 等附件内容做回答，应使用 `rag+llm` 模式。
+- 若需要基于图片、PDF、DOCX 等附件内容做回答，应使用 `rag+llm` 模式。
 
 ### 9.4 未绑定附件的清理策略
 
@@ -324,7 +334,7 @@ embedding 文档参与知识库检索。
 
 1. 图片 OCR：提升纯图片消息的 query 构造与检索能力。
 2. 会话级附件检索：让当前会话上传的附件形成临时可检索材料集合。
-3. 更多附件策略：如 DOCX、PPTX 等。
+3. 更多附件策略：如 PPTX 等。
 
 ## 11. 关联文档
 

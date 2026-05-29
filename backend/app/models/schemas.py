@@ -60,7 +60,7 @@ class GroundingInfo(BaseModel):
     contribution_suggestion: ContributionSuggestion | None = None
 
 
-AttachmentKind = Literal["image", "pdf", "markdown", "text"]
+AttachmentKind = Literal["image", "pdf", "markdown", "text", "docx"]
 
 
 class ChatAttachmentRef(BaseModel):
@@ -470,6 +470,7 @@ class UserListResponse(BaseModel):
 
 
 # ---------- admin / knowledge entry ----------
+
 
 class KnowledgeEntryCreate(BaseModel):
     """Payload for creating a knowledge entry (admin direct add)."""

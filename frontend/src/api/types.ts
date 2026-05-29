@@ -11,7 +11,7 @@ export interface SourceSnippet {
 /** 聊天附件元数据。 */
 export interface ChatAttachment {
   attachment_id: string
-  kind: 'image' | 'pdf' | 'markdown' | 'text'
+  kind: 'image' | 'pdf' | 'markdown' | 'text' | 'docx'
   mime_type: string
   file_name: string
   file_size: number

@@ -1,9 +1,11 @@
 """Tests for attachment storage cleanup behavior."""
 
 from datetime import datetime, timezone
+import io
 from pathlib import Path
 import sys
 from uuid import uuid4
+import zipfile
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR / "backend"))
@@ -259,3 +261,72 @@ def test_attachment_service_upload_cleans_stale_unlinked_attachments(
     assert [record.attachment.attachment_id for record in fresh_records] == [
         fresh_attachment_id
     ]
+
+
+def test_attachment_service_uploads_docx_and_extracts_text(tmp_path) -> None:
+        """Accept DOCX uploads and expose extracted text for chat use."""
+
+        config = Settings(
+                _env_file=None,
+                app_sqlite_path=tmp_path / "state" / "knowcarp.sqlite3",
+                attachments_dir=tmp_path / "attachments",
+        )
+        store = AttachmentStore(config)
+        service = AttachmentService(config=config, attachment_store_=store)
+
+        attachments = service.upload_files(
+                [
+                        UploadAttachmentInput(
+                                file_name="guide.docx",
+                                mime_type=(
+                                        "application/vnd.openxmlformats-officedocument"
+                                        ".wordprocessingml.document"
+                                ),
+                                content=_build_minimal_docx_bytes("宿舍门禁时间为 23:30。"),
+                        )
+                ],
+                user_id="user-1",
+        )
+
+        assert len(attachments) == 1
+        assert attachments[0].kind == "docx"
+        assert attachments[0].mime_type == (
+                "application/vnd.openxmlformats-officedocument"
+                ".wordprocessingml.document"
+        )
+        assert "宿舍门禁时间为 23:30。" in attachments[0].extracted_text
+
+
+def _build_minimal_docx_bytes(text: str) -> bytes:
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+                archive.writestr(
+                        "[Content_Types].xml",
+                        """<?xml version="1.0" encoding="UTF-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+    <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+    <Default Extension="xml" ContentType="application/xml"/>
+    <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>""",
+                )
+                archive.writestr(
+                        "_rels/.rels",
+                        """<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+    <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>""",
+                )
+                archive.writestr(
+                        "word/document.xml",
+                        f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+    <w:body>
+        <w:p>
+            <w:r>
+                <w:t>{text}</w:t>
+            </w:r>
+        </w:p>
+    </w:body>
+</w:document>""",
+                )
+        return buffer.getvalue()

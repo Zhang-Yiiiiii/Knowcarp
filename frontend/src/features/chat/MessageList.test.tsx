@@ -72,4 +72,38 @@ describe('MessageList 附件渲染', () => {
     )
     expect(screen.getByText('PDF 文件')).toBeInTheDocument()
   })
+
+  it('Word 附件显示为文件卡片并标注为 Word 文档', () => {
+    const messages: ChatMessage[] = [
+      {
+        id: 'msg-user-3',
+        role: 'user',
+        content: '请查看 Word 附件',
+        status: 'sent',
+        createdAt: '2026-05-29T12:02:00Z',
+        attachments: [
+          {
+            id: 'att-docx-1',
+            kind: 'docx',
+            mimeType:
+              'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            fileName: 'guide.docx',
+            fileSize: 4096,
+            summary: 'Word 摘要',
+            extractedText: 'Word 正文',
+            createdAt: '2026-05-29T12:02:00Z',
+            contentUrl: 'http://api.test/chat/attachments/att-docx-1/content?user_id=web-1',
+          },
+        ],
+      },
+    ]
+
+    render(<MessageList messages={messages} isSending={false} />)
+
+    expect(screen.getByRole('link', { name: /guide.docx/i })).toHaveAttribute(
+      'href',
+      'http://api.test/chat/attachments/att-docx-1/content?user_id=web-1',
+    )
+    expect(screen.getByText('Word 文档')).toBeInTheDocument()
+  })
 })

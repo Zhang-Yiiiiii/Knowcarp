@@ -12,6 +12,7 @@ import mimetypes
 from app.attachments.base import AttachmentContext
 from app.attachments.base import AttachmentExtraction
 from app.attachments.base import PreparedAttachment
+from app.attachments.docx import DocxAttachmentStrategy
 from app.attachments.image import ImageAttachmentStrategy
 from app.attachments.markdown import MarkdownAttachmentStrategy
 from app.attachments.pdf import PdfAttachmentStrategy
@@ -43,6 +44,7 @@ class StoredAttachmentFile:
 
 _ALLOWED_MIME_TYPES = {
     "application/pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "image/gif",
     "image/jpeg",
     "image/png",
@@ -67,6 +69,7 @@ class AttachmentService:
         self._registry = registry or AttachmentRegistry(
             [
                 PdfAttachmentStrategy(),
+                DocxAttachmentStrategy(),
                 MarkdownAttachmentStrategy(),
                 TextAttachmentStrategy(),
                 ImageAttachmentStrategy(),
@@ -346,4 +349,9 @@ def _normalize_mime_type(file_name: str, mime_type: str | None) -> str:
         return "text/markdown"
     if file_name.lower().endswith(".txt"):
         return "text/plain"
+    if file_name.lower().endswith(".docx"):
+        return (
+            "application/vnd.openxmlformats-officedocument"
+            ".wordprocessingml.document"
+        )
     return "application/octet-stream"

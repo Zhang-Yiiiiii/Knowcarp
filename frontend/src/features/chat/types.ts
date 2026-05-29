@@ -23,7 +23,7 @@ export interface ChatSource {
 /** 用户上传到聊天中的附件。 */
 export interface ChatAttachment {
   id: string
-  kind: 'image' | 'pdf' | 'markdown' | 'text'
+  kind: 'image' | 'pdf' | 'markdown' | 'text' | 'docx'
   mimeType: string
   fileName: string
   fileSize: number
