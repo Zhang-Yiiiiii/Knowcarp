@@ -37,12 +37,17 @@ KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 F
 - React 前端三板块：聊天、帖子、设置
 - 最小帖子信息流、帖子详情、帖子点赞、评论、回复和评论点赞
 - 推荐算法模块、合成数据、离线评估和基于最小帖子库的在线推荐流水线
+- 爬虫管理后台：增量采集（全量 / 单源重爬 / 停止）、来源 manifest 状态、运行历史、
+  日志查看 / 下载 / 清理、定时采集调度（默认关闭）
 
 当前版本暂未实现：
 
 - 用户提交问答并审核入库
-- 官网网页抓取器
 - 多租户知识库隔离
+- **采集到检索的自动闭环**：当前「采集」只把文章写入 `knowledgeBase/` 并 `merge_to_kb`
+  生成 `knowledgeBase/knowledge_base.json`，**不会自动**同步到 `data/raw/knowledgebase`
+  也不重建索引。新采集内容进入 RAG 仍需手动跑 `scripts/sync_knowledgebase.py`
+  + `scripts/build_index.py`
 - 帖子管理后台
 - 更细粒度帖子行为埋点（停留时长、分享、评论发布等）
 - 基于大规模真实阅读行为训练的个性化推荐
@@ -137,6 +142,22 @@ knowledgeBase 原始输出
   删条目 `delete_ref_doc` 清索引、并把帖子审核来源的 `ingested` 翻回 0（帖子可再被审）——
   避免「SQLite 改/删了但检索还命中旧内容」。
 
+- [backend/app/services/crawler_service.py](backend/app/services/crawler_service.py) +
+  [backend/app/api/endpoints/admin_crawler.py](backend/app/api/endpoints/admin_crawler.py)
+  负责管理员爬虫管理后台。`crawler_service` 用 `CrawlerStatus`（`threading.Lock` + `threading.Event`）
+  做进程内单例状态机，后台 daemon 线程跑 `crawler/` 下的采集流水线（SCUT / 教务 / 微信公众号），
+  停止信号经 `stop_event` 逐篇透传；manifest 读 `knowledgeBase/crawl_manifest.json`、日志读
+  `knowledgeBase/logs/`、运行历史与调度配置存 `knowledgeBase/logs/` 下的 JSON/JSONL。
+  调度器是另一条 daemon 线程，由 `main.lifespan` 拉起 / 停止，默认 `enabled=false`，间隔 1–168h。
+  对外端点（全部 `Depends(get_current_admin)`）：`POST /admin/crawler/run`（全量增量采集）、
+  `POST /admin/crawler/stop`、`GET /admin/crawler/status`、`GET /admin/crawler/sources`、
+  `POST /admin/crawler/sources/{name}/run`（单源重爬，可 `reset`）、
+  `DELETE /admin/crawler/sources/{name}`（重置来源采集记录）、`GET /admin/crawler/logs`、
+  `GET /admin/crawler/logs/{filename}`（读尾部 N 行 / `download` 下载全文）、
+  `DELETE /admin/crawler/logs`、`GET /admin/crawler/history`、`GET|PUT /admin/crawler/schedule`。
+  **注意**：采集只写入 `knowledgeBase/` 并 `merge_to_kb`，不自动 sync 到 `data/raw` 也不重建索引（见 §2 能力边界）。
+  **运行约束**：状态机与调度器均为进程内单例，仅适用于单进程部署；多 worker 下每进程各起一个调度器、状态互不可见。
+
 - [backend/app/auth/](backend/app/auth/) + [backend/app/api/endpoints/auth.py](backend/app/api/endpoints/auth.py) + [backend/app/api/endpoints/users.py](backend/app/api/endpoints/users.py) + [backend/app/persistence/user_store.py](backend/app/persistence/user_store.py)
   负责用户与管理员鉴权 v2：bcrypt + JWT（access 8h + refresh 7d），登录限流 + 防用户枚举；
   `POST /auth/register` / `/auth/login` / `/auth/refresh` / `GET /auth/me`、
@@ -197,7 +218,8 @@ knowledgeBase 原始输出
   聊天页含「问的最多」排行榜面板与「答不上引导发帖」贡献卡片；
   管理员后台 5 Tab——知识条目管理、**审核工作区**（逐条精审待审候选，含原帖/评论原文/
   可编辑草稿，长文用可滚动输入框）、**审核日志**（只读历史轨迹）、用户管理（卡片行 + 角色筛选 + 禁用）、
-  爬虫管理（占位）；管理员有专属的 AdminProfilePage（无密码修改）；
+  **爬虫管理**（采集触发 / 停止、来源列表与单源重爬、运行状态与历史、日志查看 / 下载 / 清理、
+  定时采集开关与间隔，前端 3s 轮询状态）；管理员有专属的 AdminProfilePage（无密码修改）；
   帖子区评论 admin 视角可切换精选、已入库帖子有标识。
 
 ### 3.3 Agent 角色与提示词策略
@@ -593,7 +615,7 @@ python scripts/build_index.py
 ## 13. 后续迭代建议
 
 - 把用户贡献问答做成待审核表
-- 新增网页抓取导入器
+- 打通采集 → 同步 → 重建索引的自动闭环（当前需手动跑 sync + build_index）
 - 补充评测集与命中率报告
 - 引入更细的权限体系
 - 二期再考虑 LangGraph 做审核流和复杂编排
