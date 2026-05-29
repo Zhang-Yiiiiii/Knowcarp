@@ -46,8 +46,9 @@ class WechatCrawler(BaseCrawler):
     """
 
     def __init__(self, output_dir: str = "knowledgeBase/wechat", source_name: str = "",
-                 delay: float = 6.0, manifest=None):
-        super().__init__(output_dir, delay, source_name, manifest=manifest)
+                 delay: float = 6.0, manifest=None, stop_event=None):
+        super().__init__(output_dir, delay, source_name, manifest=manifest,
+                         stop_event=stop_event)
         self.searcher = _SogouSearcher(delay=delay)
 
     # ── Public API ──────────────────────────────────────────────
@@ -71,11 +72,19 @@ class WechatCrawler(BaseCrawler):
     def _fetch_refs(self, refs: list[dict]):
         logger.info("[%s] %d articles to fetch", self.source_name, len(refs))
         count = 0
+        new_urls: list[str] = []
+        newest_id = ""
+        last_date = ""
         for i, ref in enumerate(refs):
+            if self.stop_event and self.stop_event.is_set():
+                logger.info("[%s] Stop requested, breaking at %d/%d",
+                           self.source_name, i + 1, len(refs))
+                break
             url = ref["url"]
             if url in self.seen_urls or not url.startswith("http"):
                 continue
             self.seen_urls.add(url)
+            new_urls.append(url)
 
             self._rate_limit()
             html = self._fetch(url)
@@ -87,6 +96,11 @@ class WechatCrawler(BaseCrawler):
             except Exception:
                 continue
 
+            if not newest_id:
+                newest_id = url
+            if ref.get("date") and not last_date:
+                last_date = ref["date"]
+
             account = self._extract_account(html) or ref.get("account", "")
             self._save(url, ref.get("title", title), ref.get("date", ""),
                        title, content, html)
@@ -94,7 +108,10 @@ class WechatCrawler(BaseCrawler):
             if count % 10 == 0:
                 logger.info("[%s] %d/%d", self.source_name, count, len(refs))
 
-        logger.info("[%s] DONE: %d articles", self.source_name, count)
+        if self.manifest and new_urls:
+            self.manifest.update(self.source_name, new_urls, newest_id, last_date)
+
+        logger.info("[%s] DONE: %d new articles", self.source_name, count)
 
     def discover(self) -> list[dict]:
         return []  # Not used; discovery happens in run_by_*

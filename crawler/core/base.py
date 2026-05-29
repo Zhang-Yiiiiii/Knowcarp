@@ -41,13 +41,14 @@ class BaseCrawler(ABC):
     """
 
     def __init__(self, output_dir: str, delay: float = 2.0, source_name: str = "",
-                 manifest: CrawlManifest | None = None):
+                 manifest: CrawlManifest | None = None, stop_event=None):
         self.output_dir = Path(output_dir)
         self.delay = delay
         self.source_name = source_name
         self.session = self._build_session()
         self.seen_urls: set[str] = set()
         self.manifest = manifest
+        self.stop_event = stop_event  # threading.Event, checked in run() loop
 
         # Load known URLs from manifest + existing files
         if manifest:
@@ -81,7 +82,10 @@ class BaseCrawler(ABC):
         Delegates to ``_extract_title`` and ``_extract_content`` which
         subclasses may override for site-specific selectors.
         """
-        soup = BeautifulSoup(html, "lxml")
+        try:
+            soup = BeautifulSoup(html, "lxml")
+        except Exception:
+            soup = BeautifulSoup(html, "html.parser")
         title = self._extract_title(soup)
         content = self._extract_content(soup)
         return title, content
@@ -111,10 +115,13 @@ class BaseCrawler(ABC):
         count = 0
 
         for i, ref in enumerate(refs):
+            if self.stop_event and self.stop_event.is_set():
+                logger.info("[%s] Stop requested, breaking at %d/%d",
+                           self.source_name, i + 1, len(refs))
+                break
             url = ref["url"]
             if url in self.seen_urls:
                 if incremental and count > 0:
-                    # Already hit known territory, rest is older
                     logger.info("[%s] Hit known article at %d/%d, stopping incremental",
                                self.source_name, i + 1, len(refs))
                     break

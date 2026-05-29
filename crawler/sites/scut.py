@@ -45,8 +45,8 @@ class ScutCrawler(BaseCrawler):
     """
 
     def __init__(self, output_dir: str, list_url: str = "", source_name: str = "",
-                 delay: float = 2.0, max_pages: int = 0, manifest=None):
-        super().__init__(output_dir, delay, source_name, manifest=manifest)
+                 delay: float = 2.0, max_pages: int = 0, manifest=None, stop_event=None):
+        super().__init__(output_dir, delay, source_name, manifest=manifest, stop_event=stop_event)
         self.list_url = list_url
         self.max_pages = max_pages
 

@@ -1,0 +1,40 @@
+2026-05-20 16:00:01,234 - INFO - Crawl started — log: knowledgeBase/logs/crawl_20260520_160001.log
+2026-05-20 16:00:01,235 - INFO - Manifest: 27 sources known
+2026-05-20 16:00:01,236 - INFO - === SCUT ===
+2026-05-20 16:00:02,891 - INFO - [图书馆-本馆资讯] Discovering articles...
+2026-05-20 16:00:03,456 - INFO - [图书馆-本馆资讯] 15 articles to fetch
+2026-05-20 16:00:05,123 - INFO - [图书馆-本馆资讯] Hit known article at 1/15, stopping incremental
+2026-05-20 16:00:05,124 - INFO - [图书馆-本馆资讯] DONE: 0 new → knowledgeBase/scut/图书馆-本馆资讯
+2026-05-20 16:00:06,891 - INFO - [图书馆-资源动态] Discovering articles...
+2026-05-20 16:00:07,345 - INFO - [图书馆-资源动态] 14 articles to fetch
+2026-05-20 16:00:08,012 - INFO - [图书馆-资源动态] Hit known article at 1/14, stopping incremental
+2026-05-20 16:00:08,013 - INFO - [图书馆-资源动态] DONE: 0 new → knowledgeBase/scut/图书馆-资源动态
+2026-05-20 16:00:10,234 - INFO - [教务处-通知公告] Discovering articles...
+2026-05-20 16:00:11,567 - INFO - [教务处-通知公告] 220 articles to fetch
+2026-05-20 16:00:13,890 - INFO - [教务处-通知公告] 1/220: 关于调整2026年春季学期选课安排的通知
+2026-05-20 16:00:16,123 - INFO - [教务处-通知公告] 2/220: 关于2026届本科毕业生学籍信息核对的通知
+2026-05-20 16:00:18,456 - INFO - [教务处-通知公告] 3/220: 华南理工大学2026年辅修专业招生简章
+2026-05-20 16:00:20,789 - INFO - [教务处-通知公告] Hit known article at 4/220, stopping incremental
+2026-05-20 16:00:20,790 - INFO - [教务处-通知公告] DONE: 3 new → knowledgeBase/scut/教务处-通知公告
+2026-05-20 16:00:22,345 - INFO - [研究生院-通知公告] Discovering articles...
+2026-05-20 16:00:23,123 - INFO - [研究生院-通知公告] 25 articles to fetch
+2026-05-20 16:00:24,567 - INFO - [研究生院-通知公告] Hit known article at 1/25, stopping incremental
+2026-05-20 16:00:24,568 - INFO - [研究生院-通知公告] DONE: 0 new → knowledgeBase/scut/研究生院-通知公告
+2026-05-20 16:05:30,123 - INFO - [软件学院-通知公告] Discovering articles...
+2026-05-20 16:05:30,890 - INFO - [软件学院-通知公告] 18 articles to fetch
+2026-05-20 16:05:32,456 - INFO - [软件学院-通知公告] Hit known article at 1/18, stopping incremental
+2026-05-20 16:05:32,457 - INFO - [软件学院-通知公告] DONE: 0 new → knowledgeBase/scut/软件学院-通知公告
+2026-05-20 16:08:00,123 - INFO - === 教务 ===
+2026-05-20 16:08:01,567 - INFO - [教务处-通知公告] Discovering articles...
+2026-05-20 16:08:02,345 - INFO - [教务处-通知公告] Hit known article at 1/10, stopping incremental
+2026-05-20 16:08:02,346 - INFO - [教务处-通知公告] DONE: 0 new → knowledgeBase/scut/教务处-通知公告
+2026-05-20 16:08:04,123 - INFO - [教务处-新闻动态] Discovering articles...
+2026-05-20 16:08:04,890 - INFO - [教务处-新闻动态] Hit known article at 1/8, stopping incremental
+2026-05-20 16:08:04,891 - INFO - [教务处-新闻动态] DONE: 0 new → knowledgeBase/scut/教务处-新闻动态
+2026-05-20 16:08:06,000 - INFO - === WeChat ===
+2026-05-20 16:08:06,001 - WARNING - [华南理工大学] Sogou search returned 0 results (possibly blocked)
+2026-05-20 16:08:12,002 - WARNING - [今日华园] Sogou search returned 0 results (possibly blocked)
+2026-05-20 16:08:18,003 - WARNING - [鲤工包打听] Sogou search returned 0 results (possibly blocked)
+2026-05-20 16:08:30,000 - INFO - === Merge to KB ===
+2026-05-20 16:08:30,456 - INFO - KB: 725 total (+3 new)
+2026-05-20 16:08:30,457 - INFO - Crawl finished in 509.2s
