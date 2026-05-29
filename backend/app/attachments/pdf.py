@@ -22,12 +22,17 @@ class PdfAttachmentStrategy(AttachmentStrategy):
         )
 
     def extract(self, context: AttachmentContext) -> AttachmentExtraction:
-        reader = PdfReader(str(context.stored_path))
-        parts: list[str] = []
-        for page in reader.pages:
-            text = (page.extract_text() or "").strip()
-            if text:
-                parts.append(text)
+        try:
+            reader = PdfReader(str(context.stored_path))
+            parts: list[str] = []
+            for page in reader.pages:
+                text = (page.extract_text() or "").strip()
+                if text:
+                    parts.append(text)
+        except Exception as exc:
+            raise RuntimeError(
+                f"PDF 文件《{context.file_name}》解析失败，请确认文件未损坏。"
+            ) from exc
 
         extracted_text = "\n\n".join(parts).strip()
         summary = truncate_text(

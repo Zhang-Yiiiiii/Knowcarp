@@ -93,6 +93,7 @@
 - `message.role`：固定为 `user`
 - `message.content`：可选，消息文本；若为空，则必须至少提供一个附件引用
 - `message.attachments`：可选，已上传附件的引用列表；每项为 `{attachment_id}`
+- `retrieval-only` 模式不支持多模态文件理解；若当前部署未配置在线大模型，附件仅用于协议兼容、历史持久化以及有限的文本兜底，不应视为图片 / PDF 等文件理解能力
 - `stream`：同步接口必须为 `false` 或省略；若为 `true`，应改调流式接口
 - `knowledge_base_id`：可选，当前版本仅支持默认值 `campus_knowledge`
 
@@ -133,6 +134,8 @@
 - 聊天消息发送前，应先调用该接口上传附件，再把返回的 `attachment_id` 填入 `message.attachments`
 - 当前支持的附件类型：图片、TXT、Markdown、PDF
 - 附件上传成功后不会立即进入会话历史，只有在后续消息发送成功并引用该 `attachment_id` 后，才会绑定到对应用户消息
+- 上传成功但始终未绑定到消息的附件会按服务端 TTL 规则做机会清理；默认 TTL 为 24 小时
+- 损坏或无法解析的 PDF 会返回 `400`，而不是服务端 `500`
 
 ### 3.3.2 聊天附件内容读取接口
 

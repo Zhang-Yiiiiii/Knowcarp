@@ -116,15 +116,19 @@ class CampusAgent:
     def chat(self, request: ChatRequest) -> ChatResponse:
         """Create one assistant reply for the incoming chat message."""
 
-        resolved_input = self._resolve_request_input(request)
-        context = self._build_chat_context(request, resolved_input)
-        if self._config.llm_api_key:
-            response = self._chat_with_agent(request, context, resolved_input)
-        else:
-            response = self._chat_with_legacy(request, context, resolved_input)
+        try:
+            resolved_input = self._resolve_request_input(request)
+            context = self._build_chat_context(request, resolved_input)
+            if self._config.llm_api_key:
+                response = self._chat_with_agent(request, context, resolved_input)
+            else:
+                response = self._chat_with_legacy(request, context, resolved_input)
 
-        self._record_chat_turn(request, response, context, resolved_input)
-        return response
+            self._record_chat_turn(request, response, context, resolved_input)
+            return response
+        except Exception:
+            self._release_failed_request_attachments(request)
+            raise
 
     def stream_chat(self, request: ChatRequest) -> Iterator[ChatStreamEvent]:
         """Stream one assistant reply as structured chat events."""
@@ -161,6 +165,7 @@ class CampusAgent:
             except Exception as exc:  # noqa: BLE001 - 流式生成中任何失败都要回报给前端
                 # 流式接口无法再退回 HTTP 4xx/5xx，必须以 error 事件收尾，
                 # 否则前端 assistant 气泡会永远停留在 pending 状态。
+                self._release_failed_request_attachments(request)
                 detail = str(exc) or "流式生成失败，请稍后重试。"
                 yield ChatStreamEvent(event="error", data={"detail": detail})
 
@@ -589,6 +594,20 @@ class CampusAgent:
             mode=response.mode,
         )
 
+    def _release_failed_request_attachments(self, request: ChatRequest) -> None:
+        """Best-effort cleanup for attachments left unbound by failed sends."""
+
+        if not request.message.attachments:
+            return
+
+        try:
+            self._attachment_service.release_unlinked_attachments(
+                request.message.attachments,
+                user_id=request.user_id,
+            )
+        except Exception:
+            return
+
     def _build_chat_response(
         self,
         context: _ChatContext,
@@ -840,7 +859,9 @@ class CampusAgent:
     ) -> str:
         """Build one text fallback for attachment-only user turns."""
 
-        detailed_texts = [item.extracted_text for item in attachments if item.extracted_text]
+        detailed_texts = [
+            item.extracted_text for item in attachments if item.extracted_text
+        ]
         if detailed_texts:
             return truncate_text(
                 "\n\n".join(detailed_texts),

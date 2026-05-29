@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from datetime import timedelta
 from pathlib import Path
 from uuid import uuid4
 import mimetypes
@@ -87,6 +88,8 @@ class AttachmentService:
             raise RuntimeError(
                 f"单条消息最多上传 {self._config.attachment_max_files_per_message} 个附件。"
             )
+
+        self.cleanup_stale_unlinked_attachments()
 
         attachments: list[ChatAttachment] = []
         for file in files:
@@ -181,6 +184,35 @@ class AttachmentService:
 
         for attachment_file in attachment_files:
             self._delete_one_file(attachment_file.stored_path)
+
+    def release_unlinked_attachments(
+        self,
+        attachment_refs: list[ChatAttachmentRef],
+        *,
+        user_id: str | None,
+    ) -> None:
+        """Delete still-unlinked attachments after one failed chat attempt."""
+
+        records = self._attachment_store.delete_unlinked_attachments(
+            [ref.attachment_id for ref in attachment_refs],
+            user_id=user_id,
+        )
+        for record in records:
+            self._delete_one_file(record.stored_path)
+
+    def cleanup_stale_unlinked_attachments(self) -> int:
+        """Best-effort cleanup for old attachments never linked to a message."""
+
+        ttl_hours = self._config.attachment_unlinked_ttl_hours
+        if ttl_hours <= 0:
+            return 0
+
+        records = self._attachment_store.delete_stale_unlinked_attachments(
+            created_before=self._clock() - timedelta(hours=ttl_hours)
+        )
+        for record in records:
+            self._delete_one_file(record.stored_path)
+        return len(records)
 
     def get_attachment_file(
         self,

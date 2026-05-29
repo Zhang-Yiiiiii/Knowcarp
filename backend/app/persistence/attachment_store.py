@@ -197,13 +197,93 @@ class AttachmentStore:
 
         return [self._row_to_record(row) for row in rows]
 
+    def delete_unlinked_attachments(
+        self,
+        attachment_ids: list[str],
+        *,
+        user_id: str | None,
+    ) -> list[AttachmentRecord]:
+        """Delete unlinked attachments owned by one user scope."""
+
+        if not attachment_ids:
+            return []
+
+        records = self.get_attachment_records(attachment_ids, user_id=user_id)
+        unlinked_records = [
+            record
+            for record in records
+            if record.conversation_id is None and record.message_id is None
+        ]
+        if not unlinked_records:
+            return []
+
+        record_ids = [record.attachment.attachment_id for record in unlinked_records]
+        placeholders = ", ".join("?" for _ in record_ids)
+        statement = f"""
+            DELETE FROM chat_attachments
+            WHERE attachment_id IN ({placeholders})
+              AND conversation_id IS NULL
+              AND message_id IS NULL
+        """
+        parameters: list[object] = list(record_ids)
+        if user_id is None:
+            statement += " AND user_id IS NULL"
+        else:
+            statement += " AND user_id = ?"
+            parameters.append(user_id)
+
+        self._ensure_schema()
+        with self._connect() as connection:
+            connection.execute(statement, tuple(parameters))
+
+        return unlinked_records
+
+    def delete_stale_unlinked_attachments(
+        self,
+        *,
+        created_before: datetime,
+    ) -> list[AttachmentRecord]:
+        """Delete all unlinked attachments older than the given timestamp."""
+
+        self._ensure_schema()
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT attachment_id, conversation_id, message_id, user_id,
+                       kind, mime_type, file_name, file_size,
+                       summary, extracted_text, stored_path, created_at
+                FROM chat_attachments
+                WHERE conversation_id IS NULL
+                  AND message_id IS NULL
+                  AND created_at < ?
+                """,
+                (created_before.isoformat(),),
+            ).fetchall()
+
+            records = [self._row_to_record(row) for row in rows]
+            if not records:
+                return []
+
+            attachment_ids = [record.attachment.attachment_id for record in records]
+            placeholders = ", ".join("?" for _ in attachment_ids)
+            connection.execute(
+                f"""
+                DELETE FROM chat_attachments
+                WHERE attachment_id IN ({placeholders})
+                  AND conversation_id IS NULL
+                  AND message_id IS NULL
+                """,
+                tuple(attachment_ids),
+            )
+
+        return records
+
     def _ensure_schema(self) -> None:
         if self._schema_ready:
             return
 
         with self._connect() as connection:
-            connection.executescript(
-                """
+            connection.executescript("""
                 CREATE TABLE IF NOT EXISTS chat_attachments (
                     attachment_id TEXT PRIMARY KEY,
                     conversation_id TEXT,
@@ -231,8 +311,7 @@ class AttachmentStore:
 
                 CREATE INDEX IF NOT EXISTS idx_chat_attachments_conversation_id
                 ON chat_attachments(conversation_id);
-                """
-            )
+                """)
 
         self._schema_ready = True
 

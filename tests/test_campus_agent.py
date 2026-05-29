@@ -6,6 +6,7 @@ import sys
 
 from langchain_core.documents import Document
 from langchain_core.messages import AIMessageChunk
+import pytest
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR / "backend"))
@@ -163,7 +164,9 @@ class _FakeAttachmentService:
         self,
         prepared: list[PreparedAttachment] | None = None,
         message_attachments: dict[str, list[ChatAttachment]] | None = None,
-        conversation_attachment_files: dict[str, list[StoredAttachmentFile]] | None = None,
+        conversation_attachment_files: (
+            dict[str, list[StoredAttachmentFile]] | None
+        ) = None,
     ) -> None:
         self._prepared = prepared or []
         self._message_attachments = message_attachments or {}
@@ -172,6 +175,7 @@ class _FakeAttachmentService:
         self.link_calls: list[tuple[str, str, str | None, list[str]]] = []
         self.conversation_file_calls: list[tuple[str, str | None]] = []
         self.deleted_attachment_file_calls: list[list[str]] = []
+        self.released_attachment_calls: list[tuple[str | None, list[str]]] = []
 
     def resolve_attachments(self, attachment_refs, *, user_id: str | None):
         attachment_ids = [ref.attachment_id for ref in attachment_refs]
@@ -206,6 +210,10 @@ class _FakeAttachmentService:
         self.deleted_attachment_file_calls.append(
             [item.attachment.attachment_id for item in attachment_files]
         )
+
+    def release_unlinked_attachments(self, attachment_refs, *, user_id: str | None):
+        attachment_ids = [ref.attachment_id for ref in attachment_refs]
+        self.released_attachment_calls.append((user_id, attachment_ids))
 
 
 class _ExplodingLLMClient:
@@ -341,6 +349,52 @@ def test_campus_agent_falls_back_to_legacy_answer_without_llm(
     assert conversation_store.saved_turns[0]["mode"] == "retrieval-only"
     assert query_log.records == [
         ("宿舍门禁时间是什么时候？", "user-1", "retrieval-only")
+    ]
+
+
+def test_campus_agent_releases_unlinked_attachments_when_chat_fails(
+    monkeypatch,
+) -> None:
+    """Best-effort cleanup should run when one send fails before linking."""
+
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    config = Settings(_env_file=None)
+    attachment_service = _FakeAttachmentService(
+        prepared=[
+            PreparedAttachment(
+                attachment_id="att-1",
+                kind="text",
+                mime_type="text/plain",
+                file_name="guide.txt",
+                file_size=12,
+                created_at=datetime(2026, 5, 30, tzinfo=timezone.utc),
+                summary="附件摘要",
+                extracted_text="附件正文",
+            )
+        ]
+    )
+
+    def _legacy_answerer(_: str) -> RetrievedAnswer:
+        raise RuntimeError("回答失败")
+
+    agent = CampusAgent(
+        config=config,
+        legacy_answerer=_legacy_answerer,
+        attachment_service_=attachment_service,
+    )
+
+    with pytest.raises(RuntimeError, match="回答失败"):
+        agent.chat(
+            ChatRequest(
+                user_id="user-1",
+                message=ChatRequestMessage(
+                    attachments=[ChatAttachmentRef(attachment_id="att-1")]
+                ),
+            )
+        )
+
+    assert attachment_service.released_attachment_calls == [
+        ("user-1", ["att-1"])
     ]
 
 
@@ -773,6 +827,55 @@ def test_campus_agent_stream_emits_error_event_on_non_runtime_error(
     # 不应抛出，最后一个事件必须是 error，且带可读 detail。
     assert events[-1].event == "error"
     assert events[-1].data["detail"] == "检索服务不可用"
+
+
+def test_campus_agent_stream_releases_unlinked_attachments_on_error(
+    monkeypatch,
+) -> None:
+    """Streaming failures should also release still-unlinked attachments."""
+
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    config = Settings(_env_file=None)
+    attachment_service = _FakeAttachmentService(
+        prepared=[
+            PreparedAttachment(
+                attachment_id="att-1",
+                kind="text",
+                mime_type="text/plain",
+                file_name="guide.txt",
+                file_size=12,
+                created_at=datetime(2026, 5, 30, tzinfo=timezone.utc),
+                summary="附件摘要",
+                extracted_text="附件正文",
+            )
+        ]
+    )
+
+    def _legacy_answerer(_: str) -> RetrievedAnswer:
+        raise ValueError("检索服务不可用")
+
+    agent = CampusAgent(
+        config=config,
+        legacy_answerer=_legacy_answerer,
+        attachment_service_=attachment_service,
+    )
+
+    events = list(
+        agent.stream_chat(
+            ChatRequest(
+                user_id="user-1",
+                message=ChatRequestMessage(
+                    attachments=[ChatAttachmentRef(attachment_id="att-1")]
+                ),
+                stream=True,
+            )
+        )
+    )
+
+    assert events[-1].event == "error"
+    assert attachment_service.released_attachment_calls == [
+        ("user-1", ["att-1"])
+    ]
 
 
 def test_campus_agent_lists_persisted_conversations() -> None:

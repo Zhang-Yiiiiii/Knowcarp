@@ -78,6 +78,10 @@ class Settings(BaseSettings):
         default=5,
         validation_alias="ATTACHMENT_MAX_FILES_PER_MESSAGE",
     )
+    attachment_unlinked_ttl_hours: int = Field(
+        default=24,
+        validation_alias="ATTACHMENT_UNLINKED_TTL_HOURS",
+    )
 
     llm_provider: str = Field(default="openai", validation_alias="LLM_PROVIDER")
     llm_api_key: str | None = Field(

@@ -10,9 +10,10 @@ sys.path.insert(0, str(ROOT_DIR / "backend"))
 
 from app.config import Settings
 from app.models.schemas import ChatAttachment
+from app.models.schemas import ChatAttachmentRef
 from app.persistence.attachment_store import AttachmentStore
 from app.persistence.conversation_store import ConversationStore
-from app.services.attachment_service import AttachmentService
+from app.services.attachment_service import AttachmentService, UploadAttachmentInput
 
 
 def test_attachment_service_deletes_conversation_files(tmp_path) -> None:
@@ -76,9 +77,185 @@ def test_attachment_service_deletes_conversation_files(tmp_path) -> None:
         conversation_id,
         user_id="user-1",
     )
-    assert [item.attachment.attachment_id for item in attachment_files] == [attachment_id]
+    assert [item.attachment.attachment_id for item in attachment_files] == [
+        attachment_id
+    ]
 
     service.delete_attachment_files(attachment_files)
 
     assert not stored_path.exists()
     assert not stored_path.parent.exists()
+
+
+def test_attachment_service_releases_only_unlinked_attachments(tmp_path) -> None:
+    """Delete orphaned uploads without touching already linked attachments."""
+
+    conversation_id = f"conv-{uuid4()}"
+    linked_attachment_id = f"att-{uuid4()}"
+    orphan_attachment_id = f"att-{uuid4()}"
+    config = Settings(
+        _env_file=None,
+        app_sqlite_path=tmp_path / "state" / "knowcarp.sqlite3",
+        attachments_dir=tmp_path / "attachments",
+    )
+    store = AttachmentStore(config)
+    conversation_store = ConversationStore(config)
+    service = AttachmentService(config=config, attachment_store_=store)
+    created_at = datetime(2026, 5, 30, tzinfo=timezone.utc)
+
+    conversation_store.save_turn(
+        conversation_id=conversation_id,
+        user_id="user-1",
+        knowledge_base_id="campus_knowledge",
+        user_message_id="msg-1",
+        user_content="请阅读附件",
+        user_created_at=created_at,
+        assistant_message_id="msg-2",
+        assistant_content="好的。",
+        assistant_created_at=created_at,
+        mode="rag+llm",
+        sources=[],
+        title="附件测试",
+    )
+
+    linked_path = config.attachments_dir / linked_attachment_id / "linked.txt"
+    linked_path.parent.mkdir(parents=True, exist_ok=True)
+    linked_path.write_text("linked", encoding="utf-8")
+    orphan_path = config.attachments_dir / orphan_attachment_id / "orphan.txt"
+    orphan_path.parent.mkdir(parents=True, exist_ok=True)
+    orphan_path.write_text("orphan", encoding="utf-8")
+
+    store.save_attachment(
+        attachment=ChatAttachment(
+            attachment_id=linked_attachment_id,
+            kind="text",
+            mime_type="text/plain",
+            file_name="linked.txt",
+            file_size=6,
+            summary="已绑定附件",
+            extracted_text="linked",
+            created_at=created_at,
+        ),
+        stored_path=linked_path,
+        user_id="user-1",
+    )
+    store.save_attachment(
+        attachment=ChatAttachment(
+            attachment_id=orphan_attachment_id,
+            kind="text",
+            mime_type="text/plain",
+            file_name="orphan.txt",
+            file_size=6,
+            summary="未绑定附件",
+            extracted_text="orphan",
+            created_at=created_at,
+        ),
+        stored_path=orphan_path,
+        user_id="user-1",
+    )
+    store.link_attachments(
+        [linked_attachment_id],
+        conversation_id=conversation_id,
+        message_id="msg-1",
+        user_id="user-1",
+        linked_at=created_at,
+    )
+
+    service.release_unlinked_attachments(
+        [
+            ChatAttachmentRef(attachment_id=linked_attachment_id),
+            ChatAttachmentRef(attachment_id=orphan_attachment_id),
+        ],
+        user_id="user-1",
+    )
+
+    assert linked_path.exists()
+    assert not orphan_path.exists()
+    remaining = store.get_attachment_records(
+        [linked_attachment_id, orphan_attachment_id],
+        user_id="user-1",
+    )
+    assert [record.attachment.attachment_id for record in remaining] == [
+        linked_attachment_id
+    ]
+
+
+def test_attachment_service_upload_cleans_stale_unlinked_attachments(
+    tmp_path,
+) -> None:
+    """Remove expired orphan uploads before accepting new files."""
+
+    stale_created_at = datetime(2026, 5, 28, tzinfo=timezone.utc)
+    fresh_created_at = datetime(2026, 5, 30, 11, tzinfo=timezone.utc)
+    now = datetime(2026, 5, 30, 12, tzinfo=timezone.utc)
+    stale_attachment_id = f"att-{uuid4()}"
+    fresh_attachment_id = f"att-{uuid4()}"
+    config = Settings(
+        _env_file=None,
+        app_sqlite_path=tmp_path / "state" / "knowcarp.sqlite3",
+        attachments_dir=tmp_path / "attachments",
+        attachment_unlinked_ttl_hours=24,
+    )
+    store = AttachmentStore(config)
+    service = AttachmentService(
+        config=config,
+        attachment_store_=store,
+        clock=lambda: now,
+    )
+
+    stale_path = config.attachments_dir / stale_attachment_id / "stale.txt"
+    stale_path.parent.mkdir(parents=True, exist_ok=True)
+    stale_path.write_text("stale", encoding="utf-8")
+    fresh_path = config.attachments_dir / fresh_attachment_id / "fresh.txt"
+    fresh_path.parent.mkdir(parents=True, exist_ok=True)
+    fresh_path.write_text("fresh", encoding="utf-8")
+
+    store.save_attachment(
+        attachment=ChatAttachment(
+            attachment_id=stale_attachment_id,
+            kind="text",
+            mime_type="text/plain",
+            file_name="stale.txt",
+            file_size=5,
+            summary="陈旧附件",
+            extracted_text="stale",
+            created_at=stale_created_at,
+        ),
+        stored_path=stale_path,
+        user_id="user-1",
+    )
+    store.save_attachment(
+        attachment=ChatAttachment(
+            attachment_id=fresh_attachment_id,
+            kind="text",
+            mime_type="text/plain",
+            file_name="fresh.txt",
+            file_size=5,
+            summary="新附件",
+            extracted_text="fresh",
+            created_at=fresh_created_at,
+        ),
+        stored_path=fresh_path,
+        user_id="user-1",
+    )
+
+    uploaded = service.upload_files(
+        [
+            UploadAttachmentInput(
+                file_name="new.txt",
+                mime_type="text/plain",
+                content=b"new attachment",
+            )
+        ],
+        user_id="user-1",
+    )
+
+    assert len(uploaded) == 1
+    assert not stale_path.exists()
+    assert fresh_path.exists()
+    stale_records = store.get_attachment_records([stale_attachment_id], user_id="user-1")
+    fresh_records = store.get_attachment_records([fresh_attachment_id], user_id="user-1")
+    assert stale_records == []
+    assert [record.attachment.attachment_id for record in fresh_records] == [
+        fresh_attachment_id
+    ]
