@@ -171,6 +171,32 @@ class AttachmentStore:
             ).fetchall()
         return [self._row_to_record(row).attachment for row in rows]
 
+    def list_conversation_attachment_records(
+        self,
+        conversation_id: str,
+        *,
+        user_id: str | None = None,
+    ) -> list[AttachmentRecord]:
+        """Return attachment records currently linked to one conversation."""
+
+        self._ensure_schema()
+        statement = """
+            SELECT attachment_id, conversation_id, message_id, user_id,
+                   kind, mime_type, file_name, file_size,
+                   summary, extracted_text, stored_path, created_at
+            FROM chat_attachments
+            WHERE conversation_id = ?
+        """
+        parameters: list[object] = [conversation_id]
+        if user_id is not None:
+            statement += " AND user_id = ?"
+            parameters.append(user_id)
+
+        with self._connect() as connection:
+            rows = connection.execute(statement, tuple(parameters)).fetchall()
+
+        return [self._row_to_record(row) for row in rows]
+
     def _ensure_schema(self) -> None:
         if self._schema_ready:
             return

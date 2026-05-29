@@ -26,6 +26,7 @@ from app.models.schemas import (
     ConversationSummary,
     RetrievedAnswer,
 )
+from app.services.attachment_service import StoredAttachmentFile
 
 
 class _FakeMessage:
@@ -162,11 +163,15 @@ class _FakeAttachmentService:
         self,
         prepared: list[PreparedAttachment] | None = None,
         message_attachments: dict[str, list[ChatAttachment]] | None = None,
+        conversation_attachment_files: dict[str, list[StoredAttachmentFile]] | None = None,
     ) -> None:
         self._prepared = prepared or []
         self._message_attachments = message_attachments or {}
+        self._conversation_attachment_files = conversation_attachment_files or {}
         self.resolve_calls: list[tuple[str | None, list[str]]] = []
         self.link_calls: list[tuple[str, str, str | None, list[str]]] = []
+        self.conversation_file_calls: list[tuple[str, str | None]] = []
+        self.deleted_attachment_file_calls: list[list[str]] = []
 
     def resolve_attachments(self, attachment_refs, *, user_id: str | None):
         attachment_ids = [ref.attachment_id for ref in attachment_refs]
@@ -187,6 +192,20 @@ class _FakeAttachmentService:
 
     def list_message_attachments(self, message_id: str):
         return list(self._message_attachments.get(message_id, []))
+
+    def list_conversation_attachment_files(
+        self,
+        conversation_id: str,
+        *,
+        user_id: str | None,
+    ):
+        self.conversation_file_calls.append((conversation_id, user_id))
+        return list(self._conversation_attachment_files.get(conversation_id, []))
+
+    def delete_attachment_files(self, attachment_files):
+        self.deleted_attachment_file_calls.append(
+            [item.attachment.attachment_id for item in attachment_files]
+        )
 
 
 class _ExplodingLLMClient:
@@ -850,8 +869,32 @@ def test_campus_agent_deletes_persisted_conversation() -> None:
         updated_at="2026-05-20T00:01:00Z",
         messages=[],
     )
-    agent = CampusAgent(conversation_store_=conversation_store)
+    attachment_service = _FakeAttachmentService(
+        conversation_attachment_files={
+            "conv-1": [
+                StoredAttachmentFile(
+                    attachment=ChatAttachment(
+                        attachment_id="att-1",
+                        kind="text",
+                        mime_type="text/plain",
+                        file_name="guide.txt",
+                        file_size=12,
+                        summary="测试附件",
+                        extracted_text="测试附件正文",
+                        created_at="2026-05-20T00:00:00Z",
+                    ),
+                    stored_path=Path("data/attachments/att-1/guide.txt"),
+                )
+            ]
+        }
+    )
+    agent = CampusAgent(
+        conversation_store_=conversation_store,
+        attachment_service_=attachment_service,
+    )
 
     agent.delete_conversation("conv-1", user_id="user-1")
 
     assert conversation_store.delete_calls == [("conv-1", "user-1")]
+    assert attachment_service.conversation_file_calls == [("conv-1", "user-1")]
+    assert attachment_service.deleted_attachment_file_calls == [["att-1"]]

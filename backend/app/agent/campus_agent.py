@@ -219,12 +219,17 @@ class CampusAgent:
     ) -> None:
         """Delete one persisted conversation owned by the current user."""
 
+        attachment_files = self._attachment_service.list_conversation_attachment_files(
+            conversation_id,
+            user_id=user_id,
+        )
         deleted = self._conversation_store.delete_conversation(
             conversation_id,
             user_id=user_id,
         )
         if not deleted:
             raise RuntimeError(f"会话 {conversation_id} 不存在。")
+        self._attachment_service.delete_attachment_files(attachment_files)
 
     def _chat_with_agent(
         self,

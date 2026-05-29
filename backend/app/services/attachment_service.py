@@ -153,6 +153,35 @@ class AttachmentService:
 
         return self._attachment_store.list_message_attachments(message_id)
 
+    def list_conversation_attachment_files(
+        self,
+        conversation_id: str,
+        *,
+        user_id: str | None,
+    ) -> list[StoredAttachmentFile]:
+        """Return stored files currently linked to one conversation."""
+
+        records = self._attachment_store.list_conversation_attachment_records(
+            conversation_id,
+            user_id=user_id,
+        )
+        return [
+            StoredAttachmentFile(
+                attachment=record.attachment,
+                stored_path=record.stored_path,
+            )
+            for record in records
+        ]
+
+    def delete_attachment_files(
+        self,
+        attachment_files: list[StoredAttachmentFile],
+    ) -> None:
+        """Best-effort cleanup for stored attachment files after deletion."""
+
+        for attachment_file in attachment_files:
+            self._delete_one_file(attachment_file.stored_path)
+
     def get_attachment_file(
         self,
         attachment_id: str,
@@ -233,6 +262,33 @@ class AttachmentService:
 
     def _build_storage_path(self, attachment_id: str, file_name: str) -> Path:
         return self._config.attachments_dir / attachment_id / file_name
+
+    def _delete_one_file(self, stored_path: Path) -> None:
+        try:
+            stored_path.unlink(missing_ok=True)
+        except OSError:
+            return
+
+        self._cleanup_empty_storage_dirs(stored_path.parent)
+
+    def _cleanup_empty_storage_dirs(self, directory: Path) -> None:
+        attachments_root = self._config.attachments_dir.resolve(strict=False)
+        current = directory.resolve(strict=False)
+
+        while True:
+            try:
+                current.relative_to(attachments_root)
+            except ValueError:
+                return
+
+            if current == attachments_root:
+                return
+
+            try:
+                current.rmdir()
+            except OSError:
+                return
+            current = current.parent
 
 
 attachment_service = AttachmentService()
