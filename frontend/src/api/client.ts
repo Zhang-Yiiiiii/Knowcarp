@@ -1,5 +1,29 @@
 // 统一的后端请求封装：拼接地址、设置 JSON 头、解析错误体。
 
+import { getToken, logout } from '../features/auth/authStore'
+
+/** 认证失效时清掉 token，AuthGuard 会自动把用户踢回 /login。
+ *  - 401：token 过期/无效，认证层失效，一律登出。
+ *  - 403 且访问 /admin/* 接口：普通用户碰管理员接口，登出并提示无权限。
+ *  其余 403（删他人帖子、账户被禁用等业务/账户层拒绝）不登出，
+ *  交由调用方显示后端 detail——这些不是「会话失效」，踢人是错的。
+ *  排除 /auth/login 与 /admin/login——登录接口自身的 401 是密码错，不能清。 */
+function handleAuthFailure(path: string, status: number): void {
+  if (getToken() === null) return
+  if (path.startsWith('/auth/login') || path.startsWith('/admin/login')) return
+
+  let reason: string | null = null
+  if (status === 401) {
+    reason = 'expired'
+  } else if (status === 403 && path.startsWith('/admin/')) {
+    reason = 'forbidden'
+  }
+  if (reason === null) return
+
+  try { sessionStorage.setItem('knowcarp.auth.expiredReason', reason) } catch { /* ignore */ }
+  logout()
+}
+
 /** 后端请求失败时抛出的错误，status 为 0 表示网络层失败。 */
 export class ApiError extends Error {
   readonly status: number
@@ -27,6 +51,7 @@ export async function apiFetch<T>(
   }
 
   if (!response.ok) {
+    handleAuthFailure(path, response.status)
     throw new ApiError(response.status, await extractErrorDetail(response))
   }
 
@@ -63,6 +88,7 @@ export async function streamApiFetch(
   }
 
   if (!response.ok) {
+    handleAuthFailure(path, response.status)
     throw new ApiError(response.status, await extractErrorDetail(response))
   }
 
