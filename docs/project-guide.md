@@ -219,6 +219,30 @@ knowledgeBase 原始输出
 - [backend/app/services/query_log.py](backend/app/services/query_log.py)
   负责将问题写入 `logs/query_log.jsonl` 并生成热点统计。
 
+- [backend/app/api/endpoints/voice.py](backend/app/api/endpoints/voice.py) + [backend/app/llm/voice_client.py](backend/app/llm/voice_client.py)
+  对话语音能力的后端代理，覆盖**两条经后端的链路**（外加前端「本地浏览器」链路共三选一）：
+  - **云端 API 链路**：`POST /voice/transcribe`、`POST /voice/speech`（返回 `audio/mpeg`），
+    底层 `OpenAIVoiceClient` 走 OpenAI 兼容 audio 接口；凭据用独立 `VOICE_*`，缺省回退 `LLM_*`。
+    **DeepSeek 无 audio 接口**，需配支持 `audio.transcriptions` / `audio.speech` 的服务。
+  - **离线本机链路**：`POST /voice/local/transcribe`、`POST /voice/local/speech`（返回 `audio/wav`），
+    底层 `LocalVoiceClient`：转写子进程调 **whisper.cpp** 二进制（先用 `ffmpeg` 转 16k 单声道 WAV），
+    合成用 **piper-tts** Python 包（`PiperVoice`，自己用产出的 AudioChunk 拼 WAV——不用便利方法
+    `synthesize_wav`，它在 uvicorn worker 线程不写 WAV 头）。配置 `WHISPER_CPP_*` / `PIPER_MODEL` /
+    `FFMPEG_BIN`，**需先运行安装脚本**（`scripts/setup_voice.py`，Windows `.ps1` / Linux `.sh` 包装）。
+    piper 走 pip 包是刻意的跨平台决策：预编译 piper 二进制的 onnxruntime 在部分环境会崩、且各平台不同；
+    pip 包 Windows/Linux 一致，利于部署（Linux 下 whisper.cpp 由脚本源码 cmake 编译）。
+
+  两条链路任一未配置时对应端点返回 503。共用 `VoiceClient` 抽象 + `FakeVoiceClient`（测试用）。
+  前端「本地浏览器」链路用 Web Speech API（`webkitSpeechRecognition` / `speechSynthesis`），不经过后端。
+
+  **前端语音方案在设置页拆成两个独立三档选择器**：语音输入（转文字）与语音输出（朗读）各自可选
+  本地 / 离线 / API，自由组合（`voiceSttProvider` / `voiceTtsProvider`，旧版单一 `voiceProvider`
+  自动迁移）。**默认组合经实测选定**：输入用「本地浏览器」（真流式、最跟手），输出用「云端 API」
+  （音质最佳）；老用户 localStorage 已存值不受影响，仅缺键时按此兜底。**离线转写做了分块流式**（`useSpeechToText`）：录音时 `MediaRecorder` 每 2s 出一个分片，
+  把「累积到此刻」的音频送 `/voice/local/transcribe`，实时回填输入框（边说边出字），按停止时再对完整
+  音频转一次出最终结果；串行化避免并发，中间分片失败直接忽略（最终转写兜底）。仅离线走流式——云端 API
+  按分片重复转写会产生额外费用，仍是「录完整段再转」。
+
 - [backend/app/main.py](backend/app/main.py)
   负责对外暴露 FastAPI 接口。
 
@@ -226,7 +250,8 @@ knowledgeBase 原始输出
   负责 React + Vite 前端，包含聊天、帖子和设置三板块以及管理员后台；
   顶部导航集成登录/注册入口、UserMenu（用户菜单 + 个人资料 + 改密码）、AdminIcon（管理员独立入口）；
   帖子页对接推荐信息流、行为埋点和帖子互动接口，PostsPage 支持 `effectiveUserId` + `highlightId` 跳转高亮；
-  聊天页含「问的最多」排行榜面板与「答不上引导发帖」贡献卡片；
+  聊天页含「问的最多」排行榜面板、「答不上引导发帖」贡献卡片与**语音能力**（输入框麦克风做语音输入、
+  每条回答下方喇叭做朗读、右上角喇叭总开关控制是否自动朗读，默认关）；
   管理员后台 5 Tab——知识条目管理、**审核工作区**（逐条精审待审候选，含原帖/评论原文/
   可编辑草稿，长文用可滚动输入框）、**审核日志**（只读历史轨迹）、用户管理（卡片行 + 角色筛选 + 禁用）、
   **爬虫管理**（采集触发 / 停止、来源列表与单源重爬、运行状态与历史、日志查看 / 下载 / 清理、
@@ -395,6 +420,20 @@ LLM_PROVIDER=openai
 LLM_MODEL=gpt-5-nano
 LLM_API_KEY=
 LLM_BASE_URL=https://api.ohmygpt.com/v1
+
+# 语音 · 云端 API 链路（可选；不配则前端只能用本地浏览器 / 离线链路）
+VOICE_API_KEY=
+VOICE_BASE_URL=
+VOICE_STT_MODEL=whisper-1
+VOICE_TTS_MODEL=tts-1
+VOICE_TTS_VOICE=alloy
+
+# 语音 · 离线本机链路（whisper.cpp + piper-tts，运行 scripts/setup_voice.py 自动下载/安装并回填）
+WHISPER_CPP_BIN=
+WHISPER_CPP_MODEL=
+WHISPER_CPP_LANGUAGE=zh
+PIPER_MODEL=
+FFMPEG_BIN=ffmpeg
 
 # RAG
 EMBEDDING_MODEL=BAAI/bge-small-zh-v1.5

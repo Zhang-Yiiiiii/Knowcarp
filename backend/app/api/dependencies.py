@@ -199,6 +199,54 @@ def get_llm_client():
     return _llm_client
 
 
+_voice_client = None
+_voice_client_lock = threading.Lock()
+
+
+def get_voice_client():
+    """返回应用级 VoiceClient 单例（OpenAI-compat 实现）。
+
+    凭据未配置时抛 HTTPException(503)，端点据此给前端友好提示。
+    测试可通过 dependency_overrides 注入 FakeVoiceClient。
+    """
+
+    from app.llm.voice_client import VoiceConfigError, build_voice_client
+
+    global _voice_client
+    if _voice_client is None:
+        with _voice_client_lock:
+            if _voice_client is None:
+                try:
+                    _voice_client = build_voice_client(settings)
+                except VoiceConfigError as exc:
+                    raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return _voice_client
+
+
+_local_voice_client = None
+_local_voice_client_lock = threading.Lock()
+
+
+def get_local_voice_client():
+    """返回应用级离线 VoiceClient 单例（whisper.cpp + piper）。
+
+    二进制 / 模型路径未配置时抛 HTTPException(503)，提示先跑安装脚本。
+    测试可通过 dependency_overrides 注入 FakeVoiceClient。
+    """
+
+    from app.llm.voice_client import VoiceConfigError, build_local_voice_client
+
+    global _local_voice_client
+    if _local_voice_client is None:
+        with _local_voice_client_lock:
+            if _local_voice_client is None:
+                try:
+                    _local_voice_client = build_local_voice_client(settings)
+                except VoiceConfigError as exc:
+                    raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return _local_voice_client
+
+
 def get_snapshot_store():
     """返回应用级 SnapshotStore 单例（懒导入避开循环依赖）。"""
 

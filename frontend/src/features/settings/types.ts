@@ -2,6 +2,14 @@
 
 export type ThemeMode = 'light' | 'dark'
 
+/**
+ * 语音方案：
+ * - local：浏览器原生 Web Speech API（零配置，STT 实际走浏览器厂商云）
+ * - offline：后端真离线引擎（whisper.cpp 转写 + piper 合成，断网可用）
+ * - api：后端代理的云端 OpenAI 兼容服务（音质最好，需配凭据）
+ */
+export type VoiceProvider = 'local' | 'offline' | 'api'
+
 /** 可选的强调色主题。 */
 export type AccentTheme = 'koi' | 'ocean' | 'forest' | 'violet' | 'rose'
 
@@ -39,4 +47,10 @@ export interface AppSettings {
   theme: ThemeMode
   /** 强调色主题。 */
   accent: AccentTheme
+  /** 语音输入（转文字）方案：local / offline / api。 */
+  voiceSttProvider: VoiceProvider
+  /** 语音输出（朗读）方案：local / offline / api。 */
+  voiceTtsProvider: VoiceProvider
+  /** 是否在新回答完成后自动朗读（喇叭总开关），默认关闭。 */
+  voiceAutoSpeak: boolean
 }

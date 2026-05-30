@@ -2,7 +2,13 @@
 
 import type { ChatMessage } from './types'
 import { MarkdownContent } from './MarkdownContent'
-import { KoiMark, SourceIcon, SparkleIcon } from '../../components/icons'
+import {
+  KoiMark,
+  SourceIcon,
+  SparkleIcon,
+  SpeakerIcon,
+  StopIcon,
+} from '../../components/icons'
 
 const SUGGESTIONS = [
   '图书馆借阅区几点关门？',
@@ -15,6 +21,49 @@ interface MessageListProps {
   messages: ChatMessage[]
   isSending: boolean
   onSuggestionClick?: (question: string) => void
+  /** 朗读相关：支持时传入，每条 assistant 气泡显示喇叭按钮。 */
+  ttsSupported?: boolean
+  /** 当前正在朗读的消息 id。 */
+  speakingId?: string | null
+  /** 点击喇叭：开始朗读该条消息纯文本。 */
+  onSpeak?: (id: string, text: string) => void
+  /** 停止朗读。 */
+  onStopSpeak?: () => void
+}
+
+function SpeakButton({
+  message,
+  speakingId,
+  onSpeak,
+  onStopSpeak,
+}: {
+  message: ChatMessage
+  speakingId: string | null | undefined
+  onSpeak: (id: string, text: string) => void
+  onStopSpeak: () => void
+}) {
+  if (!message.content || message.status !== 'sent') {
+    return null
+  }
+  const speaking = speakingId === message.id
+  return (
+    <button
+      type="button"
+      className={`msg-speak${speaking ? ' msg-speak--on' : ''}`}
+      aria-label={speaking ? '停止朗读' : '朗读这条回答'}
+      aria-pressed={speaking}
+      title={speaking ? '停止朗读' : '朗读'}
+      onClick={() =>
+        speaking ? onStopSpeak() : onSpeak(message.id, message.content)
+      }
+    >
+      {speaking ? (
+        <StopIcon width={13} height={13} />
+      ) : (
+        <SpeakerIcon width={14} height={14} />
+      )}
+    </button>
+  )
 }
 
 function ActivityBadge({ activity }: { activity: ChatMessage['activity'] }) {
@@ -69,6 +118,10 @@ export function MessageList({
   messages,
   isSending,
   onSuggestionClick,
+  ttsSupported = false,
+  speakingId = null,
+  onSpeak,
+  onStopSpeak,
 }: MessageListProps) {
   const hasPendingAssistant = messages.some(
     (message) => message.role === 'assistant' && message.status === 'pending',
@@ -143,6 +196,17 @@ export function MessageList({
             {message.role === 'assistant' && message.sources && (
               <SourceList sources={message.sources} />
             )}
+            {message.role === 'assistant' &&
+              ttsSupported &&
+              onSpeak &&
+              onStopSpeak && (
+                <SpeakButton
+                  message={message}
+                  speakingId={speakingId}
+                  onSpeak={onSpeak}
+                  onStopSpeak={onStopSpeak}
+                />
+              )}
           </div>
         </li>
       ))}
