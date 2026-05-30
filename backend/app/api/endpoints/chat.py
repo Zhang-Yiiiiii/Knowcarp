@@ -3,20 +3,96 @@
 import json
 from collections.abc import Iterator
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Response,
+    UploadFile,
+    status,
+)
+from fastapi.responses import FileResponse
 from fastapi.responses import StreamingResponse
 
 from app.agent.campus_agent import CampusAgent
-from app.api.dependencies import get_campus_agent
+from app.api.dependencies import get_attachment_service, get_campus_agent
 from app.models.schemas import (
+    AttachmentUploadItem,
+    AttachmentUploadResponse,
     ChatRequest,
     ChatResponse,
     ChatStreamEvent,
     ConversationListResponse,
     ConversationMessagesResponse,
 )
+from app.services.attachment_service import AttachmentService, UploadAttachmentInput
 
 router = APIRouter()
+
+
+@router.post(
+    "/chat/attachments",
+    response_model=AttachmentUploadResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_chat_attachments(
+    files: list[UploadFile] = File(...),
+    user_id: str | None = Form(default=None, max_length=100),
+    attachment_service: AttachmentService = Depends(get_attachment_service),
+) -> AttachmentUploadResponse:
+    """Upload one or more attachments for a later chat message."""
+
+    try:
+        attachments = attachment_service.upload_files(
+            [
+                UploadAttachmentInput(
+                    file_name=file.filename or "attachment",
+                    mime_type=file.content_type,
+                    content=await file.read(),
+                )
+                for file in files
+            ],
+            user_id=user_id,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return AttachmentUploadResponse(
+        items=[
+            AttachmentUploadItem(attachment=attachment) for attachment in attachments
+        ]
+    )
+
+
+@router.get("/chat/attachments/{attachment_id}/content")
+def get_chat_attachment_content(
+    attachment_id: str,
+    user_id: str | None = Query(default=None, max_length=100),
+    attachment_service: AttachmentService = Depends(get_attachment_service),
+) -> FileResponse:
+    """Return one stored chat attachment for preview or download."""
+
+    try:
+        attachment_file = attachment_service.get_attachment_file(
+            attachment_id,
+            user_id=user_id,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    disposition = "inline"
+    if attachment_file.attachment.kind != "image":
+        disposition = "attachment"
+
+    return FileResponse(
+        attachment_file.stored_path,
+        media_type=attachment_file.attachment.mime_type,
+        filename=attachment_file.attachment.file_name,
+        content_disposition_type=disposition,
+    )
 
 
 @router.post("/chat/messages", response_model=ChatResponse)

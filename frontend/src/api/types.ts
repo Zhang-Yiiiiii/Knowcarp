@@ -8,6 +8,26 @@ export interface SourceSnippet {
   score: number | null
 }
 
+/** 聊天附件元数据。 */
+export interface ChatAttachment {
+  attachment_id: string
+  kind: 'image' | 'pdf' | 'markdown' | 'text' | 'docx'
+  mime_type: string
+  file_name: string
+  file_size: number
+  summary: string
+  extracted_text: string
+  created_at: string
+}
+
+export interface AttachmentUploadItem {
+  attachment: ChatAttachment
+}
+
+export interface AttachmentUploadResponse {
+  items: AttachmentUploadItem[]
+}
+
 /** 答不上时给出的帖子草稿（可直接发布到帖子板块求助）。 */
 export interface ContributionSuggestion {
   title: string
@@ -69,6 +89,7 @@ export interface ConversationMessage {
   parent_message_id?: string | null
   mode?: string | null
   sources: SourceSnippet[]
+  attachments: ChatAttachment[]
 }
 
 /** GET /chat/conversations/{conversation_id}/messages 的响应体。 */

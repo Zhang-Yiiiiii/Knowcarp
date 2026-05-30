@@ -2,9 +2,14 @@
 
 import { useCallback, useState } from 'react'
 import type { ChatMessage, ChatMessageActivity } from './types'
-import { mapGrounding, mapSources } from './messageMappers'
-import { sendMessage, sendMessageStream } from '../../api/chatApi'
+import { mapAttachments, mapGrounding, mapSources } from './messageMappers'
+import {
+  sendMessage,
+  sendMessageStream,
+  uploadAttachments,
+} from '../../api/chatApi'
 import type {
+  ChatAttachment,
   ChatMessageStatusData,
   ChatResponse,
 } from '../../api/types'
@@ -32,7 +37,7 @@ export interface UseChatResult {
   conversationId: string | null
   isSending: boolean
   error: string | null
-  send: (content: string) => Promise<void>
+  send: (content: string, files?: File[]) => Promise<void>
   hydrateConversation: (
     conversationId: string,
     messages: ChatMessage[],
@@ -51,29 +56,49 @@ export function useChat({
   const [error, setError] = useState<string | null>(null)
 
   const send = useCallback(
-    async (rawContent: string) => {
+    async (rawContent: string, files: File[] = []) => {
       const content = rawContent.trim()
-      if (!content || isSending) {
+      if ((!content && files.length === 0) || isSending) {
         return
       }
 
-      const userMessage: ChatMessage = {
-        id: generateId('msg-user'),
-        role: 'user',
-        content,
-        status: 'sent',
-        createdAt: new Date().toISOString(),
-      }
-      setMessages((prev) => [...prev, userMessage])
       setIsSending(true)
       setError(null)
 
+      let uploadedAttachments: ChatAttachment[] = []
+      let userMessage: ChatMessage | null = null
+
       try {
+        if (files.length > 0) {
+          const uploadResponse = await uploadAttachments({
+            baseUrl: apiBaseUrl,
+            files,
+            userId,
+          })
+          uploadedAttachments = uploadResponse.items.map((item) => item.attachment)
+        }
+
+        userMessage = {
+          id: generateId('msg-user'),
+          role: 'user',
+          content: buildUserMessageContent(content, uploadedAttachments),
+          status: 'sent',
+          createdAt: new Date().toISOString(),
+          attachments: mapAttachments(uploadedAttachments, {
+            apiBaseUrl,
+            userId,
+          }),
+        }
+        setMessages((prev) => [...prev, userMessage as ChatMessage])
+
         if (enableStreaming) {
           let streamCompleted = false
           await sendMessageStream({
             baseUrl: apiBaseUrl,
             content,
+            attachmentIds: uploadedAttachments.map(
+              (attachment) => attachment.attachment_id,
+            ),
             conversationId,
             userId,
             messageId: userMessage.id,
@@ -123,7 +148,7 @@ export function useChat({
           // 否则 assistant 气泡会永远卡在 pending。
           if (!streamCompleted) {
             setError((prev) => prev ?? '回答未完成，请稍后重试。')
-            setMessages((prev) => markFailedMessage(prev, userMessage.id))
+            setMessages((prev) => markFailedMessage(prev, userMessage!.id))
           }
           return
         }
@@ -131,6 +156,9 @@ export function useChat({
         const response = await sendMessage({
           baseUrl: apiBaseUrl,
           content,
+          attachmentIds: uploadedAttachments.map(
+            (attachment) => attachment.attachment_id,
+          ),
           conversationId,
           userId,
           messageId: userMessage.id,
@@ -150,12 +178,11 @@ export function useChat({
           },
         ])
       } catch (err) {
-        const message =
-          err instanceof ApiError ? err.message : '发送失败，请稍后重试。'
+        const message = buildSendFailureMessage(err, uploadedAttachments)
         setError(message)
-        setMessages((prev) =>
-          markFailedMessage(prev, userMessage.id),
-        )
+        if (userMessage !== null) {
+          setMessages((prev) => markFailedMessage(prev, userMessage!.id))
+        }
       } finally {
         setIsSending(false)
       }
@@ -188,6 +215,49 @@ export function useChat({
     hydrateConversation,
     reset,
   }
+}
+
+function buildUserMessageContent(
+  content: string,
+  attachments: ChatAttachment[],
+): string {
+  if (content) {
+    return content
+  }
+  void attachments
+  return ''
+}
+
+function buildSendFailureMessage(
+  error: unknown,
+  uploadedAttachments: ChatAttachment[],
+): string {
+  if (error instanceof ApiError) {
+    const detail = (error.message || '发送失败，请稍后重试。').trim()
+    if (uploadedAttachments.length === 0) {
+      return detail
+    }
+    if (detail.includes('已回收附件，请重新上传')) {
+      return detail.startsWith('附件发送失败')
+        ? detail
+        : `附件发送失败：${detail}`
+    }
+    return detail.startsWith('附件发送失败')
+      ? `${ensureSentencePunctuation(detail)}已回收附件，请重新上传。`
+      : `附件发送失败：${ensureSentencePunctuation(detail)}已回收附件，请重新上传。`
+  }
+
+  if (uploadedAttachments.length > 0) {
+    return '附件发送失败，请检查网络后重新上传附件。'
+  }
+  return '发送失败，请稍后重试。'
+}
+
+function ensureSentencePunctuation(message: string): string {
+  if (/[。！？.!?]$/.test(message)) {
+    return message
+  }
+  return `${message}。`
 }
 
 function ensurePendingAssistantMessage(

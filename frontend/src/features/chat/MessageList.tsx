@@ -2,7 +2,13 @@
 
 import type { ChatMessage } from './types'
 import { MarkdownContent } from './MarkdownContent'
-import { KoiMark, SourceIcon, SparkleIcon } from '../../components/icons'
+import {
+  BookIcon,
+  ClipboardIcon,
+  KoiMark,
+  SourceIcon,
+  SparkleIcon,
+} from '../../components/icons'
 
 const SUGGESTIONS = [
   '图书馆借阅区几点关门？',
@@ -65,6 +71,130 @@ function SourceList({ sources }: { sources: NonNullable<ChatMessage['sources']> 
   )
 }
 
+function AttachmentList({
+  attachments,
+}: {
+  attachments: NonNullable<ChatMessage['attachments']>
+}) {
+  if (attachments.length === 0) {
+    return null
+  }
+  return (
+    <ul className="chat-attachments">
+      {attachments.map((attachment) => (
+        <li
+          key={attachment.id}
+          className={
+            attachment.kind === 'image'
+              ? 'chat-attachment-item chat-attachment-item--image'
+              : 'chat-attachment-item'
+          }
+        >
+          {attachment.kind === 'image' && attachment.contentUrl ? (
+            <a
+              className="chat-attachment-preview"
+              href={attachment.contentUrl}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <img
+                className="chat-attachment-image"
+                src={attachment.contentUrl}
+                alt={attachment.fileName}
+                loading="lazy"
+              />
+            </a>
+          ) : (
+            <AttachmentFileCard attachment={attachment} />
+          )}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function AttachmentFileCard({
+  attachment,
+}: {
+  attachment: NonNullable<ChatMessage['attachments']>[number]
+}) {
+  const content = (
+    <>
+      <span className="chat-attachment-file-icon" aria-hidden="true">
+        {attachment.kind === 'pdf' ? (
+          <BookIcon width={18} height={18} />
+        ) : attachment.kind === 'text' ||
+          attachment.kind === 'markdown' ||
+          attachment.kind === 'docx' ? (
+          <ClipboardIcon width={18} height={18} />
+        ) : (
+          <SourceIcon width={18} height={18} />
+        )}
+      </span>
+      <span className="chat-attachment-file-body">
+        <span className="chat-attachment-name">{attachment.fileName}</span>
+        <span className="chat-attachment-meta">
+          {formatAttachmentLabel(attachment.kind)}
+        </span>
+      </span>
+    </>
+  )
+
+  if (!attachment.contentUrl) {
+    return <div className="chat-attachment-file">{content}</div>
+  }
+
+  return (
+    <a
+      className="chat-attachment-file"
+      href={attachment.contentUrl}
+      target="_blank"
+      rel="noreferrer"
+    >
+      {content}
+    </a>
+  )
+}
+
+function formatAttachmentLabel(kind: NonNullable<ChatMessage['attachments']>[number]['kind']) {
+  if (kind === 'pdf') {
+    return 'PDF 文件'
+  }
+  if (kind === 'markdown') {
+    return 'Markdown 文件'
+  }
+  if (kind === 'docx') {
+    return 'Word 文档'
+  }
+  if (kind === 'text') {
+    return '文本文件'
+  }
+  return '图片'
+}
+
+function getRenderableMessageContent(message: ChatMessage): string {
+  if (message.role !== 'user') {
+    return message.content
+  }
+
+  const content = message.content.trim()
+  if (!message.attachments || message.attachments.length === 0) {
+    return content
+  }
+  if (content.startsWith('已上传附件：')) {
+    return ''
+  }
+
+  const attachmentMarkerIndex = content.indexOf('\n附件：\n- ')
+  if (attachmentMarkerIndex >= 0) {
+    return content.slice(0, attachmentMarkerIndex).trimEnd()
+  }
+  if (content.startsWith('附件：\n- ')) {
+    return ''
+  }
+  return content
+}
+
 export function MessageList({
   messages,
   isSending,
@@ -105,46 +235,7 @@ export function MessageList({
   return (
     <ul className="chat-messages">
       {messages.map((message) => (
-        <li
-          key={message.id}
-          className={`chat-message chat-message--${message.role}`}
-        >
-          <span
-            className={`chat-avatar chat-avatar--${message.role}`}
-            aria-hidden="true"
-          >
-            {message.role === 'assistant' ? (
-              <KoiMark width={18} height={18} />
-            ) : (
-              '我'
-            )}
-          </span>
-          <div className="chat-stack">
-            {message.role === 'assistant' && <ModeBadge mode={message.mode} />}
-            {message.role === 'assistant' && message.status === 'pending' && (
-              <ActivityBadge activity={message.activity} />
-            )}
-            <div className="chat-bubble" data-status={message.status}>
-              {message.status === 'pending' && !message.content ? (
-                <span className="chat-bubble--typing" aria-label="正在处理中">
-                  <span className="typing-dot" />
-                  <span className="typing-dot" />
-                  <span className="typing-dot" />
-                </span>
-              ) : message.role === 'assistant' ? (
-                <MarkdownContent content={message.content} />
-              ) : (
-                message.content
-              )}
-              {message.status === 'error' && (
-                <span className="chat-bubble-flag"> · 发送失败</span>
-              )}
-            </div>
-            {message.role === 'assistant' && message.sources && (
-              <SourceList sources={message.sources} />
-            )}
-          </div>
-        </li>
+        <MessageRow key={message.id} message={message} />
       ))}
       {isSending && !hasPendingAssistant && (
         <li className="chat-message chat-message--assistant">
@@ -163,5 +254,54 @@ export function MessageList({
         </li>
       )}
     </ul>
+  )
+}
+
+function MessageRow({ message }: { message: ChatMessage }) {
+  const renderableContent = getRenderableMessageContent(message)
+  const shouldRenderBubble =
+    (message.status === 'pending' && message.role === 'assistant') ||
+    message.status === 'error' ||
+    Boolean(renderableContent)
+
+  return (
+    <li className={`chat-message chat-message--${message.role}`}>
+      <span
+        className={`chat-avatar chat-avatar--${message.role}`}
+        aria-hidden="true"
+      >
+        {message.role === 'assistant' ? <KoiMark width={18} height={18} /> : '我'}
+      </span>
+      <div className="chat-stack">
+        {message.role === 'assistant' && <ModeBadge mode={message.mode} />}
+        {message.role === 'assistant' && message.status === 'pending' && (
+          <ActivityBadge activity={message.activity} />
+        )}
+        {shouldRenderBubble && (
+          <div className="chat-bubble" data-status={message.status}>
+            {message.status === 'pending' && !renderableContent ? (
+              <span className="chat-bubble--typing" aria-label="正在处理中">
+                <span className="typing-dot" />
+                <span className="typing-dot" />
+                <span className="typing-dot" />
+              </span>
+            ) : message.role === 'assistant' ? (
+              <MarkdownContent content={renderableContent} />
+            ) : (
+              renderableContent
+            )}
+            {message.status === 'error' && (
+              <span className="chat-bubble-flag"> · 发送失败</span>
+            )}
+          </div>
+        )}
+        {message.attachments && message.attachments.length > 0 && (
+          <AttachmentList attachments={message.attachments} />
+        )}
+        {message.role === 'assistant' && message.sources && (
+          <SourceList sources={message.sources} />
+        )}
+      </div>
+    </li>
   )
 }

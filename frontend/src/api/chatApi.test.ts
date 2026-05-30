@@ -5,6 +5,7 @@ import {
   fetchRecommendations,
   sendMessage,
   sendMessageStream,
+  uploadAttachments,
 } from './chatApi'
 import { ApiError } from './client'
 import type { ChatStreamEvent } from './types'
@@ -80,6 +81,37 @@ describe('sendMessage', () => {
       content: '图书馆几点关门？',
     })
     expect(payload.stream).toBe(false)
+  })
+
+  it('携带附件时附加 attachment_id 引用', async () => {
+    const fetchMock = fakeFetch({
+      conversation_id: 'conv-1',
+      message: {
+        message_id: 'a-1',
+        role: 'assistant',
+        content: '我已阅读附件。',
+        created_at: '2026-05-21T00:00:00Z',
+        parent_message_id: 'u-1',
+      },
+      mode: 'rag+llm',
+      knowledge_base_id: 'campus_knowledge',
+      sources: [],
+      finish_reason: 'stop',
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await sendMessage({
+      baseUrl: 'http://api.test',
+      content: '请阅读附件',
+      attachmentIds: ['att-1', 'att-2'],
+    })
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    const payload = JSON.parse(init.body as string)
+    expect(payload.message.attachments).toEqual([
+      { attachment_id: 'att-1' },
+      { attachment_id: 'att-2' },
+    ])
   })
 
   it('后端返回错误时抛出带 detail 的 ApiError', async () => {
@@ -244,6 +276,41 @@ describe('sendMessageStream', () => {
     ).rejects.toMatchObject({ status: 0, message: '流式生成失败' })
 
     expect(events).toEqual(['error'])
+  })
+})
+
+describe('uploadAttachments', () => {
+  it('使用 FormData 上传文件并解析返回附件元数据', async () => {
+    const fetchMock = fakeFetch({
+      items: [
+        {
+          attachment: {
+            attachment_id: 'att-1',
+            kind: 'text',
+            mime_type: 'text/plain',
+            file_name: 'guide.txt',
+            file_size: 11,
+            summary: '测试附件内容',
+            extracted_text: '测试附件内容',
+            created_at: '2026-05-21T00:00:00Z',
+          },
+        },
+      ],
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const response = await uploadAttachments({
+      baseUrl: 'http://api.test',
+      userId: 'web-1',
+      files: [new File(['hello world'], 'guide.txt', { type: 'text/plain' })],
+    })
+
+    expect(response.items[0].attachment.attachment_id).toBe('att-1')
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('http://api.test/chat/attachments')
+    expect(init.method).toBe('POST')
+    expect(init.body).toBeInstanceOf(FormData)
   })
 })
 
