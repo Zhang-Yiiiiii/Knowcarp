@@ -128,6 +128,127 @@ describe('useChat', () => {
     expect(result.current.messages[0].status).toBe('error')
   })
 
+  it('发送前先上传附件并把附件挂到用户消息上', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 201,
+          json: async () => ({
+            items: [
+              {
+                attachment: {
+                  attachment_id: 'att-1',
+                  kind: 'text',
+                  mime_type: 'text/plain',
+                  file_name: 'guide.txt',
+                  file_size: 11,
+                  summary: '测试附件内容',
+                  extracted_text: '测试附件内容',
+                  created_at: '2026-05-21T00:00:00Z',
+                },
+              },
+            ],
+          }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            conversation_id: 'conv-1',
+            message: {
+              message_id: 'a-1',
+              role: 'assistant',
+              content: '我已阅读附件。',
+              created_at: '2026-05-21T00:00:00Z',
+              parent_message_id: 'u-1',
+            },
+            mode: 'rag+llm',
+            knowledge_base_id: 'campus_knowledge',
+            sources: [],
+            finish_reason: 'stop',
+          }),
+        }),
+    )
+
+    const { result } = renderHook(() => useChat(options))
+
+    await act(async () => {
+      await result.current.send(
+        '请阅读附件',
+        [new File(['hello world'], 'guide.txt', { type: 'text/plain' })],
+      )
+    })
+
+    expect(result.current.messages[0]).toMatchObject({
+      role: 'user',
+      content: '请阅读附件',
+      attachments: [
+        {
+          fileName: 'guide.txt',
+          kind: 'text',
+        },
+      ],
+    })
+    expect(result.current.messages[1].content).toBe('我已阅读附件。')
+  })
+
+  it('附件发送失败时提示已回收并要求重新上传', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 201,
+          json: async () => ({
+            items: [
+              {
+                attachment: {
+                  attachment_id: 'att-1',
+                  kind: 'docx',
+                  mime_type:
+                    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                  file_name: 'guide.docx',
+                  file_size: 128,
+                  summary: 'Word 文档摘要',
+                  extracted_text: 'Word 文档正文',
+                  created_at: '2026-05-21T00:00:00Z',
+                },
+              },
+            ],
+          }),
+        })
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 400,
+          json: async () => ({ detail: 'Agent 调用失败' }),
+        }),
+    )
+    const { result } = renderHook(() => useChat(options))
+
+    await act(async () => {
+      await result.current.send(
+        '请阅读这个 Word',
+        [
+          new File(['docx'], 'guide.docx', {
+            type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          }),
+        ],
+      )
+    })
+
+    expect(result.current.error).toBe(
+      '附件发送失败：Agent 调用失败。已回收附件，请重新上传。',
+    )
+    expect(result.current.messages[0]).toMatchObject({
+      status: 'error',
+      attachments: [{ fileName: 'guide.docx', kind: 'docx' }],
+    })
+  })
+
   it('启用流式后按增量事件拼接 assistant 回复', async () => {
     stubChatStream([
       'event: conversation.started\n',
@@ -279,6 +400,59 @@ describe('useChat', () => {
       status: 'error',
       activity: undefined,
     })
+  })
+
+  it('带附件的流式失败会提示重新上传附件', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 201,
+          json: async () => ({
+            items: [
+              {
+                attachment: {
+                  attachment_id: 'att-1',
+                  kind: 'text',
+                  mime_type: 'text/plain',
+                  file_name: 'guide.txt',
+                  file_size: 11,
+                  summary: '测试附件内容',
+                  extracted_text: '测试附件内容',
+                  created_at: '2026-05-21T00:00:00Z',
+                },
+              },
+            ],
+          }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          body: createTextStream([
+            'event: conversation.started\n',
+            'data: {"conversation_id":"conv-1","user_message_id":"msg-user-1",',
+            '"assistant_message_id":"a-1","knowledge_base_id":"campus_knowledge","mode":"rag+llm"}\n\n',
+            'event: error\n',
+            'data: {"detail":"流式生成失败"}\n\n',
+          ]),
+        }),
+    )
+    const { result } = renderHook(() =>
+      useChat({ ...options, enableStreaming: true }),
+    )
+
+    await act(async () => {
+      await result.current.send(
+        '请阅读这个附件',
+        [new File(['hello'], 'guide.txt', { type: 'text/plain' })],
+      )
+    })
+
+    expect(result.current.error).toBe(
+      '附件发送失败：流式生成失败。已回收附件，请重新上传。',
+    )
   })
 
   it('流正常结束但缺少 message.completed 时不会卡在 pending', async () => {

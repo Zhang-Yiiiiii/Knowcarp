@@ -8,6 +8,7 @@ import json
 from sqlite3 import Connection, Row, connect
 
 from app.config import Settings, settings
+from app.persistence.attachment_store import AttachmentStore
 from app.models.schemas import (
     ConversationListResponse,
     ConversationMessage,
@@ -59,10 +60,65 @@ class ConversationStore:
         mode: str,
         sources: list[SourceSnippet],
         title: str | None = None,
+        attachment_ids: list[str] | None = None,
+        attachment_store_: AttachmentStore | None = None,
+        attachment_user_id: str | None = None,
+        attachment_linked_at: datetime | None = None,
     ) -> None:
         """Persist one complete user/assistant turn into SQLite."""
 
         self._ensure_schema()
+        if attachment_ids:
+            if attachment_store_ is None or attachment_linked_at is None:
+                raise ValueError(
+                    "持久化附件需要 attachment_store_ 和 attachment_linked_at。"
+                )
+
+        with self._connect() as connection:
+            self._save_turn_in_connection(
+                connection,
+                conversation_id=conversation_id,
+                user_id=user_id,
+                knowledge_base_id=knowledge_base_id,
+                user_message_id=user_message_id,
+                user_content=user_content,
+                user_created_at=user_created_at,
+                assistant_message_id=assistant_message_id,
+                assistant_content=assistant_content,
+                assistant_created_at=assistant_created_at,
+                mode=mode,
+                sources=sources,
+                title=title,
+            )
+            if attachment_ids and attachment_store_ is not None:
+                attachment_store_.link_attachments_in_connection(
+                    connection,
+                    attachment_ids,
+                    conversation_id=conversation_id,
+                    message_id=user_message_id,
+                    user_id=attachment_user_id,
+                    linked_at=attachment_linked_at,
+                )
+
+    def _save_turn_in_connection(
+        self,
+        connection: Connection,
+        *,
+        conversation_id: str,
+        user_id: str | None,
+        knowledge_base_id: str,
+        user_message_id: str,
+        user_content: str,
+        user_created_at: datetime,
+        assistant_message_id: str,
+        assistant_content: str,
+        assistant_created_at: datetime,
+        mode: str,
+        sources: list[SourceSnippet],
+        title: str | None,
+    ) -> None:
+        """Persist one complete user/assistant turn using an existing transaction."""
+
         user_created_at_text = user_created_at.isoformat()
         assistant_created_at_text = assistant_created_at.isoformat()
         resolved_title = (
@@ -79,112 +135,111 @@ class ConversationStore:
             ensure_ascii=False,
         )
 
-        with self._connect() as connection:
-            connection.execute(
-                """
-                INSERT INTO conversations (
-                    conversation_id,
-                    user_id,
-                    knowledge_base_id,
-                    title,
-                    created_at,
-                    updated_at,
-                    last_message_at,
-                    last_message_preview,
-                    message_count
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
-                ON CONFLICT(conversation_id) DO UPDATE SET
-                    user_id = COALESCE(excluded.user_id, conversations.user_id),
-                    knowledge_base_id = excluded.knowledge_base_id,
-                    updated_at = excluded.updated_at,
-                    last_message_at = excluded.last_message_at,
-                    last_message_preview = excluded.last_message_preview
-                """,
-                (
-                    conversation_id,
-                    user_id,
-                    knowledge_base_id,
-                    resolved_title,
-                    user_created_at_text,
-                    assistant_created_at_text,
-                    assistant_created_at_text,
-                    preview,
-                ),
-            )
-            connection.execute(
-                """
-                INSERT OR IGNORE INTO messages (
-                    message_id,
-                    conversation_id,
-                    role,
-                    content,
-                    created_at,
-                    parent_message_id,
-                    mode,
-                    sources_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    user_message_id,
-                    conversation_id,
-                    "user",
-                    user_content,
-                    user_created_at_text,
-                    None,
-                    None,
-                    "[]",
-                ),
-            )
-            connection.execute(
-                """
-                INSERT OR IGNORE INTO messages (
-                    message_id,
-                    conversation_id,
-                    role,
-                    content,
-                    created_at,
-                    parent_message_id,
-                    mode,
-                    sources_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    assistant_message_id,
-                    conversation_id,
-                    "assistant",
-                    assistant_content,
-                    assistant_created_at_text,
-                    user_message_id,
-                    mode,
-                    sources_json,
-                ),
-            )
-            row = connection.execute(
-                """
-                SELECT COUNT(*) AS message_count
-                FROM messages
-                WHERE conversation_id = ?
-                """,
-                (conversation_id,),
-            ).fetchone()
-            message_count = int(row["message_count"])
-            connection.execute(
-                """
-                UPDATE conversations
-                SET message_count = ?,
-                    updated_at = ?,
-                    last_message_at = ?,
-                    last_message_preview = ?
-                WHERE conversation_id = ?
-                """,
-                (
-                    message_count,
-                    assistant_created_at_text,
-                    assistant_created_at_text,
-                    preview,
-                    conversation_id,
-                ),
-            )
+        connection.execute(
+            """
+            INSERT INTO conversations (
+                conversation_id,
+                user_id,
+                knowledge_base_id,
+                title,
+                created_at,
+                updated_at,
+                last_message_at,
+                last_message_preview,
+                message_count
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
+            ON CONFLICT(conversation_id) DO UPDATE SET
+                user_id = COALESCE(excluded.user_id, conversations.user_id),
+                knowledge_base_id = excluded.knowledge_base_id,
+                updated_at = excluded.updated_at,
+                last_message_at = excluded.last_message_at,
+                last_message_preview = excluded.last_message_preview
+            """,
+            (
+                conversation_id,
+                user_id,
+                knowledge_base_id,
+                resolved_title,
+                user_created_at_text,
+                assistant_created_at_text,
+                assistant_created_at_text,
+                preview,
+            ),
+        )
+        connection.execute(
+            """
+            INSERT OR IGNORE INTO messages (
+                message_id,
+                conversation_id,
+                role,
+                content,
+                created_at,
+                parent_message_id,
+                mode,
+                sources_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                user_message_id,
+                conversation_id,
+                "user",
+                user_content,
+                user_created_at_text,
+                None,
+                None,
+                "[]",
+            ),
+        )
+        connection.execute(
+            """
+            INSERT OR IGNORE INTO messages (
+                message_id,
+                conversation_id,
+                role,
+                content,
+                created_at,
+                parent_message_id,
+                mode,
+                sources_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                assistant_message_id,
+                conversation_id,
+                "assistant",
+                assistant_content,
+                assistant_created_at_text,
+                user_message_id,
+                mode,
+                sources_json,
+            ),
+        )
+        row = connection.execute(
+            """
+            SELECT COUNT(*) AS message_count
+            FROM messages
+            WHERE conversation_id = ?
+            """,
+            (conversation_id,),
+        ).fetchone()
+        message_count = int(row["message_count"])
+        connection.execute(
+            """
+            UPDATE conversations
+            SET message_count = ?,
+                updated_at = ?,
+                last_message_at = ?,
+                last_message_preview = ?
+            WHERE conversation_id = ?
+            """,
+            (
+                message_count,
+                assistant_created_at_text,
+                assistant_created_at_text,
+                preview,
+                conversation_id,
+            ),
+        )
 
     def list_conversations(
         self,
@@ -332,9 +387,7 @@ class ConversationStore:
             ConversationSearchCandidate(
                 summary=self._row_to_summary(row),
                 message_contents=tuple(
-                    message_contents_by_conversation[
-                        str(row["conversation_id"])
-                        ]
+                    message_contents_by_conversation[str(row["conversation_id"])]
                 ),
             )
             for row in conversation_rows

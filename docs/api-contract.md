@@ -4,7 +4,7 @@
 
 本文件定义当前版本的对外 HTTP 接口格式，供前端、部署和联调使用。
 
-当前版本：`v2`
+当前版本：`v2.2`
 
 当前版本不兼容旧的单轮 `question/answer` 接口，统一切换为“消息 + 会话”
 聊天协议。
@@ -75,7 +75,10 @@
   "message": {
     "message_id": "msg-user-001",
     "role": "user",
-    "content": "图书馆借阅区什么时候关门？"
+    "content": "图书馆借阅区什么时候关门？",
+    "attachments": [
+      {"attachment_id": "att-demo-001"}
+    ]
   },
   "stream": false,
   "knowledge_base_id": "campus_knowledge"
@@ -88,9 +91,74 @@
 - `user_id`：可选，调用方用户标识，用于日志记录
 - `message.message_id`：可选，当前用户消息 ID；为空时由服务端生成
 - `message.role`：固定为 `user`
-- `message.content`：必填，消息文本，长度 2 到 4000 字符
+- `message.content`：可选，消息文本；若为空，则必须至少提供一个附件引用
+- `message.attachments`：可选，已上传附件的引用列表；每项为 `{attachment_id}`
+- `retrieval-only` 模式不支持多模态文件理解；若当前部署未配置在线大模型，附件仅用于协议兼容、历史持久化以及有限的文本兜底，不应视为图片 / PDF / DOCX 等文件理解能力
 - `stream`：同步接口必须为 `false` 或省略；若为 `true`，应改调流式接口
 - `knowledge_base_id`：可选，当前版本仅支持默认值 `campus_knowledge`
+
+### 3.3.1 聊天附件上传接口
+
+`POST /chat/attachments`
+
+请求类型：`multipart/form-data`
+
+表单字段：
+
+- `files`：必填，可重复，支持图片、TXT、Markdown、PDF、DOCX
+- `user_id`：可选，用于限制附件引用的所属用户
+
+响应体：
+
+```json
+{
+  "items": [
+    {
+      "attachment": {
+        "attachment_id": "att-demo-001",
+        "kind": "pdf",
+        "mime_type": "application/pdf",
+        "file_name": "guide.pdf",
+        "file_size": 24576,
+        "summary": "校园办事指南 PDF 摘要",
+        "extracted_text": "......",
+        "created_at": "2026-05-29T12:00:00.000000+00:00"
+      }
+    }
+  ]
+}
+```
+
+说明：
+
+- 聊天消息发送前，应先调用该接口上传附件，再把返回的 `attachment_id` 填入 `message.attachments`
+- 当前支持的附件类型：图片、TXT、Markdown、PDF、DOCX
+- 附件上传成功后不会立即进入会话历史，只有在后续消息发送成功并引用该 `attachment_id` 后，才会绑定到对应用户消息
+- 上传成功但始终未绑定到消息的附件会按服务端 TTL 规则做机会清理；默认 TTL 为 24 小时
+- 损坏或无法解析的 PDF 会返回 `400`，而不是服务端 `500`
+- Word 文档仅支持 `.docx`；上传后会提取正文文本，并按普通文件卡片在前端展示
+
+### 3.3.2 聊天附件内容读取接口
+
+`GET /chat/attachments/{attachment_id}/content?user_id=frontend-demo-user`
+
+查询参数：
+
+- `user_id`：可选；当附件上传时带了 `user_id`，读取时也必须提供相同值
+
+说明：
+
+- 图片附件会以 `inline` 方式返回，适合直接作为前端 `img.src` 使用
+- PDF、TXT、Markdown 等非图片附件会以文件响应形式返回，前端可用于打开或下载
+- 若附件不存在、文件丢失，或当前 `user_id` 无权访问，返回 `404`
+
+响应头示例：
+
+```text
+HTTP/1.1 200 OK
+Content-Type: image/png
+Content-Disposition: inline; filename="photo.png"
+```
 
 响应体：
 

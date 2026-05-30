@@ -8,10 +8,12 @@ from fastapi.testclient import TestClient
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR / "backend"))
 
-from app.api.dependencies import get_campus_agent
+from app.api.dependencies import get_attachment_service, get_campus_agent
 from app.config import settings
+from app.config import Settings
 from app.main import create_app
 from app.models.schemas import (
+    ChatAttachment,
     ChatResponse,
     ChatResponseMessage,
     ChatStreamEvent,
@@ -20,6 +22,9 @@ from app.models.schemas import (
     ConversationMessagesResponse,
     ConversationSummary,
 )
+from app.persistence.attachment_store import AttachmentStore
+from app.services.attachment_service import AttachmentService
+from app.services.attachment_service import StoredAttachmentFile
 
 
 class _FakeCampusAgent:
@@ -217,6 +222,126 @@ def test_stream_chat_message_route() -> None:
     assert "event: message.delta" in body
     assert "event: message.completed" in body
     assert '"conversation_id": "conv-route-1"' in body
+
+
+def test_upload_chat_attachments_route() -> None:
+    """Accept multipart uploads and return attachment metadata."""
+
+    class _FakeAttachmentService:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str | None, list[str]]] = []
+
+        def upload_files(self, files, *, user_id: str | None):
+            self.calls.append((user_id, [file.file_name for file in files]))
+            return [
+                ChatAttachment(
+                    attachment_id="att-1",
+                    kind="text",
+                    mime_type="text/plain",
+                    file_name="guide.txt",
+                    file_size=12,
+                    summary="测试附件内容",
+                    extracted_text="测试附件内容",
+                    created_at="2026-05-20T00:00:00Z",
+                )
+            ]
+
+    app = create_app()
+    fake_attachment_service = _FakeAttachmentService()
+    app.dependency_overrides[get_campus_agent] = lambda: _FakeCampusAgent()
+    app.dependency_overrides[get_attachment_service] = lambda: fake_attachment_service
+    client = TestClient(app)
+
+    response = client.post(
+        "/chat/attachments",
+        data={"user_id": "user-route-1"},
+        files={"files": ("guide.txt", b"hello world!", "text/plain")},
+    )
+
+    assert response.status_code == 201
+    payload = response.json()
+    assert payload["items"][0]["attachment"]["attachment_id"] == "att-1"
+    assert payload["items"][0]["attachment"]["file_name"] == "guide.txt"
+    assert fake_attachment_service.calls == [("user-route-1", ["guide.txt"])]
+
+
+def test_upload_chat_attachments_route_returns_400_for_invalid_pdf(
+    tmp_path,
+) -> None:
+    """Map malformed PDF uploads to a recoverable 400 response."""
+
+    config = Settings(
+        _env_file=None,
+        APP_SQLITE_PATH=tmp_path / "state" / "knowcarp.sqlite3",
+        ATTACHMENTS_DIR=tmp_path / "attachments",
+    )
+    attachment_service = AttachmentService(
+        config=config,
+        attachment_store_=AttachmentStore(config),
+    )
+    app = create_app()
+    app.dependency_overrides[get_campus_agent] = lambda: _FakeCampusAgent()
+    app.dependency_overrides[get_attachment_service] = lambda: attachment_service
+    client = TestClient(app)
+
+    response = client.post(
+        "/chat/attachments",
+        files={"files": ("broken.pdf", b"not-a-real-pdf", "application/pdf")},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == (
+        "PDF 文件《broken.pdf》解析失败，请确认文件未损坏。"
+    )
+
+
+def test_get_chat_attachment_content_route(tmp_path) -> None:
+    """Serve one stored image attachment for frontend preview rendering."""
+
+    stored_path = tmp_path / "photo.png"
+    stored_path.write_bytes(b"fake-image-bytes")
+
+    class _FakeAttachmentService:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, str | None]] = []
+
+        def get_attachment_file(
+            self,
+            attachment_id: str,
+            *,
+            user_id: str | None,
+        ) -> StoredAttachmentFile:
+            self.calls.append((attachment_id, user_id))
+            return StoredAttachmentFile(
+                attachment=ChatAttachment(
+                    attachment_id=attachment_id,
+                    kind="image",
+                    mime_type="image/png",
+                    file_name="photo.png",
+                    file_size=16,
+                    summary="用户上传图片《photo.png》。",
+                    extracted_text="",
+                    created_at="2026-05-20T00:00:00Z",
+                ),
+                stored_path=stored_path,
+            )
+
+    app = create_app()
+    fake_attachment_service = _FakeAttachmentService()
+    app.dependency_overrides[get_campus_agent] = lambda: _FakeCampusAgent()
+    app.dependency_overrides[get_attachment_service] = lambda: fake_attachment_service
+    client = TestClient(app)
+
+    response = client.get(
+        "/chat/attachments/att-image-1/content",
+        params={"user_id": "user-route-1"},
+    )
+
+    assert response.status_code == 200
+    assert response.content == b"fake-image-bytes"
+    assert response.headers["content-type"].startswith("image/png")
+    assert "inline" in response.headers["content-disposition"]
+    assert fake_attachment_service.calls == [("att-image-1", "user-route-1")]
 
 
 def test_list_chat_conversations_route() -> None:

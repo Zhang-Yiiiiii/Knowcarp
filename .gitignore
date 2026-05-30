@@ -36,6 +36,8 @@ data_sim/output/
 *.synthetic.json
 *.synthetic.jsonl
 
+data/attachments/
+
 # ===== 知识库产物 =====
 /knowledgeBase/
 

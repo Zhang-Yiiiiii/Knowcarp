@@ -1,16 +1,79 @@
 import type {
+  ChatAttachment as ApiChatAttachment,
   ChatResponse,
   ConversationMessage,
   ConversationSummary,
   SourceSnippet,
 } from '../../api/types'
-import type { ChatConversationSummary, ChatMessage } from './types'
+import type {
+  ChatAttachment,
+  ChatConversationSummary,
+  ChatMessage,
+} from './types'
+import { buildChatAttachmentContentUrl } from '../../api/chatApi'
+
+interface AttachmentUrlOptions {
+  apiBaseUrl: string
+  userId?: string | null
+}
+
+function sanitizeUserMessageContent(
+  content: string,
+  attachments: ApiChatAttachment[],
+): string {
+  if (attachments.length === 0) {
+    return content
+  }
+
+  const trimmedContent = content.trim()
+  if (!trimmedContent) {
+    return ''
+  }
+
+  if (trimmedContent.startsWith('已上传附件：')) {
+    return ''
+  }
+
+  const attachmentMarkerIndex = content.indexOf('\n附件：\n- ')
+  if (attachmentMarkerIndex >= 0) {
+    return content.slice(0, attachmentMarkerIndex).trimEnd()
+  }
+
+  if (trimmedContent.startsWith('附件：\n- ')) {
+    return ''
+  }
+
+  return content
+}
 
 export function mapSources(sources: SourceSnippet[]): ChatMessage['sources'] {
   return sources.map((source) => ({
     fileName: source.file_name,
     snippet: source.snippet,
     score: source.score,
+  }))
+}
+
+export function mapAttachments(
+  attachments: ApiChatAttachment[],
+  options?: AttachmentUrlOptions,
+): ChatAttachment[] {
+  return attachments.map((attachment) => ({
+    id: attachment.attachment_id,
+    kind: attachment.kind,
+    mimeType: attachment.mime_type,
+    fileName: attachment.file_name,
+    fileSize: attachment.file_size,
+    summary: attachment.summary,
+    extractedText: attachment.extracted_text,
+    createdAt: attachment.created_at,
+    contentUrl: options
+      ? buildChatAttachmentContentUrl(
+          options.apiBaseUrl,
+          attachment.attachment_id,
+          options.userId,
+        )
+      : undefined,
   }))
 }
 
@@ -50,15 +113,20 @@ export function mapConversationSummary(
 
 export function mapConversationMessages(
   messages: ConversationMessage[],
+  options?: AttachmentUrlOptions,
 ): ChatMessage[] {
   return messages.map((message) => ({
     id: message.message_id,
     role: message.role,
-    content: message.content,
+    content:
+      message.role === 'user'
+        ? sanitizeUserMessageContent(message.content, message.attachments ?? [])
+        : message.content,
     status: 'sent',
     createdAt: message.created_at,
     mode: message.mode ?? undefined,
+    attachments: mapAttachments(message.attachments ?? [], options),
     sources:
-      message.role === 'assistant' ? mapSources(message.sources) : undefined,
+      message.role === 'assistant' ? mapSources(message.sources ?? []) : undefined,
   }))
 }

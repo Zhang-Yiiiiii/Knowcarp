@@ -45,7 +45,7 @@ export async function apiFetch<T>(
 
   let response: Response
   try {
-    response = await fetch(url, withJsonHeaders(init))
+    response = await fetch(url, withRequestHeaders(init))
   } catch {
     throw new ApiError(0, '无法连接后端服务，请检查网络或设置中的后端地址。')
   }
@@ -137,7 +137,7 @@ export async function streamApiFetch(
 
   let response: Response
   try {
-    response = await fetch(url, withJsonHeaders(init))
+    response = await fetch(url, withRequestHeaders(init))
   } catch {
     throw new ApiError(0, '无法连接后端服务，请检查网络或设置中的后端地址。')
   }
@@ -154,17 +154,22 @@ export async function streamApiFetch(
   await consumeEventStream(response.body, onEvent)
 }
 
-function buildApiUrl(baseUrl: string, path: string): string {
+export function buildApiUrl(baseUrl: string, path: string): string {
   return `${baseUrl.replace(/\/+$/, '')}${path}`
 }
 
-function withJsonHeaders(init?: RequestInit): RequestInit {
+function withRequestHeaders(init?: RequestInit): RequestInit {
+  const headers = new Headers(init?.headers ?? {})
+  const isFormData =
+    typeof FormData !== 'undefined' && init?.body instanceof FormData
+
+  if (!isFormData && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json')
+  }
+
   return {
     ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {}),
-    },
+    headers,
   }
 }
 

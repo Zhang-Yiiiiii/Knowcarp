@@ -17,6 +17,7 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 
 - [docs/project-guide.md](docs/project-guide.md) — 后端整体设计与开发指引
 - [docs/api-contract.md](docs/api-contract.md) — 冻结的对外接口契约（前后端联调以此为准）
+- [docs/multimodal.md](docs/multimodal.md) — 多模态聊天说明（上传、存储、回放、限制）
 - [docs/post.md](docs/post.md) — 帖子 Post 模块实现说明（后端接口、SQLite、推荐适配、前端调用）
 - [docs/recommendation-design.md](docs/recommendation-design.md) — 推荐系统方案设计稿
 - [docs/reco-integration-contract.md](docs/reco-integration-contract.md) — 推荐与帖子后端 / 前端的集成契约
@@ -34,6 +35,8 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 - 内置中文系统提示词，明确 agent 身份为华南理工大学校园生活百事通。
 - 支持会话式聊天请求，使用 `conversation_id` 承载服务端线程状态。
 - 支持会话列表与历史消息查询，便于前端还原聊天侧边栏和会话详情。
+- 在 `rag+llm` 模式下支持多模态聊天输入（图片 / TXT / Markdown / PDF / DOCX）、历史回放、图片预览与会话删除时的物理文件清理。
+- 多模态附件上传与消息持久化具备一致性保护：批量上传失败会整批回滚，聊天落库与附件绑定在同一事务内完成。
 - 支持同步聊天响应与 SSE 流式输出。
 - 支持对话语音能力：语音输入（输入框麦克风，实时流式 / 整段转文字，3 秒静默或手动停止）与回答朗读（每条回答下方喇叭，聊天页右上角总开关控制是否自动朗读，默认关）。提供三条可切换链路：**本地浏览器**（Web Speech API，零配置）、**云端 API**（后端代理 OpenAI 兼容 audio，需配 `VOICE_*`）、**离线本机**（whisper.cpp + piper，断网可用，跑 `scripts/setup_voice.ps1` 下模型）。详见下方「语音能力配置」。
 - 支持在线推荐帖子流、帖子发布、作者删除、帖子详情、帖子点赞、评论、回复和评论点赞，供前端 `/posts` 板块联调。

@@ -66,6 +66,22 @@ class Settings(BaseSettings):
         default=ROOT_DIR / "data" / "state" / "knowcarp.sqlite3",
         validation_alias="APP_SQLITE_PATH",
     )
+    attachments_dir: Path = Field(
+        default=ROOT_DIR / "data" / "attachments",
+        validation_alias="ATTACHMENTS_DIR",
+    )
+    attachment_max_file_size_mb: int = Field(
+        default=20,
+        validation_alias="ATTACHMENT_MAX_FILE_SIZE_MB",
+    )
+    attachment_max_files_per_message: int = Field(
+        default=5,
+        validation_alias="ATTACHMENT_MAX_FILES_PER_MESSAGE",
+    )
+    attachment_unlinked_ttl_hours: int = Field(
+        default=24,
+        validation_alias="ATTACHMENT_UNLINKED_TTL_HOURS",
+    )
 
     llm_provider: str = Field(default="openai", validation_alias="LLM_PROVIDER")
     llm_api_key: str | None = Field(
@@ -223,6 +239,12 @@ class Settings(BaseSettings):
                 model_path = ROOT_DIR / model_path
             return str(model_path)
         return self.embedding_model
+
+    @property
+    def attachment_max_file_size_bytes(self) -> int:
+        """Return the maximum single attachment size in bytes."""
+
+        return self.attachment_max_file_size_mb * 1024 * 1024
 
 
 settings = Settings()
