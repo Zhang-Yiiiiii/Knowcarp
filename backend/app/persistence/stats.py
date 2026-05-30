@@ -1,76 +1,37 @@
-"""
-冗余统计字段的事务内更新工具。
-
-所有互动写入必须通过此模块更新关联的统计字段，保证：
-1. 互动记录 INSERT/DELETE 与统计 +1/-1 在同一事务内
-2. 提供校准函数用于后台修复计数偏移（参考 Discourse ensure_consistency）
-"""
+"""Redundant counter updates — all in-transaction with the write that triggers them."""
 import sqlite3
 
+def incr_post_like(conn, post_id):
+    conn.execute("UPDATE posts SET like_count=like_count+1 WHERE post_id=?", (post_id,))
+    row = conn.execute("SELECT user_id FROM posts WHERE post_id=?", (post_id,)).fetchone()
+    if row: conn.execute("UPDATE user_profile SET like_num=like_num+1, updated_at=datetime('now','localtime') WHERE user_id=?", (row[0],))
 
-# ---- 关注统计 ----
+def decr_post_like(conn, post_id):
+    conn.execute("UPDATE posts SET like_count=MAX(0,like_count-1) WHERE post_id=?", (post_id,))
+    row = conn.execute("SELECT user_id FROM posts WHERE post_id=?", (post_id,)).fetchone()
+    if row: conn.execute("UPDATE user_profile SET like_num=MAX(0,like_num-1), updated_at=datetime('now','localtime') WHERE user_id=?", (row[0],))
 
-def incr_follow_counts(conn: sqlite3.Connection, follower_id: int, followed_id: int) -> None:
-    conn.execute(
-        "UPDATE user_profile SET follow_count = follow_count + 1, updated_at = datetime('now','localtime') WHERE user_id = ?",
-        (follower_id,)
-    )
-    conn.execute(
-        "UPDATE user_profile SET fan_count = fan_count + 1, updated_at = datetime('now','localtime') WHERE user_id = ?",
-        (followed_id,)
-    )
+def incr_post_collect(conn, post_id):
+    conn.execute("UPDATE posts SET collect_count=collect_count+1 WHERE post_id=?", (post_id,))
+    row = conn.execute("SELECT user_id FROM posts WHERE post_id=?", (post_id,)).fetchone()
+    if row: conn.execute("UPDATE user_profile SET collect_num=collect_num+1, updated_at=datetime('now','localtime') WHERE user_id=?", (row[0],))
 
+def decr_post_collect(conn, post_id):
+    conn.execute("UPDATE posts SET collect_count=MAX(0,collect_count-1) WHERE post_id=?", (post_id,))
+    row = conn.execute("SELECT user_id FROM posts WHERE post_id=?", (post_id,)).fetchone()
+    if row: conn.execute("UPDATE user_profile SET collect_num=MAX(0,collect_num-1), updated_at=datetime('now','localtime') WHERE user_id=?", (row[0],))
 
-def decr_follow_counts(conn: sqlite3.Connection, follower_id: int, followed_id: int) -> None:
-    conn.execute(
-        "UPDATE user_profile SET follow_count = MAX(0, follow_count - 1), updated_at = datetime('now','localtime') WHERE user_id = ?",
-        (follower_id,)
-    )
-    conn.execute(
-        "UPDATE user_profile SET fan_count = MAX(0, fan_count - 1), updated_at = datetime('now','localtime') WHERE user_id = ?",
-        (followed_id,)
-    )
-
-
-# ---- 发帖统计 ----
-
-def incr_user_post_count(conn: sqlite3.Connection, user_id: int) -> None:
-    conn.execute(
-        "UPDATE user_profile SET post_count = post_count + 1, updated_at = datetime('now','localtime') WHERE user_id = ?",
-        (user_id,)
-    )
-
-
-def decr_user_post_count(conn: sqlite3.Connection, user_id: int) -> None:
-    conn.execute(
-        "UPDATE user_profile SET post_count = MAX(0, post_count - 1), updated_at = datetime('now','localtime') WHERE user_id = ?",
-        (user_id,)
-    )
-
-
-# ---- 校准 ----
-
-def recalibrate_user_profile(conn: sqlite3.Connection, user_id: int) -> None:
-    """全量重算 user_profile 所有统计字段"""
-    follow_count = conn.execute(
-        "SELECT COUNT(*) FROM user_follow WHERE user_id = ?", (user_id,)
-    ).fetchone()[0]
-    fan_count = conn.execute(
-        "SELECT COUNT(*) FROM user_follow WHERE follow_user_id = ?", (user_id,)
-    ).fetchone()[0]
-    conn.execute(
-        """UPDATE user_profile
-           SET follow_count = ?, fan_count = ?,
-               updated_at = datetime('now','localtime')
-           WHERE user_id = ?""",
-        (follow_count, fan_count, user_id)
-    )
-
-
-def recalibrate_all_profiles(conn: sqlite3.Connection) -> int:
-    """校准所有 user_profile 的关注/粉丝统计"""
-    users = conn.execute("SELECT user_id FROM users").fetchall()
-    for (uid,) in users:
-        recalibrate_user_profile(conn, uid)
-    conn.commit()
-    return len(users)
+def incr_post_share(conn, post_id): conn.execute("UPDATE posts SET share_count=share_count+1 WHERE post_id=?", (post_id,))
+def incr_post_comment(conn, post_id): conn.execute("UPDATE posts SET comment_count=comment_count+1 WHERE post_id=?", (post_id,))
+def decr_post_comment(conn, post_id): conn.execute("UPDATE posts SET comment_count=MAX(0,comment_count-1) WHERE post_id=?", (post_id,))
+def incr_post_view(conn, post_id): conn.execute("UPDATE posts SET view_count=view_count+1 WHERE post_id=?", (post_id,))
+def incr_comment_like(conn, comment_id): conn.execute("UPDATE post_comments SET like_count=like_count+1 WHERE comment_id=?", (comment_id,))
+def decr_comment_like(conn, comment_id): conn.execute("UPDATE post_comments SET like_count=MAX(0,like_count-1) WHERE comment_id=?", (comment_id,))
+def incr_follow_counts(conn, fid, tid):
+    conn.execute("UPDATE user_profile SET follow_count=follow_count+1, updated_at=datetime('now','localtime') WHERE user_id=?", (fid,))
+    conn.execute("UPDATE user_profile SET fan_count=fan_count+1, updated_at=datetime('now','localtime') WHERE user_id=?", (tid,))
+def decr_follow_counts(conn, fid, tid):
+    conn.execute("UPDATE user_profile SET follow_count=MAX(0,follow_count-1), updated_at=datetime('now','localtime') WHERE user_id=?", (fid,))
+    conn.execute("UPDATE user_profile SET fan_count=MAX(0,fan_count-1), updated_at=datetime('now','localtime') WHERE user_id=?", (tid,))
+def incr_user_post_count(conn, uid): conn.execute("UPDATE user_profile SET post_count=post_count+1, updated_at=datetime('now','localtime') WHERE user_id=?", (uid,))
+def decr_user_post_count(conn, uid): conn.execute("UPDATE user_profile SET post_count=MAX(0,post_count-1), updated_at=datetime('now','localtime') WHERE user_id=?", (uid,))
