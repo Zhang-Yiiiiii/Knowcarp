@@ -138,6 +138,87 @@ export function SettingsPage() {
       </div>
 
       <div className="settings-card">
+        <h2 className="settings-section-title">语音</h2>
+
+        <p className="settings-hint">
+          输入（转文字）与输出（朗读）可分别选择，自由组合。本地走浏览器原生引擎，零配置
+          （识别实际走浏览器厂商云）；离线走后端本机模型（whisper.cpp 转写 / piper 朗读），
+          断网可用，需先下载模型（见 scripts/setup_voice.py）；API 走后端代理的云端服务，
+          音质最好，需在后端 .env 配置 VOICE_* 凭据。
+        </p>
+
+        <div className="settings-field">
+          <span className="settings-label">语音输入（转文字）</span>
+          <div className="segmented" role="group" aria-label="语音输入方案">
+            {(
+              [
+                { id: 'local', label: '本地（浏览器）' },
+                { id: 'offline', label: '离线（本机模型）' },
+                { id: 'api', label: 'API（云端）' },
+              ] as const
+            ).map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                className="segmented-item"
+                aria-pressed={settings.voiceSttProvider === option.id}
+                data-active={settings.voiceSttProvider === option.id}
+                onClick={() => updateSettings({ voiceSttProvider: option.id })}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="settings-field">
+          <span className="settings-label">语音输出（朗读）</span>
+          <div className="segmented" role="group" aria-label="语音输出方案">
+            {(
+              [
+                { id: 'local', label: '本地（浏览器）' },
+                { id: 'offline', label: '离线（本机模型）' },
+                { id: 'api', label: 'API（云端）' },
+              ] as const
+            ).map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                className="segmented-item"
+                aria-pressed={settings.voiceTtsProvider === option.id}
+                data-active={settings.voiceTtsProvider === option.id}
+                onClick={() => updateSettings({ voiceTtsProvider: option.id })}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="settings-field settings-field--row">
+          <div>
+            <span className="settings-label">自动朗读回答</span>
+            <p className="settings-hint">
+              开启后每条新回答完成会自动朗读（也可在聊天页右上角喇叭切换）。
+            </p>
+          </div>
+          <button
+            className="switch"
+            type="button"
+            role="switch"
+            aria-label="自动朗读回答"
+            aria-checked={settings.voiceAutoSpeak}
+            data-checked={settings.voiceAutoSpeak}
+            onClick={() =>
+              updateSettings({ voiceAutoSpeak: !settings.voiceAutoSpeak })
+            }
+          >
+            <span className="switch-knob" />
+          </button>
+        </div>
+      </div>
+
+      <div className="settings-card">
         <h2 className="settings-section-title">外观</h2>
 
         <div className="settings-field">

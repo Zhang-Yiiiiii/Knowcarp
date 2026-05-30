@@ -1,21 +1,29 @@
-// 聊天输入框：支持 Enter 发送、Shift+Enter 换行。
-// 内部维护输入文本；父组件可通过 `prefill` 注入文本（如排行榜回填）。
+// 聊天输入框：支持 Enter 发送、Shift+Enter 换行、附件上传（点击/拖拽），以及语音输入（麦克风）。
+// 内部维护输入文本与已选附件；父组件可通过 `prefill` 注入文本（如排行榜回填）。
+// 语音方案（本地 / API）由 sttProvider 决定，见 voice/useSpeechToText。
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowUpIcon,
   ChevronDownIcon,
   ImageIcon,
-  MicrophoneIcon,
+  MicIcon,
   PlusIcon,
+  StopIcon,
   WordFileIcon,
 } from '../../components/icons'
+import type { VoiceProvider } from '../settings/types'
+import { useSpeechToText } from './voice/useSpeechToText'
 
 interface ChatInputProps {
   disabled: boolean
   onSend: (content: string, files: File[]) => void
   /** 外部塞入的预填文本；变化时覆盖当前输入框并聚焦。null 表示不预填。 */
   prefill?: { value: string; nonce: number } | null
+  /** 语音输入方案：local（浏览器原生）/ offline（本机模型）/ api（后端云端）。 */
+  sttProvider: VoiceProvider
+  /** 后端地址，offline/api 方案上传转写用。 */
+  apiBaseUrl: string
 }
 
 const MODEL_LABEL = 'Flash'
@@ -23,7 +31,13 @@ const MIN_VISIBLE_LINES = 1
 const MAX_VISIBLE_LINES = 3
 const FALLBACK_LINE_HEIGHT = 27.2
 
-export function ChatInput({ disabled, onSend, prefill }: ChatInputProps) {
+export function ChatInput({
+  disabled,
+  onSend,
+  prefill,
+  sttProvider,
+  apiBaseUrl,
+}: ChatInputProps) {
   const [value, setValue] = useState('')
   const [files, setFiles] = useState<File[]>([])
   const [isDragOver, setIsDragOver] = useState(false)
@@ -31,7 +45,20 @@ export function ChatInput({ disabled, onSend, prefill }: ChatInputProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const lastNonceRef = useRef<number | null>(null)
   const dragDepthRef = useRef(0)
+  // 开始录音时输入框里已有的文本，识别结果拼在它后面。
+  const baseTextRef = useRef('')
 
+  const speech = useSpeechToText({
+    provider: sttProvider,
+    apiBaseUrl,
+    onTranscript: (text) => {
+      const base = baseTextRef.current
+      const next = base ? `${base.replace(/\s+$/, '')} ${text}` : text
+      setValue(next)
+    },
+  })
+
+  // 输入变化时自适应高度：最少 1 行、最多 3 行，超出则内部滚动。
   useLayoutEffect(() => {
     const node = textareaRef.current
     if (!node) {
@@ -95,9 +122,21 @@ export function ChatInput({ disabled, onSend, prefill }: ChatInputProps) {
     setIsDragOver(false)
   }
 
+  const toggleRecording = () => {
+    if (speech.isRecording || speech.isTranscribing) {
+      speech.stop()
+      return
+    }
+    baseTextRef.current = value
+    speech.start()
+  }
+
+  const recording = speech.isRecording
+  const transcribing = speech.isTranscribing
+
   return (
     <form
-      className="chat-input"
+      className={`chat-input${recording ? ' chat-input--recording' : ''}`}
       data-drop-active={isDragOver}
       onSubmit={(event) => {
         event.preventDefault()
@@ -149,7 +188,7 @@ export function ChatInput({ disabled, onSend, prefill }: ChatInputProps) {
         type="file"
         multiple
         hidden
-        accept=".txt,.md,.markdown,.pdf,image/*"
+        accept=".txt,.md,.markdown,.pdf,.docx,image/*"
         onChange={(event) => {
           const selectedFiles = Array.from(event.target.files ?? [])
           appendFiles(selectedFiles)
@@ -196,9 +235,10 @@ export function ChatInput({ disabled, onSend, prefill }: ChatInputProps) {
           ref={textareaRef}
           className="chat-input-field"
           aria-label="消息输入框"
-          placeholder="给博学小鲤发送消息"
+          placeholder={recording ? '正在聆听…' : '给博学小鲤发送消息'}
           rows={1}
           value={value}
+          disabled={transcribing}
           onChange={(event) => setValue(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.shiftKey) {
@@ -207,6 +247,15 @@ export function ChatInput({ disabled, onSend, prefill }: ChatInputProps) {
             }
           }}
         />
+        {recording && (
+          <span className="voice-wave" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+            <span />
+            <span />
+          </span>
+        )}
       </div>
 
       <div className="chat-input-footer">
@@ -231,15 +280,23 @@ export function ChatInput({ disabled, onSend, prefill }: ChatInputProps) {
             <span>{MODEL_LABEL}</span>
             <ChevronDownIcon width={14} height={14} />
           </button>
-          <button
-            className="chat-input-tool chat-input-tool--muted"
-            type="button"
-            disabled
-            aria-label="语音输入暂未开放"
-            title="语音输入暂未开放"
-          >
-            <MicrophoneIcon width={17} height={17} />
-          </button>
+          {speech.supported && (
+            <button
+              type="button"
+              className={`chat-input-mic${recording ? ' chat-input-mic--on' : ''}`}
+              aria-label={recording ? '停止录音' : '语音输入'}
+              aria-pressed={recording}
+              title={recording ? '停止录音' : '语音输入'}
+              disabled={disabled && !recording}
+              onClick={toggleRecording}
+            >
+              {recording || transcribing ? (
+                <StopIcon width={18} height={18} />
+              ) : (
+                <MicIcon width={18} height={18} />
+              )}
+            </button>
+          )}
           <button
             className="chat-input-send"
             type="submit"
@@ -250,6 +307,12 @@ export function ChatInput({ disabled, onSend, prefill }: ChatInputProps) {
           </button>
         </div>
       </div>
+
+      {speech.error && (
+        <p className="voice-error" role="alert">
+          {speech.error}
+        </p>
+      )}
 
       {isDragOver && (
         <div className="chat-input-drop-hint" aria-hidden="true">

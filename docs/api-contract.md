@@ -364,6 +364,84 @@ data: {"detail":"错误信息"}
 - 成功时返回 `204 No Content`
 - 会话不存在，或传入的 `user_id` 与该会话不匹配时返回 `404`
 
+### 3.7.1 语音转写接口（语音输入 · API 方案）
+
+`POST /voice/transcribe`
+
+把前端录制的音频片段转写为文本，供「语音输入」的 **API 方案**回填到输入框。
+（**本地方案**用浏览器原生 Web Speech API，不经过后端。）
+
+请求：`multipart/form-data`
+
+- `file`：音频文件字段（如 `audio/webm`），**必填**
+
+响应体：
+
+```json
+{
+  "text": "图书馆借阅区几点关门"
+}
+```
+
+错误：
+
+- 上传音频为空 → `422`
+- 后端未配置语音凭据（`VOICE_*` / `LLM_*` 均缺失）→ `503`
+
+### 3.7.2 语音合成接口（回答朗读 · API 方案）
+
+`POST /voice/speech`
+
+把文本合成为语音音频，供「回答朗读」的 **API 方案**播放。
+（**本地方案**用浏览器原生 `speechSynthesis`，不经过后端。）
+
+请求体：
+
+```json
+{
+  "text": "图书馆借阅区开放到 22:00。",
+  "voice": "alloy"
+}
+```
+
+- `text`：待朗读文本，**必填**，去除首尾空白后不能为空（1–4000 字）
+- `voice`：可选，覆盖默认嗓音
+
+响应：
+
+- 成功返回二进制音频，`Content-Type: audio/mpeg`
+- `text` 为空 → `422`
+- 后端未配置语音凭据 → `503`
+
+> 注意：底层走 OpenAI 兼容 audio 接口。后端 `.env` 用独立的 `VOICE_*` 凭据
+> （未配置时回退 `LLM_*`）；**DeepSeek 无 audio 接口**，启用 API 语音方案需
+> 配置一个支持 `audio.transcriptions` / `audio.speech` 的 OpenAI 兼容服务。
+
+### 3.7.3 离线语音转写接口（语音输入 · 离线方案）
+
+`POST /voice/local/transcribe`
+
+与 `POST /voice/transcribe` 请求 / 响应结构完全一致（`multipart/form-data` 上传 `file`，
+返回 `{ "text": "..." }`），区别是后端用**真离线** whisper.cpp 转写（不联网）。
+
+- 上传音频为空 → `422`
+- 离线引擎未就绪（未下载二进制 / 模型，`WHISPER_CPP_*`、`PIPER_*` 未配置）→ `503`
+
+### 3.7.4 离线语音合成接口（回答朗读 · 离线方案）
+
+`POST /voice/local/speech`
+
+请求体与 `POST /voice/speech` 一致（`{ "text": "...", "voice"?: "..." }`），区别是后端用
+**真离线** piper 合成，响应 `Content-Type: audio/wav`（云端方案是 `audio/mpeg`）。
+
+- `text` 为空 → `422`
+- 离线引擎未就绪 → `503`
+
+> 注意：离线方案不走云端、断网可用。转写用 whisper.cpp 二进制（依赖 `ffmpeg` 转码），
+> 合成用 piper-tts Python 包；配置见 `WHISPER_CPP_*` / `PIPER_MODEL` / `FFMPEG_BIN`，
+> 需先运行 `scripts/setup_voice.py`（Windows `setup_voice.ps1` / Linux `setup_voice.sh` 包装）
+> 下载二进制与模型、安装 piper-tts。
+
 ### 3.8 热点问题接口
 
 `GET /qa/hot-questions?limit=10`

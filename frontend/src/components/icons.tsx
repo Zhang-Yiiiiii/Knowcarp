@@ -227,6 +227,42 @@ export function ServerIcon(props: SVGProps<SVGSVGElement>) {
   )
 }
 
+export function MicIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <rect x="9" y="2.5" width="6" height="11" rx="3" />
+      <path d="M5.5 11a6.5 6.5 0 0 0 13 0" />
+      <path d="M12 17.5V21M8.5 21h7" />
+    </Icon>
+  )
+}
+
+export function StopIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <rect x="6.5" y="6.5" width="11" height="11" rx="2.4" fill="currentColor" stroke="none" />
+    </Icon>
+  )
+}
+
+export function SpeakerIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M4 9v6h3.5L13 19.5V4.5L7.5 9H4z" />
+      <path d="M16.5 9a3.5 3.5 0 0 1 0 6M18.8 6.5a7 7 0 0 1 0 11" />
+    </Icon>
+  )
+}
+
+export function SpeakerOffIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M4 9v6h3.5L13 19.5V4.5L7.5 9H4z" />
+      <path d="M17 9.5l4 5M21 9.5l-4 5" />
+    </Icon>
+  )
+}
+
 /** 品牌锦鲤标记，默认以 currentColor 填充。 */
 export function KoiMark(props: SVGProps<SVGSVGElement>) {
   return (

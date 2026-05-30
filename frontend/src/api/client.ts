@@ -66,6 +66,61 @@ export async function apiFetch<T>(
   }
 }
 
+/** 上传 multipart 表单（如音频片段）并返回解析后的 JSON 响应体。 */
+export async function postForm<T>(
+  baseUrl: string,
+  path: string,
+  form: FormData,
+): Promise<T> {
+  const url = buildApiUrl(baseUrl, path)
+
+  let response: Response
+  try {
+    // 不手动设 Content-Type：浏览器会带上正确的 multipart boundary。
+    response = await fetch(url, { method: 'POST', body: form })
+  } catch {
+    throw new ApiError(0, '无法连接后端服务，请检查网络或设置中的后端地址。')
+  }
+
+  if (!response.ok) {
+    handleAuthFailure(path, response.status)
+    throw new ApiError(response.status, await extractErrorDetail(response))
+  }
+
+  try {
+    return (await response.json()) as T
+  } catch {
+    throw new ApiError(response.status, '后端响应格式异常，无法解析。')
+  }
+}
+
+/** 发起 JSON 请求并把响应体当作二进制音频取回为 Blob（用于 TTS 播放）。 */
+export async function postForAudioBlob(
+  baseUrl: string,
+  path: string,
+  payload: unknown,
+): Promise<Blob> {
+  const url = buildApiUrl(baseUrl, path)
+
+  let response: Response
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+  } catch {
+    throw new ApiError(0, '无法连接后端服务，请检查网络或设置中的后端地址。')
+  }
+
+  if (!response.ok) {
+    handleAuthFailure(path, response.status)
+    throw new ApiError(response.status, await extractErrorDetail(response))
+  }
+
+  return response.blob()
+}
+
 export interface ServerSentEventMessage {
   event: string
   data: string

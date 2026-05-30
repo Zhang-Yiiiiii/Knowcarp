@@ -21,6 +21,10 @@ describe('settingsStore', () => {
     expect(settings.chatStreamEnabled).toBe(false)
     expect(settings.theme).toBe('light')
     expect(settings.accent).toBe('koi')
+    // 默认语音组合：STT 浏览器原生最跟手，TTS 云端音质最佳。
+    expect(settings.voiceSttProvider).toBe('local')
+    expect(settings.voiceTtsProvider).toBe('api')
+    expect(settings.voiceAutoSpeak).toBe(false)
     expect(settings.userId).toBeTruthy()
     expect(localStorage.getItem(SETTINGS_STORAGE_KEY)).not.toBeNull()
   })

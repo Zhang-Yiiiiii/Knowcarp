@@ -51,7 +51,16 @@ export function createDefaultSettings(): AppSettings {
     chatStreamEnabled: false,
     theme: 'light',
     accent: 'koi',
+    // 经实测对比：STT 浏览器原生最跟手（真流式），TTS 云端音质最佳，故默认这一组合。
+    voiceSttProvider: 'local',
+    voiceTtsProvider: 'api',
+    voiceAutoSpeak: false,
   }
+}
+
+/** 校验并规范化语音方案值，非法值回退到 fallback。 */
+function normalizeVoiceProvider(value: unknown, fallback: 'local' | 'offline' | 'api') {
+  return value === 'api' || value === 'offline' || value === 'local' ? value : fallback
 }
 
 /** 读取原始设置串，localStorage 不可用时返回 null。 */
@@ -74,7 +83,10 @@ export function loadSettings(): AppSettings {
   }
 
   try {
-    const parsed = JSON.parse(raw) as Partial<AppSettings>
+    // legacyVoiceProvider：旧版单一 voiceProvider 字段，已拆分，仅用于迁移兜底。
+    const parsed = JSON.parse(raw) as Partial<AppSettings> & {
+      voiceProvider?: unknown
+    }
     return {
       apiBaseUrl: normalizeApiBaseUrl(parsed.apiBaseUrl) ?? defaults.apiBaseUrl,
       userId:
@@ -84,6 +96,16 @@ export function loadSettings(): AppSettings {
       chatStreamEnabled: parsed.chatStreamEnabled === true,
       theme: parsed.theme === 'dark' ? 'dark' : 'light',
       accent: isAccentTheme(parsed.accent) ? parsed.accent : defaults.accent,
+      // 兼容旧版单一 voiceProvider：缺新键时用旧值给两档兜底。
+      voiceSttProvider: normalizeVoiceProvider(
+        parsed.voiceSttProvider,
+        normalizeVoiceProvider(parsed.voiceProvider, 'local'),
+      ),
+      voiceTtsProvider: normalizeVoiceProvider(
+        parsed.voiceTtsProvider,
+        normalizeVoiceProvider(parsed.voiceProvider, 'local'),
+      ),
+      voiceAutoSpeak: parsed.voiceAutoSpeak === true,
     }
   } catch {
     return defaults

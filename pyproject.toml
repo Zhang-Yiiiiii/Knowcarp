@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115.0,<1.0.0",
+    "python-multipart>=0.0.9,<1.0.0",
     "uvicorn[standard]>=0.32.0,<1.0.0",
     "pydantic-settings>=2.6.0,<3.0.0",
     "langchain>=1.0.0,<2.0.0",
@@ -30,6 +31,11 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8.3.0,<9.0.0",
+]
+# 离线语音「合成」依赖（piper-tts，跨平台 Python 绑定）。转写用 whisper.cpp 二进制 +
+# ffmpeg，由 scripts/setup_voice.py 下载，不走 pip。
+voice = [
+    "piper-tts>=1.3,<2.0",
 ]
 # 推荐系统（backend/app/reco）依赖；这些通常已随
 # llama-index-embeddings-huggingface 一并装入，此处显式声明以保证干净环境可复现。
