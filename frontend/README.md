@@ -12,6 +12,8 @@
 | 帖子 | `/posts` | 左侧已对接后端 `GET /reco/recommendations?user_id=<userId>&limit=10&scene=feed&sort=recommended` 帖子信息流，推荐/热门/最新 tab 可切换，推荐 tab 可用“显示已读/互动过的帖子”调试开关查看已消费过滤前后的结果，热门按点赞、阅读全文和评论的加权热度倒序，最新按帖子发布时间倒序；卡片展示标题、作者、发布时间、保留换行的正文、爱心点赞、评论和转发；标题只展示文本，不进入详情页；点击评论在当前卡片内展开评论区，支持默认/最新排序、发表评论、回复、评论点赞和收起；右侧推荐关注暂为静态占位，不请求接口 |
 | 社交 | — | 后端已实现关注/收藏/浏览/转发 API（`POST/DELETE /social/follow/{id}`、`POST/DELETE /collect/{post_id}`、`POST /view/{post_id}`、`POST /share/{post_id}` 及对应列表接口），均通过 JWT Bearer Token 认证。前端对接待后续补齐 |
 | 设置 | `/settings` | 本地设置：后端地址（可测连接）、**主题色 × 5**、深色模式、用户标识 |
+| 消息 | `/notification` | 消息中心：顶部铃铛 + 未读徽章（仅登录态），下拉面板 + 独立列表页，类型筛选（赞/收藏/评论），点击已读跳转原帖 |
+| 通知设置 | `/settings/notification` | 通知偏好：点赞/收藏/评论三类开关，左侧导航+内容（同一卡片竖线分隔）+右侧常见问题卡片 |
 
 ## 多主题
 
@@ -26,13 +28,14 @@
 src/
   api/           后端接口封装（client / chatApi / postsApi / types，严格对应 docs/api-contract.md）
   boards.tsx     板块注册表（导航 + 路由单一数据源）
-  components/    通用组件（SVG 图标集 icons.tsx）
+  components/    通用组件（SVG 图标集 icons.tsx、NotificationBell 消息铃铛）
   features/
     chat/        useChat / MessageList（含模式徽章 + 来源） / ChatInput
+    notifications/ 类型、mock 数据、notificationStore / useNotifications
     posts/       PostActions / PostComments / PostModal（帖子互动、卡片内评论区与占位弹窗）
     settings/    settingsStore（响应式单一数据源，useSyncExternalStore） / useSettings
-  layout/        MainLayout（玻璃态顶栏、品牌、主题切换按钮）
-  pages/         ChatPage / PostsPage / SettingsPage
+  layout/        MainLayout（玻璃态顶栏、品牌、消息铃铛、主题切换按钮）
+  pages/         ChatPage / PostsPage / SettingsPage / NotificationPage / NotificationSettingsPage
   test/          Vitest 全局测试配置
   index.css      设计系统（主题 token + 多主题覆盖块 + 组件样式）
 ```

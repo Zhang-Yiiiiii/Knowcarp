@@ -39,4 +39,10 @@ export interface AppSettings {
   theme: ThemeMode
   /** 强调色主题。 */
   accent: AccentTheme
+  /** 点赞通知开关。 */
+  notifyLikeEnabled: boolean
+  /** 收藏通知开关。 */
+  notifyCollectEnabled: boolean
+  /** 评论通知开关。 */
+  notifyCommentEnabled: boolean
 }

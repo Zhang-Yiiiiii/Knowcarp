@@ -51,6 +51,9 @@ export function createDefaultSettings(): AppSettings {
     chatStreamEnabled: false,
     theme: 'light',
     accent: 'koi',
+    notifyLikeEnabled: true,
+    notifyCollectEnabled: true,
+    notifyCommentEnabled: true,
   }
 }
 
@@ -84,6 +87,10 @@ export function loadSettings(): AppSettings {
       chatStreamEnabled: parsed.chatStreamEnabled === true,
       theme: parsed.theme === 'dark' ? 'dark' : 'light',
       accent: isAccentTheme(parsed.accent) ? parsed.accent : defaults.accent,
+      // 通知偏好：旧数据缺失 key 时回填 true（只有明确 false 才关闭）
+      notifyLikeEnabled: (parsed as any).notifyLikeEnabled !== false,
+      notifyCollectEnabled: (parsed as any).notifyCollectEnabled !== false,
+      notifyCommentEnabled: (parsed as any).notifyCommentEnabled !== false,
     }
   } catch {
     return defaults
