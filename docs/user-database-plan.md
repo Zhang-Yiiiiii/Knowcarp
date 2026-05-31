@@ -1,6 +1,14 @@
 # 用户数据库重设计 — 实现计划
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **状态：已实现** | 分支：`feature/user-database-v2` | 提交：`ace788c`
+>
+> **实际实现与原始设计的差异：**
+> - 表名统一复数（`users`/`posts`/`comment_likes`），非设计稿单数形式
+> - 帖子/评论主键保持 **TEXT** 类型（兼容既有 API 契约），非 INTEGER AUTOINCREMENT
+> - 帖子点赞表名 `post_likes`（非 `user_like`），评论点赞表名 `comment_likes`（非 `comment_like`）
+> - `post_store.py` 保持为唯一帖子 Store，新增 `content_store.py` 已删除
+> - 所有交互 Store 内置 `_ensure_schema()` 自愈逻辑，无需手动运行迁移
+> - Phase 10 前端适配：仅新增类型定义，UI 组件待后续补齐
 
 **Goal:** 将现有单表用户系统重构为 10 表完整用户中心（账户/资料拆分 + 关注 + 帖子扩展 + 4 种互动 + 评论点赞），含统计分析、事务一致性、数据迁移。
 
@@ -1510,15 +1518,15 @@ def recalibrate_all(conn: sqlite3.Connection) -> dict:
 
 ## 实施顺序总结
 
-| Phase | 内容 | 依赖 |
+| Phase | 内容 | 状态 |
 |-------|------|------|
-| 1 | DDL 建表 | — |
-| 2 | stats 事务工具 | Phase 1 |
-| 3 | user + profile 改造 | Phase 1, 2 |
-| 4 | follow 关注系统 | Phase 3 |
-| 5 | collect/view/share/comment_like | Phase 1, 2 |
-| 6 | post + comment 扩展 | Phase 1, 2 |
-| 7 | API 适配 + 路由注册 | Phase 3–6 |
-| 8 | 数据迁移 | Phase 1–6 |
-| 9 | 一致性校准 | Phase 5, 6 |
-| 10 | 前端适配 | Phase 7 |
+| 1 | DDL 建表 | ✅ 已实现（幂等迁移器 `scripts/migrate_user_db.py`） |
+| 2 | stats 事务工具 | ✅ 已实现（`stats.py` + 校准函数） |
+| 3 | user + profile 改造 | ✅ 已实现（`user_store.py` 含自愈迁移） |
+| 4 | follow 关注系统 | ✅ 已实现（`follow_store.py` + API） |
+| 5 | collect/view/share/comment_like | ✅ 已实现（4 store + `_ensure_schema` 自愈） |
+| 6 | post + comment 扩展 | ✅ 已实现（`post_store.py` DDL + ALTER TABLE） |
+| 7 | API 适配 + 路由注册 | ✅ 已实现（4 新端点 + schemas + routes） |
+| 8 | 数据迁移 | ✅ 已实现（幂等迁移器，空库+旧库双场景） |
+| 9 | 一致性校准 | ✅ 已实现（`recalibrate_all` 等） |
+| 10 | 前端适配 | ⚠️ 类型已添加，UI 组件待后续补齐 |
