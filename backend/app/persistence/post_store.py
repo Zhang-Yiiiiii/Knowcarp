@@ -106,23 +106,23 @@ class PostStore:
         with self._connect() as connection:
             rows = connection.execute(
                 """
-                SELECT posts_old.post_id, posts_old.board, posts_old.title, posts_old.content,
-                       posts_old.author_name, posts_old.author_user_id,
-                       posts_old.created_at, posts_old.like_count,
+                SELECT posts.post_id, posts.board, posts.title, posts.content,
+                       posts.author_name, posts.author_user_id,
+                       posts.created_at, posts.like_count,
                        (
                            SELECT COUNT(*)
-                           FROM post_comments_old AS comments
-                           WHERE comments.post_id = posts_old.post_id
+                           FROM post_comments AS comments
+                           WHERE comments.post_id = posts.post_id
                        ) AS comment_count,
                        CASE
                            WHEN ? IS NOT NULL AND likes.user_id IS NOT NULL THEN 1
                            ELSE 0
                        END AS liked_by_me
-                FROM posts_old
-                LEFT JOIN post_likes_old AS likes
-                    ON likes.post_id = posts_old.post_id
+                FROM posts
+                LEFT JOIN post_likes AS likes
+                    ON likes.post_id = posts.post_id
                    AND likes.user_id = ?
-                ORDER BY posts_old.created_at DESC, posts_old.like_count DESC, posts_old.post_id ASC
+                ORDER BY posts.created_at DESC, posts.like_count DESC, posts.post_id ASC
                 LIMIT ?
                 """,
                 (user_id, user_id, max(1, int(limit))),
@@ -138,39 +138,39 @@ class PostStore:
         with self._connect() as connection:
             rows = connection.execute(
                 """
-                SELECT posts_old.post_id, posts_old.board, posts_old.title, posts_old.content,
-                       posts_old.author_name, posts_old.author_user_id,
-                       posts_old.created_at, posts_old.like_count,
+                SELECT posts.post_id, posts.board, posts.title, posts.content,
+                       posts.author_name, posts.author_user_id,
+                       posts.created_at, posts.like_count,
                        (
                            SELECT COUNT(*)
-                           FROM post_comments_old AS comments
-                           WHERE comments.post_id = posts_old.post_id
+                           FROM post_comments AS comments
+                           WHERE comments.post_id = posts.post_id
                        ) AS comment_count,
                        CASE
                            WHEN ? IS NOT NULL AND likes.user_id IS NOT NULL THEN 1
                            ELSE 0
                        END AS liked_by_me,
                        (
-                           posts_old.like_count * 3
+                           posts.like_count * 3
                            + (
                                SELECT COUNT(*)
                                FROM post_events AS events
-                               WHERE events.post_id = posts_old.post_id
+                               WHERE events.post_id = posts.post_id
                                  AND events.event_type = 'read'
                            ) * 2
                            + (
                                SELECT COUNT(*)
-                               FROM post_comments_old AS comments
-                               WHERE comments.post_id = posts_old.post_id
+                               FROM post_comments AS comments
+                               WHERE comments.post_id = posts.post_id
                            ) * 4
                        ) AS hot_score
-                FROM posts_old
-                LEFT JOIN post_likes_old AS likes
-                    ON likes.post_id = posts_old.post_id
+                FROM posts
+                LEFT JOIN post_likes AS likes
+                    ON likes.post_id = posts.post_id
                    AND likes.user_id = ?
-                ORDER BY hot_score DESC, posts_old.like_count DESC,
-                         comment_count DESC, posts_old.created_at DESC,
-                         posts_old.post_id ASC
+                ORDER BY hot_score DESC, posts.like_count DESC,
+                         comment_count DESC, posts.created_at DESC,
+                         posts.post_id ASC
                 LIMIT ?
                 """,
                 (user_id, user_id, max(1, int(limit))),
@@ -184,23 +184,23 @@ class PostStore:
         with self._connect() as connection:
             row = connection.execute(
                 """
-                SELECT posts_old.post_id, posts_old.board, posts_old.title, posts_old.content,
-                       posts_old.author_name, posts_old.author_user_id,
-                       posts_old.created_at, posts_old.like_count,
+                SELECT posts.post_id, posts.board, posts.title, posts.content,
+                       posts.author_name, posts.author_user_id,
+                       posts.created_at, posts.like_count,
                        (
                            SELECT COUNT(*)
-                           FROM post_comments_old AS comments
-                           WHERE comments.post_id = posts_old.post_id
+                           FROM post_comments AS comments
+                           WHERE comments.post_id = posts.post_id
                        ) AS comment_count,
                        CASE
                            WHEN ? IS NOT NULL AND likes.user_id IS NOT NULL THEN 1
                            ELSE 0
                        END AS liked_by_me
-                FROM posts_old
-                LEFT JOIN post_likes_old AS likes
-                    ON likes.post_id = posts_old.post_id
+                FROM posts
+                LEFT JOIN post_likes AS likes
+                    ON likes.post_id = posts.post_id
                    AND likes.user_id = ?
-                WHERE posts_old.post_id = ?
+                WHERE posts.post_id = ?
                 """,
                 (user_id, user_id, post_id),
             ).fetchone()
@@ -220,16 +220,22 @@ class PostStore:
         safe_user_id = user_id.strip()
         post_id = f"post-{uuid4().hex[:16]}"
         now = datetime.now(UTC).isoformat()
+        # 尝试解析 INTEGER user_id（兼容旧 TEXT 格式）
+        try:
+            numeric_uid = int(safe_user_id)
+        except (ValueError, TypeError):
+            numeric_uid = None
         with self._connect() as connection:
             connection.execute(
                 """
-                INSERT INTO posts_old (
-                    post_id, board, title, content, author_name,
+                INSERT INTO posts (
+                    post_id, user_id, board, title, content, author_name,
                     author_user_id, created_at, like_count, comment_count
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0)
                 """,
                 (
                     post_id,
+                    numeric_uid,
                     board.strip(),
                     title.strip(),
                     content.strip(),
@@ -251,7 +257,7 @@ class PostStore:
         safe_user_id = user_id.strip()
         with self._connect() as connection:
             row = connection.execute(
-                "SELECT author_user_id FROM posts_old WHERE post_id = ?",
+                "SELECT author_user_id FROM posts WHERE post_id = ?",
                 (post_id,),
             ).fetchone()
             if row is None:
@@ -259,7 +265,7 @@ class PostStore:
             author_user_id = row["author_user_id"]
             if author_user_id is None or str(author_user_id) != safe_user_id:
                 return "forbidden"
-            connection.execute("DELETE FROM posts_old WHERE post_id = ?", (post_id,))
+            connection.execute("DELETE FROM posts WHERE post_id = ?", (post_id,))
         return "deleted"
 
     def like_post(self, post_id: str, *, user_id: str) -> PostInteractionState | None:
@@ -272,7 +278,7 @@ class PostStore:
                 return None
             cursor = connection.execute(
                 """
-                INSERT OR IGNORE INTO post_likes_old (post_id, user_id, created_at)
+                INSERT OR IGNORE INTO post_likes (post_id, user_id, created_at)
                 VALUES (?, ?, ?)
                 """,
                 (post_id, user_id, now),
@@ -280,7 +286,7 @@ class PostStore:
             if cursor.rowcount:
                 connection.execute(
                     """
-                    UPDATE posts_old
+                    UPDATE posts
                     SET like_count = like_count + 1
                     WHERE post_id = ?
                     """,
@@ -297,7 +303,7 @@ class PostStore:
                 return None
             cursor = connection.execute(
                 """
-                DELETE FROM post_likes_old
+                DELETE FROM post_likes
                 WHERE post_id = ? AND user_id = ?
                 """,
                 (post_id, user_id),
@@ -305,7 +311,7 @@ class PostStore:
             if cursor.rowcount:
                 connection.execute(
                     """
-                    UPDATE posts_old
+                    UPDATE posts
                     SET like_count = MAX(0, like_count - 1)
                     WHERE post_id = ?
                     """,
@@ -371,7 +377,7 @@ class PostStore:
                     raise ValueError("回复只能挂在主评论下。")
             connection.execute(
                 """
-                INSERT INTO post_comments_old (
+                INSERT INTO post_comments (
                     comment_id, post_id, parent_comment_id, author_name,
                     content, created_at, like_count
                 ) VALUES (?, ?, ?, ?, ?, ?, 0)
@@ -387,7 +393,7 @@ class PostStore:
             )
             connection.execute(
                 """
-                UPDATE posts_old
+                UPDATE posts
                 SET comment_count = comment_count + 1
                 WHERE post_id = ?
                 """,
@@ -412,7 +418,7 @@ class PostStore:
                 return None
             cursor = connection.execute(
                 """
-                INSERT OR IGNORE INTO post_comment_likes (comment_id, user_id, created_at)
+                INSERT OR IGNORE INTO comment_likes (comment_id, user_id, created_at)
                 VALUES (?, ?, ?)
                 """,
                 (comment_id, user_id, now),
@@ -420,7 +426,7 @@ class PostStore:
             if cursor.rowcount:
                 connection.execute(
                     """
-                    UPDATE post_comments_old
+                    UPDATE post_comments
                     SET like_count = like_count + 1
                     WHERE comment_id = ?
                     """,
@@ -439,7 +445,7 @@ class PostStore:
                 return None
             cursor = connection.execute(
                 """
-                DELETE FROM post_comment_likes
+                DELETE FROM comment_likes
                 WHERE comment_id = ? AND user_id = ?
                 """,
                 (comment_id, user_id),
@@ -447,7 +453,7 @@ class PostStore:
             if cursor.rowcount:
                 connection.execute(
                     """
-                    UPDATE post_comments_old
+                    UPDATE post_comments
                     SET like_count = MAX(0, like_count - 1)
                     WHERE comment_id = ?
                     """,
@@ -550,54 +556,64 @@ class PostStore:
         with self._connect() as connection:
             connection.executescript(
                 """
-                CREATE TABLE IF NOT EXISTS posts_old (
+                CREATE TABLE IF NOT EXISTS posts (
                     post_id TEXT PRIMARY KEY,
+                    user_id INTEGER REFERENCES users(user_id),
                     board TEXT NOT NULL,
                     title TEXT NOT NULL,
                     content TEXT NOT NULL,
                     author_name TEXT NOT NULL,
                     author_user_id TEXT,
-                    created_at TEXT NOT NULL,
+                    view_count INTEGER NOT NULL DEFAULT 0,
                     like_count INTEGER NOT NULL DEFAULT 0,
-                    comment_count INTEGER NOT NULL DEFAULT 0
+                    collect_count INTEGER NOT NULL DEFAULT 0,
+                    share_count INTEGER NOT NULL DEFAULT 0,
+                    comment_count INTEGER NOT NULL DEFAULT 0,
+                    status TEXT NOT NULL DEFAULT 'published',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL DEFAULT ''
                 );
 
-                CREATE TABLE IF NOT EXISTS post_likes_old (
+                CREATE TABLE IF NOT EXISTS post_likes (
                     post_id TEXT NOT NULL,
                     user_id TEXT NOT NULL,
                     created_at TEXT NOT NULL,
                     PRIMARY KEY (post_id, user_id),
                     FOREIGN KEY(post_id)
-                        REFERENCES posts_old(post_id)
+                        REFERENCES posts(post_id)
                         ON DELETE CASCADE
                 );
 
-                CREATE TABLE IF NOT EXISTS post_comments_old (
+                CREATE TABLE IF NOT EXISTS post_comments (
                     comment_id TEXT PRIMARY KEY,
                     post_id TEXT NOT NULL,
+                    user_id INTEGER REFERENCES users(user_id),
                     parent_comment_id TEXT,
                     author_name TEXT NOT NULL,
                     content TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
                     like_count INTEGER NOT NULL DEFAULT 0,
+                    status TEXT NOT NULL DEFAULT 'published',
                     featured INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL,
                     FOREIGN KEY(post_id)
-                        REFERENCES posts_old(post_id)
+                        REFERENCES posts(post_id)
                         ON DELETE CASCADE,
                     FOREIGN KEY(parent_comment_id)
-                        REFERENCES post_comments_old(comment_id)
+                        REFERENCES post_comments(comment_id)
                         ON DELETE CASCADE
                 );
 
-                CREATE TABLE IF NOT EXISTS post_comment_likes (
+                CREATE TABLE IF NOT EXISTS comment_likes (
+                    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id    TEXT NOT NULL,
                     comment_id TEXT NOT NULL,
-                    user_id TEXT NOT NULL,
                     created_at TEXT NOT NULL,
-                    PRIMARY KEY (comment_id, user_id),
                     FOREIGN KEY(comment_id)
-                        REFERENCES post_comments_old(comment_id)
+                        REFERENCES post_comments(comment_id)
                         ON DELETE CASCADE
                 );
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_clike_uid_cid
+                    ON comment_likes(user_id, comment_id);
 
                 CREATE TABLE IF NOT EXISTS post_events (
                     event_id TEXT PRIMARY KEY,
@@ -608,15 +624,15 @@ class PostStore:
                     dwell_ms INTEGER,
                     created_at TEXT NOT NULL,
                     FOREIGN KEY(post_id)
-                        REFERENCES posts_old(post_id)
+                        REFERENCES posts(post_id)
                         ON DELETE CASCADE
                 );
 
-                CREATE INDEX IF NOT EXISTS idx_posts_old_feed_order
-                ON posts_old(created_at DESC, like_count DESC);
+                CREATE INDEX IF NOT EXISTS idx_posts_feed_order
+                ON posts(created_at DESC, like_count DESC);
 
-                CREATE INDEX IF NOT EXISTS idx_post_comments_old_post_parent
-                ON post_comments_old(post_id, parent_comment_id, like_count DESC, created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_post_comments_post_parent
+                ON post_comments(post_id, parent_comment_id, like_count DESC, created_at DESC);
 
                 CREATE INDEX IF NOT EXISTS idx_post_events_user_type_post
                 ON post_events(user_id, event_type, post_id);
@@ -627,6 +643,7 @@ class PostStore:
             )
             self._ensure_post_author_user_id_column(connection)
             self._ensure_post_comment_featured_column(connection)
+            self._ensure_new_schema_columns(connection)
             seed_data = self._load_seed_data()
             inserted_post_ids = self._seed_posts(connection, seed_data.posts)
             self._seed_comments_for_posts(connection, inserted_post_ids, seed_data.comments)
@@ -648,7 +665,7 @@ class PostStore:
                 if self._seed_post_changed(existing, row):
                     connection.execute(
                         """
-                        UPDATE posts_old
+                        UPDATE posts
                         SET board = ?,
                             title = ?,
                             content = ?,
@@ -673,7 +690,7 @@ class PostStore:
                 continue
             connection.execute(
                 """
-                INSERT INTO posts_old (
+                INSERT INTO posts (
                     post_id, board, title, content, author_name,
                     author_user_id, created_at, like_count, comment_count
                 ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)
@@ -712,13 +729,13 @@ class PostStore:
             actual_comment_id = self._available_seed_id(
                 connection,
                 comment_id,
-                table="post_comments_old",
+                table="post_comments",
                 column="comment_id",
             )
             comment_id_map[comment_id] = actual_comment_id
             connection.execute(
                 """
-                INSERT INTO post_comments_old (
+                INSERT INTO post_comments (
                     comment_id, post_id, parent_comment_id, author_name,
                     content, created_at, like_count
                 ) VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -741,7 +758,7 @@ class PostStore:
             """
             SELECT post_id, board, title, content, author_name,
                    author_user_id, created_at, like_count, comment_count
-            FROM posts_old
+            FROM posts
             WHERE post_id = ?
             """,
             (post_id,),
@@ -752,21 +769,64 @@ class PostStore:
 
         columns = {
             str(row["name"])
-            for row in connection.execute("PRAGMA table_info(posts_old)").fetchall()
+            for row in connection.execute("PRAGMA table_info(posts)").fetchall()
         }
         if "author_user_id" not in columns:
-            connection.execute("ALTER TABLE posts_old ADD COLUMN author_user_id TEXT")
+            connection.execute("ALTER TABLE posts ADD COLUMN author_user_id TEXT")
+
+    def _ensure_new_schema_columns(self, connection: Connection) -> None:
+        """为旧库的 posts 和 post_comments 表补齐 v2 新增列（幂等）。"""
+        # posts 新列
+        posts_cols = {
+            str(row["name"])
+            for row in connection.execute("PRAGMA table_info(posts)").fetchall()
+        }
+        post_new_cols = [
+            ("user_id", "INTEGER REFERENCES users(user_id)"),
+            ("view_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("collect_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("share_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("status", "TEXT NOT NULL DEFAULT 'published'"),
+            ("updated_at", "TEXT NOT NULL DEFAULT ''"),
+        ]
+        for col_name, col_def in post_new_cols:
+            if col_name not in posts_cols:
+                connection.execute(f"ALTER TABLE posts ADD COLUMN {col_name} {col_def}")
+
+        # post_comments 新列
+        comment_cols = {
+            str(row["name"])
+            for row in connection.execute("PRAGMA table_info(post_comments)").fetchall()
+        }
+        if "user_id" not in comment_cols:
+            connection.execute(
+                "ALTER TABLE post_comments ADD COLUMN user_id INTEGER REFERENCES users(user_id)"
+            )
+        if "status" not in comment_cols:
+            connection.execute(
+                "ALTER TABLE post_comments ADD COLUMN status TEXT NOT NULL DEFAULT 'published'"
+            )
+
+        # 新索引（IF NOT EXISTS 安全）
+        for idx_sql in [
+            "CREATE INDEX IF NOT EXISTS idx_posts_user ON posts(user_id)",
+            "CREATE INDEX IF NOT EXISTS idx_posts_board ON posts(board)",
+            "CREATE INDEX IF NOT EXISTS idx_posts_created ON posts(created_at DESC)",
+            "CREATE INDEX IF NOT EXISTS idx_comments_post ON post_comments(post_id)",
+            "CREATE INDEX IF NOT EXISTS idx_comments_parent ON post_comments(parent_comment_id)",
+        ]:
+            connection.execute(idx_sql)
 
     def _ensure_post_comment_featured_column(self, connection: Connection) -> None:
-        """为旧库的 post_comments_old 表补齐精选评论标记列。"""
+        """为旧库的 post_comments 表补齐精选评论标记列。"""
 
         columns = {
             str(row["name"])
-            for row in connection.execute("PRAGMA table_info(post_comments_old)").fetchall()
+            for row in connection.execute("PRAGMA table_info(post_comments)").fetchall()
         }
         if "featured" not in columns:
             connection.execute(
-                "ALTER TABLE post_comments_old ADD COLUMN featured INTEGER NOT NULL DEFAULT 0"
+                "ALTER TABLE post_comments ADD COLUMN featured INTEGER NOT NULL DEFAULT 0"
             )
 
     def _seed_post_changed(
@@ -809,8 +869,8 @@ class PostStore:
         """Return whether a known seed table already contains the given ID."""
 
         if (table, column) not in {
-            ("posts_old", "post_id"),
-            ("post_comments_old", "comment_id"),
+            ("posts", "post_id"),
+            ("post_comments", "comment_id"),
         }:
             raise ValueError("Unsupported seed ID lookup.")
         row = connection.execute(
@@ -957,7 +1017,7 @@ class PostStore:
         """Return whether the post exists."""
 
         row = connection.execute(
-            "SELECT 1 FROM posts_old WHERE post_id = ?",
+            "SELECT 1 FROM posts WHERE post_id = ?",
             (post_id,),
         ).fetchone()
         return row is not None
@@ -969,18 +1029,18 @@ class PostStore:
 
         row = connection.execute(
             """
-            SELECT posts_old.post_id, posts_old.like_count, posts_old.comment_count,
+            SELECT posts.post_id, posts.like_count, posts.comment_count,
                    (
                        SELECT COUNT(*)
-                       FROM post_comments_old AS comments
-                       WHERE comments.post_id = posts_old.post_id
+                       FROM post_comments AS comments
+                       WHERE comments.post_id = posts.post_id
                    ) AS actual_comment_count,
                    CASE WHEN likes.user_id IS NOT NULL THEN 1 ELSE 0 END AS liked_by_me
-            FROM posts_old
-            LEFT JOIN post_likes_old AS likes
-                ON likes.post_id = posts_old.post_id
+            FROM posts
+            LEFT JOIN post_likes AS likes
+                ON likes.post_id = posts.post_id
                AND likes.user_id = ?
-            WHERE posts_old.post_id = ?
+            WHERE posts.post_id = ?
             """,
             (user_id, post_id),
         ).fetchone()
@@ -1006,7 +1066,7 @@ class PostStore:
         placeholders = ",".join("?" * len(comment_ids))
         with self._connect() as connection:
             cursor = connection.execute(
-                f"UPDATE post_comments_old SET featured = ? WHERE comment_id IN ({placeholders})",
+                f"UPDATE post_comments SET featured = ? WHERE comment_id IN ({placeholders})",
                 [flag, *comment_ids],
             )
             return int(cursor.rowcount or 0)
@@ -1024,11 +1084,11 @@ class PostStore:
                    END AS liked_by_me,
                    (
                        SELECT COUNT(*)
-                       FROM post_comments_old AS replies
+                       FROM post_comments AS replies
                        WHERE replies.parent_comment_id = comments.comment_id
                    ) AS reply_count
-            FROM post_comments_old AS comments
-            LEFT JOIN post_comment_likes AS likes
+            FROM post_comments AS comments
+            LEFT JOIN comment_likes AS likes
                 ON likes.comment_id = comments.comment_id
                AND likes.user_id = ?
             WHERE {where}
@@ -1076,8 +1136,8 @@ class PostStore:
             """
             SELECT comments.comment_id, comments.post_id, comments.like_count,
                    CASE WHEN likes.user_id IS NOT NULL THEN 1 ELSE 0 END AS liked_by_me
-            FROM post_comments_old AS comments
-            LEFT JOIN post_comment_likes AS likes
+            FROM post_comments AS comments
+            LEFT JOIN comment_likes AS likes
                 ON likes.comment_id = comments.comment_id
                AND likes.user_id = ?
             WHERE comments.comment_id = ?
@@ -1097,7 +1157,7 @@ class PostStore:
         row = connection.execute(
             """
             SELECT COUNT(*) AS count
-            FROM post_comments_old
+            FROM post_comments
             WHERE post_id = ?
             """,
             (post_id,),

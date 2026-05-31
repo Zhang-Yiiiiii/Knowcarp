@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from sqlite3 import Connection, connect
+from sqlite3 import Connection, IntegrityError, connect
 from typing import Optional
 
 from app.config import settings
@@ -46,7 +46,7 @@ class FollowStore:
             )
             incr_follow_counts(conn, user_id, follow_user_id)
             conn.commit()
-        except Exception:
+        except IntegrityError:
             # already following — silently ignore
             if not self._conn:
                 conn.close()
@@ -125,3 +125,7 @@ class FollowStore:
         if not self._conn:
             conn.close()
         return count
+
+
+# 模块级单例
+follow_store = FollowStore()

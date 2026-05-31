@@ -568,3 +568,70 @@ class ReviewCandidateListResponse(BaseModel):
 
     items: list[ReviewCandidate] = Field(default_factory=list)
     total: int
+
+
+# ---------- social / interaction ----------
+
+class FollowStatusResponse(BaseModel):
+    """关注状态检查响应。"""
+    is_following: bool
+
+
+class FollowItem(BaseModel):
+    """关注/粉丝列表中的单个用户。"""
+    user_id: int
+    username: str
+    nickname: str
+    avatar: str
+    created_at: str
+
+
+class FollowListResponse(BaseModel):
+    """关注/粉丝列表分页响应。"""
+    items: list[FollowItem]
+    page: int
+    page_size: int
+
+
+class CollectItem(BaseModel):
+    """收藏列表中的单个帖子。"""
+    post_id: str
+    title: str
+    board: str
+    author_user_id: int
+    collected_at: str
+
+
+class CollectListResponse(BaseModel):
+    """收藏列表分页响应。"""
+    items: list[CollectItem]
+    page: int
+    page_size: int
+
+
+class ViewItem(BaseModel):
+    """浏览历史中的单个帖子。"""
+    post_id: str
+    title: str
+    board: str
+    viewed_at: str
+
+
+class ViewHistoryResponse(BaseModel):
+    """浏览历史响应。"""
+    items: list[ViewItem]
+
+
+class ShareItem(BaseModel):
+    """转发列表中的单个帖子。"""
+    post_id: str
+    title: str
+    board: str
+    shared_at: str
+
+
+class ShareListResponse(BaseModel):
+    """转发列表分页响应。"""
+    items: list[ShareItem]
+    page: int
+    page_size: int

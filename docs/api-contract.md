@@ -974,6 +974,83 @@ data: {"detail":"错误信息"}
 }
 ```
 
+## 5. 社交互动接口（v2 新增）
+
+### 5.1 关注
+
+`POST /social/follow/{target_user_id}` — 关注用户（需认证）
+
+响应: `{"ok": true}`
+
+`DELETE /social/follow/{target_user_id}` — 取消关注（需认证）
+
+响应: `{"ok": true}`
+
+`GET /social/following` — 我关注的人（需认证，分页）
+
+响应:
+```json
+{
+  "items": [{"user_id": 1, "username": "alice", "nickname": "Alice", "avatar": "", "created_at": "datetime"}],
+  "page": 1, "page_size": 20
+}
+```
+
+`GET /social/followers` — 我的粉丝（需认证，分页）
+
+`GET /social/following/{user_id}/status` — 检查关注状态（需认证）
+
+响应: `{"is_following": true}`
+
+`GET /social/user/{user_id}/following` — 某用户的关注列表（公开）
+
+`GET /social/user/{user_id}/followers` — 某用户的粉丝列表（公开）
+
+### 5.2 收藏
+
+`POST /collect/{post_id}` — 收藏帖子（需认证）
+
+`DELETE /collect/{post_id}` — 取消收藏（需认证）
+
+`GET /collect/collections` — 我的收藏（需认证，分页）
+
+响应:
+```json
+{
+  "items": [{"post_id": "post-xxx", "title": "标题", "board": "chat", "author_user_id": 1, "collected_at": "datetime"}],
+  "page": 1, "page_size": 20
+}
+```
+
+`GET /collect/{post_id}/status` — 检查收藏状态（需认证）
+
+### 5.3 浏览
+
+`POST /view/{post_id}` — 记录浏览（需认证）
+
+`GET /view/history` — 浏览历史（需认证，limit 参数）
+
+响应:
+```json
+{
+  "items": [{"post_id": "post-xxx", "title": "标题", "board": "chat", "viewed_at": "datetime"}]
+}
+```
+
+### 5.4 转发
+
+`POST /share/{post_id}` — 转发帖子（需认证）
+
+`GET /share/shares` — 我的转发（需认证，分页）
+
+响应:
+```json
+{
+  "items": [{"post_id": "post-xxx", "title": "标题", "board": "chat", "shared_at": "datetime"}],
+  "page": 1, "page_size": 20
+}
+```
+
 ## 6. 对接建议
 
 - 前端对接时只依赖本文件中的字段，不要直接猜测后端内部实现。
@@ -981,3 +1058,4 @@ data: {"detail":"错误信息"}
 - 若前端使用流式接口，应在本地累计 `message.delta`，并以 `message.completed` 为最终落盘结果。
 - 若前端需要对 `mode` 做展示，建议将 `rag+llm` 显示为“智能回答”，`retrieval-only` 显示为“检索结果”。
 - 当前版本只有一个知识库，若未传 `knowledge_base_id`，默认使用 `campus_knowledge`。
+- 社交互动接口（关注/收藏/浏览/转发）统一通过 JWT Bearer Token 认证，user_id 为 INTEGER 类型。

@@ -84,6 +84,12 @@ class UserStore:
                     updated_at    TEXT NOT NULL DEFAULT (datetime('now','localtime'))
                 );
             """)
+            # 自愈迁移：适配旧 users 表的 id 列名
+            cols = {row[1] for row in conn.execute("PRAGMA table_info(users)")}
+            if "id" in cols and "user_id" not in cols:
+                conn.execute("ALTER TABLE users RENAME COLUMN id TO user_id")
+            if "last_login_at" not in cols:
+                conn.execute("ALTER TABLE users ADD COLUMN last_login_at TEXT")
         self._schema_ready = True
 
     def _connect(self) -> Connection:

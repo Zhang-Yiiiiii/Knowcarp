@@ -1,8 +1,10 @@
 # 用户数据库设计
 
-> 状态：已完成 ｜ 分支：`feature/user-database` ｜ 存储引擎：**SQLite**
+> 状态：已实现 ｜ 分支：`feature/user-database-v2` ｜ 存储引擎：**SQLite**
 >
 > 完整用户中心 + 社交内容的数据模型。覆盖用户账户、个人资料、关注关系、帖子、评论、以及点赞/收藏/浏览/转发四种互动。
+>
+> **实现备注**：表名统一使用复数（`users`、`posts`、`comment_likes`），帖子/评论主键保持 TEXT 类型（兼容既有 API 契约）。
 
 ---
 
@@ -20,7 +22,7 @@
 
 ## 2. 表设计
 
-### 2.1 user — 用户账户主表
+### 2.1 users — 用户账户主表
 
 系统的**身份证中心**。存登录账号、加密密码、角色、账号状态。所有操作都绑定 `user_id`，没有这张表就无法登录、无法区分权限。
 
@@ -35,7 +37,7 @@
 | `updated_at` | TEXT | NOT NULL, DEFAULT CURRENT_TIMESTAMP | 最后修改时间 |
 | `last_login_at` | TEXT | — | 最后登录时间 |
 
-索引：`UNIQUE INDEX idx_users_username ON user(username)`
+索引：`UNIQUE INDEX idx_users_username ON users(username)`
 
 ### 2.2 user_profile — 用户个人资料 + 统计
 
@@ -70,13 +72,13 @@
 索引：`UNIQUE INDEX idx_follow_uid_fid ON user_follow(user_id, follow_user_id)`
 索引：`INDEX idx_follow_fid ON user_follow(follow_user_id)` — 查询粉丝列表
 
-### 2.4 post — 帖子主表
+### 2.4 posts — 帖子主表
 
 论坛的内容核心。存帖子标题、正文、作者、板块，以及阅读数、点赞数、收藏数、转发数、评论数。**所有公开统计数字直接冗余在这里**，前端展示零延迟。
 
 | 列名 | 类型 | 约束 | 说明 |
 |------|------|------|------|
-| `post_id` | INTEGER | PK, AUTOINCREMENT | 帖子唯一标识 |
+| `post_id` | TEXT | PK | 帖子唯一标识（格式 `post-<uuid>`） |
 | `user_id` | INTEGER | NOT NULL, FK→user.user_id | 发帖作者 |
 | `board` | TEXT | NOT NULL | 所属板块（应用层校验，前端 boards.tsx 定义枚举，不做数据库外键约束） |
 | `title` | TEXT | NOT NULL | 帖子标题 |
@@ -98,7 +100,7 @@
 >
 > **展示 JOIN**：帖子列表/详情需展示作者昵称和头像，查询时 JOIN `user_profile` 获取 `nickname` 和 `avatar`。不在 post 表冗余作者信息，因为昵称/头像可变，冗余会导致不一致。SQLite 在校园规模下 JOIN 性能可接受。
 
-### 2.5 post_comment — 帖子评论表
+### 2.5 post_comments — 帖子评论表
 
 帖子下的所有评论。评论和帖子分离（一张帖子对应多条评论），支持主评论 + 一层回复（`parent_comment_id`），是互动核心。
 
@@ -118,7 +120,7 @@
 
 > **回复层级限制**：应用层约束 `parent_comment_id` 只能指向 `parent_comment_id IS NULL` 的记录，保证只有一层回复。
 
-### 2.6 comment_like — 评论点赞记录表
+### 2.6 comment_likes — 评论点赞记录表
 
 记录「我赞过哪条评论」。防重复点赞、支持 `liked_by_me` 判断。与 `post_comment.like_count` 冗余配合，独立解耦。
 
@@ -134,7 +136,7 @@
 
 > **写入联动**：INSERT → post_comment.like_count +1。DELETE（取消点赞）→ -1。
 
-### 2.7 user_like — 用户点赞记录表
+### 2.7 post_likes — 用户点赞记录表
 
 记录「我赞过哪些帖子」。防重复点赞、支持"我的点赞列表"。独立明细表，和帖子统计解耦。
 
@@ -224,13 +226,13 @@ post_comment (1) ──── (N) comment_like  — 评论被点赞记录
 
 | 新表 | 现有对应 | 变更说明 |
 |------|----------|---------|
-| `user` | `users` 表 | 拆分：display_name/avatar/bio 移到 user_profile |
+| `users` | `users` 表 | 列名 id→user_id，display_name/avatar/bio 移到 user_profile |
 | `user_profile` | （无，原在 users 内） | 新增，一对一拆分 |
 | `user_follow` | （无） | 全新 |
-| `post` | `posts` 表 | 新增 board/collect_count/share_count/comment_count/status/updated_at |
-| `post_comment` | `comments` 表 | 新增 parent_comment_id 支持回复、like_count 冗余 |
-| `comment_like` | `comment_likes` 表 | 原已有此表，逻辑不变，关联改为指向 post_comment |
-| `user_like` | `post_likes` 表 | 重命名，逻辑基本一致 |
+| `posts` | `posts` 表（TEXT PK） | 新增 user_id/view_count/collect_count/share_count/status/updated_at |
+| `post_comments` | `post_comments` 表（TEXT PK） | 新增 user_id/status 列，parent_comment_id 支持回复 |
+| `comment_likes` | `post_comment_likes` 表 | 重命名+数据迁移，新增 INTEGER 代理 PK |
+| `post_likes` | `post_likes` 表 | 保持既有 schema（TEXT PK），无变更 |
 | `user_collect` | （无） | 全新 |
 | `user_view` | （无） | 全新，取代现有的前端埋点 |
 | `user_share` | （无） | 全新 |
