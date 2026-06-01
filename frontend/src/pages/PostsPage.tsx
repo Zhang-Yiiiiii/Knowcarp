@@ -131,7 +131,9 @@ export function PostsPage() {
       author_user_id: post.author_user_id,
       like_count: post.like_count,
       comment_count: post.comment_count,
+      collect_count: post.collect_count,
       liked_by_me: post.liked_by_me,
+      collected_by_me: post.collected_by_me,
       created_at: post.created_at,
     }
     setRecommendations((current) => addRecommendationItem(current, item))
@@ -315,6 +317,9 @@ export function PostsPage() {
             onInteractionChange={(next) =>
               setRecommendations((current) => updateRecommendationInteraction(current, next))
             }
+            onCollectChange={(next) =>
+              setRecommendations((current) => updateRecommendationCollect(current, next))
+            }
             openMenuPostId={openMenuPostId}
             onTogglePostMenu={(postId) =>
               setOpenMenuPostId((current) => (current === postId ? null : postId))
@@ -379,6 +384,7 @@ function RecommendationList({
   onCollapseComments,
   onCommentCountChange,
   onInteractionChange,
+  onCollectChange,
   openMenuPostId,
   onTogglePostMenu,
   onRequestDelete,
@@ -404,6 +410,11 @@ function RecommendationList({
     likeCount: number
     commentCount: number
     likedByMe: boolean
+  }) => void
+  onCollectChange?: (state: {
+    postId: string
+    collectCount: number
+    collectedByMe: boolean
   }) => void
   openMenuPostId: string | null
   onTogglePostMenu: (postId: string) => void
@@ -531,6 +542,7 @@ function RecommendationList({
                     onLikeTracked={(nextPost) => onTrackPostEvent(nextPost.postId, 'like')}
                     onCollapseFullText={bodyExpanded ? onCollapseBody : undefined}
                     onInteractionChange={onInteractionChange}
+                    onCollectChange={onCollectChange}
                   />
                   {post.commentsExpanded ? (
                     <PostComments
@@ -781,7 +793,9 @@ function toPostViewModel(
     authorName,
     likeCount: Math.max(0, Math.floor(item.like_count ?? 0)),
     commentCount: Math.max(0, Math.floor(item.comment_count ?? 0)),
+    collectCount: Math.max(0, Math.floor(item.collect_count ?? 0)),
     likedByMe: Boolean(item.liked_by_me),
+    collectedByMe: Boolean(item.collected_by_me),
     commentsExpanded,
   }
 }
@@ -821,6 +835,32 @@ function updateRecommendationInteraction(
             like_count: next.likeCount,
             comment_count: next.commentCount,
             liked_by_me: next.likedByMe,
+          }
+        : item,
+    ),
+  }
+}
+
+function updateRecommendationCollect(
+  state: RecommendationState,
+  next: {
+    postId: string
+    collectCount: number
+    collectedByMe: boolean
+  },
+): RecommendationState {
+  if (state.status !== 'success') {
+    return state
+  }
+
+  return {
+    ...state,
+    items: state.items.map((item) =>
+      item.post_id === next.postId
+        ? {
+            ...item,
+            collect_count: next.collectCount,
+            collected_by_me: next.collectedByMe,
           }
         : item,
     ),

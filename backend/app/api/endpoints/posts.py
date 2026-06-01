@@ -231,7 +231,9 @@ def _post_to_response(
         created_at=post.created_at,
         like_count=post.like_count,
         comment_count=post.comment_count,
+        collect_count=post.collect_count,
         liked_by_me=post.liked_by_me,
+        collected_by_me=post.collected_by_me,
         ingested=ingested,
     )
 
@@ -243,7 +245,9 @@ def _interaction_to_response(state: PostInteractionState) -> PostInteractionResp
         post_id=state.post_id,
         like_count=state.like_count,
         comment_count=state.comment_count,
+        collect_count=state.collect_count,
         liked_by_me=state.liked_by_me,
+        collected_by_me=state.collected_by_me,
     )
 
 

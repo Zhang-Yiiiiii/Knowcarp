@@ -248,7 +248,9 @@ describe('PostsPage', () => {
             author_user_id: null,
             like_count: 3,
             comment_count: 1,
+            collect_count: 0,
             liked_by_me: false,
+            collected_by_me: false,
           },
         ],
       },
@@ -262,7 +264,9 @@ describe('PostsPage', () => {
         created_at: '2026-05-24T20:00:00+08:00',
         like_count: 0,
         comment_count: 0,
+        collect_count: 0,
         liked_by_me: false,
+        collected_by_me: false,
       },
       'POST /posts/events': { accepted_count: 1 },
     })
@@ -640,25 +644,23 @@ describe('PostsPage', () => {
     if (!baseActionBlock) {
       throw new Error('帖子操作栏缺少基础样式。')
     }
-    expect(baseActionBlock).toContain('--post-action-standard-gap: clamp(34px, 10vw, 82px)')
     expect(baseActionBlock).toContain('border-radius: var(--r-md)')
     expect(baseActionBlock).toContain('border-bottom')
-    expect(baseActionBlock).toContain('grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr)')
+    expect(baseActionBlock).toContain('grid-template-columns: 1fr 1fr 1fr 1fr')
     expect(baseActionBlock).not.toContain('position: sticky')
-    expect(css).toContain('.post-action-button--comment')
-    expect(css).toContain('grid-column: 2')
     expect(css).toContain('.post-action-button--like')
-    expect(css).toContain('margin-right: var(--post-action-standard-gap)')
+    expect(css).toContain('.post-action-button--collect')
+    expect(css).toContain('.post-action-button--comment')
     expect(css).toContain('.post-action-button--share')
-    expect(css).toContain('margin-left: var(--post-action-standard-gap)')
-    expect(css).toContain('.post-actions-right')
-    expect(css).toContain('display: grid')
-    expect(css).toContain('grid-column: 3')
-    expect(css).toContain('grid-template-columns: auto minmax(0, 1fr) auto')
-    expect(css).toContain('justify-self: stretch')
-    expect(css).toContain('grid-column: 3')
     expect(css).toContain('.post-action-button--collapse')
-    expect(css).toContain('justify-self: end')
+    expect(css).toContain('display: grid')
+    expect(css).toContain('grid-column: 1')
+    expect(css).toContain('grid-column: 2')
+    expect(css).toContain('grid-column: 3')
+    expect(css).toContain('grid-column: 4')
+    expect(css).toContain('justify-self: center')
+    expect(css).toContain('position: absolute')
+    expect(css).toContain('.post-action-button--collapse')
     expect(css).not.toContain('.post-action-button--collapse {\n  grid-column: 3')
   })
 
@@ -1111,6 +1113,53 @@ describe('PostsPage', () => {
 
     await user.click(screen.getByRole('button', { name: '♥ 8' }))
     expect(await screen.findByRole('button', { name: '♡ 7' })).toBeInTheDocument()
+  })
+
+  it('点击收藏按钮切换收藏状态并更新计数', async () => {
+    const fetchMock = fakeFetchByPath({
+      '/reco/recommendations': {
+        items: [
+          {
+            post_id: 'post-collect',
+            title: '收藏帖子',
+            board: 'dorm',
+            reco_score: 0.9,
+            reason: null,
+            content: '帖子内容',
+            author_name: '宿舍互助员',
+            like_count: 0,
+            comment_count: 0,
+            collect_count: 3,
+            liked_by_me: false,
+            collected_by_me: false,
+          },
+        ],
+      },
+      'POST /collect/post-collect': {
+        ok: true,
+        collect_count: 4,
+        collected_by_me: true,
+      },
+      'DELETE /collect/post-collect': {
+        ok: true,
+        collect_count: 3,
+        collected_by_me: false,
+      },
+      'POST /posts/events': { accepted_count: 1 },
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+
+    renderPostsPage()
+
+    // 初始状态：未收藏，显示 ☆ 3
+    await user.click(await screen.findByRole('button', { name: '☆ 3' }))
+    // 收藏后：显示 ★ 4
+    expect(await screen.findByRole('button', { name: '★ 4' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '★ 4' }))
+    // 取消收藏：显示 ☆ 3
+    expect(await screen.findByRole('button', { name: '☆ 3' })).toBeInTheDocument()
   })
 
   it('点击转发复制帖子列表链接', async () => {

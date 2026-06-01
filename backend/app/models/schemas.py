@@ -185,7 +185,9 @@ class RecoItemModel(BaseModel):
     author_user_id: str | None = None
     like_count: int = 0
     comment_count: int = 0
+    collect_count: int = 0
     liked_by_me: bool = False
+    collected_by_me: bool = False
     created_at: str | None = None
     ingested: bool = False  # 该帖是否有审核入库的知识条目（前端给特殊样式）
 
@@ -229,7 +231,9 @@ class PostDetailResponse(BaseModel):
     created_at: str
     like_count: int = 0
     comment_count: int = 0
+    collect_count: int = 0
     liked_by_me: bool = False
+    collected_by_me: bool = False
     ingested: bool = False  # 该帖是否有审核入库的知识条目（前端给特殊样式 + 文案）
 
 
@@ -257,7 +261,9 @@ class PostInteractionResponse(BaseModel):
     post_id: str
     like_count: int
     comment_count: int
+    collect_count: int
     liked_by_me: bool
+    collected_by_me: bool
 
 
 class PostCommentCreateRequest(BaseModel):

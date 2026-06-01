@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { setPostLiked } from '../../api/postsApi'
+import { setPostCollected, setPostLiked } from '../../api/postsApi'
 import { useAuth } from '../auth/useAuth'
 import { copyTextToClipboard } from '../../utils/clipboard'
 import type { PostViewModel } from './types'
@@ -21,6 +21,11 @@ interface PostActionsProps {
     commentCount: number
     likedByMe: boolean
   }) => void
+  onCollectChange?: (state: {
+    postId: string
+    collectCount: number
+    collectedByMe: boolean
+  }) => void
 }
 
 export function PostActions({
@@ -31,6 +36,7 @@ export function PostActions({
   onLikeTracked,
   onCollapseFullText,
   onInteractionChange,
+  onCollectChange,
 }: PostActionsProps) {
   const { isAuthenticated } = useAuth()
   const navigate = useNavigate()
@@ -81,6 +87,26 @@ export function PostActions({
     }
   }
 
+  const handleCollect = async () => {
+    if (isUpdating) return
+    // 未登录：跳转登录页
+    if (!isAuthenticated) {
+      navigate('/login')
+      return
+    }
+    setIsUpdating(true)
+    try {
+      const next = await setPostCollected(apiBaseUrl, post.postId, !post.collectedByMe)
+      onCollectChange?.({
+        postId: post.postId,
+        collectCount: next.collect_count,
+        collectedByMe: next.collected_by_me,
+      })
+    } finally {
+      setIsUpdating(false)
+    }
+  }
+
   const handleShare = async () => {
     const url = `${window.location.origin}/posts`
     try {
@@ -108,6 +134,17 @@ export function PostActions({
         {post.likedByMe ? '♥' : '♡'} {post.likeCount}
       </button>
       <button
+        aria-pressed={post.collectedByMe}
+        className={`post-action-button post-action-button--collect${
+          post.collectedByMe ? ' post-action-button--active' : ''
+        }`}
+        disabled={isUpdating}
+        type="button"
+        onClick={handleCollect}
+      >
+        {post.collectedByMe ? '★' : '☆'} {post.collectCount}
+      </button>
+      <button
         aria-expanded={post.commentsExpanded}
         className={`post-action-button post-action-button--comment${
           post.commentsExpanded ? ' post-action-button--active' : ''
@@ -117,25 +154,23 @@ export function PostActions({
       >
         💬 {post.commentCount}
       </button>
-      <span className="post-actions-right">
+      <button
+        aria-label="转发"
+        className="post-action-button post-action-button--share"
+        type="button"
+        onClick={handleShare}
+      >
+        ↗
+      </button>
+      {showCollapse ? (
         <button
-          aria-label="转发"
-          className="post-action-button post-action-button--share"
+          className="post-action-button post-action-button--collapse"
           type="button"
-          onClick={handleShare}
+          onClick={onCollapseFullText}
         >
-          ↗
+          收起
         </button>
-        {showCollapse ? (
-          <button
-            className="post-action-button post-action-button--collapse"
-            type="button"
-            onClick={onCollapseFullText}
-          >
-            收起
-          </button>
-        ) : null}
-      </span>
+      ) : null}
       {shareMessage ? (
         <span className="post-share-status" role="status">
           {shareMessage}

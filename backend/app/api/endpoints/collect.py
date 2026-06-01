@@ -27,7 +27,12 @@ def collect_post(
     # 首次收藏时创建通知
     if is_new:
         _try_notify_collect(post_store, current_user, post_id)
-    return {"ok": True}
+    post = post_store.get_post(post_id, user_id=str(current_user.id))
+    return {
+        "ok": True,
+        "collect_count": post.collect_count if post else 0,
+        "collected_by_me": True,
+    }
 
 
 @router.delete("/{post_id}", response_model=dict)
@@ -35,10 +40,16 @@ def uncollect_post(
     post_id: str,
     current_user: UserRow = Depends(get_current_user),
     store: CollectStore = Depends(_get_collect_store),
+    post_store: PostStore = Depends(get_post_store),
 ):
     """取消收藏一篇帖子。"""
     store.uncollect(current_user.id, post_id)
-    return {"ok": True}
+    post = post_store.get_post(post_id, user_id=str(current_user.id))
+    return {
+        "ok": True,
+        "collect_count": post.collect_count if post else 0,
+        "collected_by_me": False,
+    }
 
 
 @router.get("/collections", response_model=CollectListResponse)

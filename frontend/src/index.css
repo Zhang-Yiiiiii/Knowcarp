@@ -1307,11 +1307,11 @@ button {
 }
 
 .post-actions {
-  --post-action-standard-gap: clamp(34px, 10vw, 82px);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: 1fr 1fr 1fr 1fr;
   column-gap: 0;
   align-items: center;
+  position: relative;
   width: calc(100% + var(--post-avatar-size) + var(--post-card-gap) + (var(--post-card-padding) * 2));
   margin-top: 18px;
   margin-left: calc(-1 * (var(--post-avatar-size) + var(--post-card-gap) + var(--post-card-padding)));
@@ -1356,30 +1356,30 @@ button {
 }
 
 .post-action-button--like {
-  justify-self: end;
-  margin-right: var(--post-action-standard-gap);
+  grid-column: 1;
+  justify-self: center;
 }
 
-.post-action-button--comment {
+.post-action-button--collect {
   grid-column: 2;
   justify-self: center;
 }
 
-.post-actions-right {
-  display: grid;
+.post-action-button--comment {
   grid-column: 3;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  justify-self: stretch;
-  margin-left: var(--post-action-standard-gap);
+  justify-self: center;
 }
 
 .post-action-button--share {
-  justify-self: start;
+  grid-column: 4;
+  justify-self: center;
 }
 
 .post-action-button--collapse {
-  justify-self: end;
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
   color: var(--brand-ink);
 }
 

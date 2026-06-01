@@ -8,6 +8,8 @@ export interface PostViewModel {
   authorName: string
   likeCount: number
   commentCount: number
+  collectCount: number
   likedByMe: boolean
+  collectedByMe: boolean
   commentsExpanded?: boolean
 }

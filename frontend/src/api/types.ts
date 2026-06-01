@@ -175,7 +175,9 @@ export interface RecommendationItem {
   author_user_id?: string | null
   like_count?: number
   comment_count?: number
+  collect_count?: number
   liked_by_me?: boolean
+  collected_by_me?: boolean
   created_at?: string | null
   /** 该帖是否有审核入库的知识条目（前端给特殊样式 + 文案）。 */
   ingested?: boolean
@@ -186,12 +188,14 @@ export interface RecommendationResponse {
   items: RecommendationItem[]
 }
 
-/** 点赞 / 取消点赞后的最新互动状态。 */
+/** 点赞 / 取消点赞或收藏 / 取消收藏后的最新互动状态。 */
 export interface PostInteractionResponse {
   post_id: string
   like_count: number
   comment_count: number
+  collect_count: number
   liked_by_me: boolean
+  collected_by_me: boolean
 }
 
 /** POST /posts 的请求体。 */
@@ -212,7 +216,9 @@ export interface PostDetailResponse {
   created_at: string
   like_count: number
   comment_count: number
+  collect_count: number
   liked_by_me: boolean
+  collected_by_me: boolean
   /** 该帖是否已审核入库（来自审核流水线）。 */
   ingested?: boolean
 }

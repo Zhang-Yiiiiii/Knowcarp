@@ -85,7 +85,8 @@ def _post(post_id: str, *, title="标题", content="正文", comment_count=2) ->
     return PostRecord(
         post_id=post_id, board="general", title=title, content=content,
         author_name="某同学", author_user_id="u1", created_at="2026-01-01T00:00:00+00:00",
-        like_count=0, comment_count=comment_count, liked_by_me=False,
+        like_count=0, comment_count=comment_count, collect_count=0,
+        liked_by_me=False, collected_by_me=False,
     )
 
 

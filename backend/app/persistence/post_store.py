@@ -25,7 +25,9 @@ class PostRecord:
     created_at: str
     like_count: int
     comment_count: int
+    collect_count: int
     liked_by_me: bool
+    collected_by_me: bool
 
 
 @dataclass(frozen=True)
@@ -35,7 +37,9 @@ class PostInteractionState:
     post_id: str
     like_count: int
     comment_count: int
+    collect_count: int
     liked_by_me: bool
+    collected_by_me: bool
 
 
 @dataclass(frozen=True)
@@ -109,7 +113,7 @@ class PostStore:
                 """
                 SELECT posts.post_id, posts.board, posts.title, posts.content,
                        posts.author_name, posts.author_user_id,
-                       posts.created_at, posts.like_count,
+                       posts.created_at, posts.like_count, posts.collect_count,
                        (
                            SELECT COUNT(*)
                            FROM post_comments AS comments
@@ -118,15 +122,22 @@ class PostStore:
                        CASE
                            WHEN ? IS NOT NULL AND likes.user_id IS NOT NULL THEN 1
                            ELSE 0
-                       END AS liked_by_me
+                       END AS liked_by_me,
+                       CASE
+                           WHEN ? IS NOT NULL AND collects.user_id IS NOT NULL THEN 1
+                           ELSE 0
+                       END AS collected_by_me
                 FROM posts
                 LEFT JOIN post_likes AS likes
                     ON likes.post_id = posts.post_id
                    AND likes.user_id = ?
+                LEFT JOIN user_collect AS collects
+                    ON collects.post_id = posts.post_id
+                   AND collects.user_id = ?
                 ORDER BY posts.created_at DESC, posts.like_count DESC, posts.post_id ASC
                 LIMIT ?
                 """,
-                (user_id, user_id, max(1, int(limit))),
+                (user_id, user_id, user_id, user_id, max(1, int(limit))),
             ).fetchall()
         return [self._row_to_post(row) for row in rows]
 
@@ -141,7 +152,7 @@ class PostStore:
                 """
                 SELECT posts.post_id, posts.board, posts.title, posts.content,
                        posts.author_name, posts.author_user_id,
-                       posts.created_at, posts.like_count,
+                       posts.created_at, posts.like_count, posts.collect_count,
                        (
                            SELECT COUNT(*)
                            FROM post_comments AS comments
@@ -151,6 +162,10 @@ class PostStore:
                            WHEN ? IS NOT NULL AND likes.user_id IS NOT NULL THEN 1
                            ELSE 0
                        END AS liked_by_me,
+                       CASE
+                           WHEN ? IS NOT NULL AND collects.user_id IS NOT NULL THEN 1
+                           ELSE 0
+                       END AS collected_by_me,
                        (
                            posts.like_count * 3
                            + (
@@ -164,17 +179,21 @@ class PostStore:
                                FROM post_comments AS comments
                                WHERE comments.post_id = posts.post_id
                            ) * 4
+                           + posts.collect_count * 5
                        ) AS hot_score
                 FROM posts
                 LEFT JOIN post_likes AS likes
                     ON likes.post_id = posts.post_id
                    AND likes.user_id = ?
+                LEFT JOIN user_collect AS collects
+                    ON collects.post_id = posts.post_id
+                   AND collects.user_id = ?
                 ORDER BY hot_score DESC, posts.like_count DESC,
                          comment_count DESC, posts.created_at DESC,
                          posts.post_id ASC
                 LIMIT ?
                 """,
-                (user_id, user_id, max(1, int(limit))),
+                (user_id, user_id, user_id, user_id, max(1, int(limit))),
             ).fetchall()
         return [(self._row_to_post(row), int(row["hot_score"])) for row in rows]
 
@@ -187,7 +206,7 @@ class PostStore:
                 """
                 SELECT posts.post_id, posts.board, posts.title, posts.content,
                        posts.author_name, posts.author_user_id,
-                       posts.created_at, posts.like_count,
+                       posts.created_at, posts.like_count, posts.collect_count,
                        (
                            SELECT COUNT(*)
                            FROM post_comments AS comments
@@ -196,14 +215,21 @@ class PostStore:
                        CASE
                            WHEN ? IS NOT NULL AND likes.user_id IS NOT NULL THEN 1
                            ELSE 0
-                       END AS liked_by_me
+                       END AS liked_by_me,
+                       CASE
+                           WHEN ? IS NOT NULL AND collects.user_id IS NOT NULL THEN 1
+                           ELSE 0
+                       END AS collected_by_me
                 FROM posts
                 LEFT JOIN post_likes AS likes
                     ON likes.post_id = posts.post_id
                    AND likes.user_id = ?
+                LEFT JOIN user_collect AS collects
+                    ON collects.post_id = posts.post_id
+                   AND collects.user_id = ?
                 WHERE posts.post_id = ?
                 """,
-                (user_id, user_id, post_id),
+                (user_id, user_id, user_id, user_id, post_id),
             ).fetchone()
         return self._row_to_post(row) if row is not None else None
 
@@ -1094,26 +1120,32 @@ class PostStore:
 
         row = connection.execute(
             """
-            SELECT posts.post_id, posts.like_count, posts.comment_count,
+            SELECT posts.post_id, posts.like_count, posts.collect_count, posts.comment_count,
                    (
                        SELECT COUNT(*)
                        FROM post_comments AS comments
                        WHERE comments.post_id = posts.post_id
                    ) AS actual_comment_count,
-                   CASE WHEN likes.user_id IS NOT NULL THEN 1 ELSE 0 END AS liked_by_me
+                   CASE WHEN likes.user_id IS NOT NULL THEN 1 ELSE 0 END AS liked_by_me,
+                   CASE WHEN collects.user_id IS NOT NULL THEN 1 ELSE 0 END AS collected_by_me
             FROM posts
             LEFT JOIN post_likes AS likes
                 ON likes.post_id = posts.post_id
                AND likes.user_id = ?
+            LEFT JOIN user_collect AS collects
+                ON collects.post_id = posts.post_id
+               AND collects.user_id = ?
             WHERE posts.post_id = ?
             """,
-            (user_id, post_id),
+            (user_id, user_id, post_id),
         ).fetchone()
         return PostInteractionState(
             post_id=str(row["post_id"]),
             like_count=int(row["like_count"]),
             comment_count=int(row["actual_comment_count"]),
+            collect_count=int(row["collect_count"]),
             liked_by_me=bool(row["liked_by_me"]),
+            collected_by_me=bool(row["collected_by_me"]),
         )
 
     def mark_comments_featured(
@@ -1304,7 +1336,9 @@ class PostStore:
             created_at=str(row["created_at"]),
             like_count=int(row["like_count"]),
             comment_count=int(row["comment_count"]),
+            collect_count=int(row["collect_count"]),
             liked_by_me=bool(row["liked_by_me"]),
+            collected_by_me=bool(row["collected_by_me"]),
         )
 
 

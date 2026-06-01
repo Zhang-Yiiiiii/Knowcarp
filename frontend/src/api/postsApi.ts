@@ -64,6 +64,26 @@ export async function setPostLiked(
   )
 }
 
+/** 收藏 / 取消收藏后的服务端确认状态。 */
+export interface CollectToggleResponse {
+  ok: boolean
+  collect_count: number
+  collected_by_me: boolean
+}
+
+/** 收藏或取消收藏帖子（需认证）。 */
+export async function setPostCollected(
+  baseUrl: string,
+  postId: string,
+  collected: boolean,
+): Promise<CollectToggleResponse> {
+  return apiFetch<CollectToggleResponse>(
+    baseUrl,
+    `/collect/${encodeURIComponent(postId)}`,
+    { method: collected ? 'POST' : 'DELETE', ...authInit() },
+  )
+}
+
 /** 按需读取帖子评论区（可选认证，用于 liked_by_me 判断）。 */
 export async function fetchPostComments(
   baseUrl: string,

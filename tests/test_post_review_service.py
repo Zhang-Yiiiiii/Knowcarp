@@ -38,7 +38,9 @@ def _post(post_id: str, *, title: str = "标题", content: str = "正文", comme
         created_at="2026-01-01T00:00:00+00:00",
         like_count=0,
         comment_count=comment_count,
+        collect_count=0,
         liked_by_me=False,
+        collected_by_me=False,
     )
 
 

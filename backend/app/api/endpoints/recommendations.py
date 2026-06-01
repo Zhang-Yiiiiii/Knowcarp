@@ -46,7 +46,9 @@ def get_recommendations(
                     author_user_id=post.author_user_id,
                     like_count=post.like_count,
                     comment_count=post.comment_count,
+                    collect_count=post.collect_count,
                     liked_by_me=post.liked_by_me,
+                    collected_by_me=post.collected_by_me,
                     created_at=post.created_at,
                     ingested=post.post_id in ingested,
                 )
@@ -69,7 +71,9 @@ def get_recommendations(
                     author_user_id=post.author_user_id,
                     like_count=post.like_count,
                     comment_count=post.comment_count,
+                    collect_count=post.collect_count,
                     liked_by_me=post.liked_by_me,
+                    collected_by_me=post.collected_by_me,
                     created_at=post.created_at,
                     ingested=post.post_id in ingested,
                 )
@@ -99,7 +103,9 @@ def get_recommendations(
                 author_user_id=post.author_user_id if post else None,
                 like_count=post.like_count if post else 0,
                 comment_count=post.comment_count if post else 0,
+                collect_count=post.collect_count if post else 0,
                 liked_by_me=post.liked_by_me if post else False,
+                collected_by_me=post.collected_by_me if post else False,
                 created_at=post.created_at if post else None,
                 ingested=item.post_id in ingested,
             )

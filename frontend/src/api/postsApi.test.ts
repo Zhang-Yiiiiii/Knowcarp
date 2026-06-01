@@ -5,6 +5,7 @@ import {
   createPostComment,
   fetchPostComments,
   setPostCommentLiked,
+  setPostCollected,
   setPostLiked,
   trackPostEvents,
 } from './postsApi'
@@ -84,6 +85,24 @@ describe('postsApi', () => {
 
     expect(fetchMock.mock.calls[0][0]).toBe(
       'http://api.test/posts/post-1/like',
+    )
+    expect((fetchMock.mock.calls[0][1] as RequestInit).method).toBe('POST')
+    expect((fetchMock.mock.calls[1][1] as RequestInit).method).toBe('DELETE')
+  })
+
+  it('收藏和取消收藏使用对应 HTTP 方法（需认证，不带 user_id 查询参数）', async () => {
+    const fetchMock = fakeFetch({
+      ok: true,
+      collect_count: 5,
+      collected_by_me: true,
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await setPostCollected('http://api.test', 'post-1', true)
+    await setPostCollected('http://api.test', 'post-1', false)
+
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'http://api.test/collect/post-1',
     )
     expect((fetchMock.mock.calls[0][1] as RequestInit).method).toBe('POST')
     expect((fetchMock.mock.calls[1][1] as RequestInit).method).toBe('DELETE')
