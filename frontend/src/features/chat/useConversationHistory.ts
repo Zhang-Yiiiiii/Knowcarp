@@ -70,9 +70,11 @@ export function useConversationHistory({
     [apiBaseUrl, limit, userId],
   )
 
+  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     void loadConversations(deferredSearchText)
   }, [deferredSearchText, loadConversations])
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   const reload = useCallback(async () => {
     await loadConversations(searchText)

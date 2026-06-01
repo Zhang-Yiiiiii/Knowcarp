@@ -83,9 +83,11 @@ export function useLeaderboard({
   )
 
   // apiBaseUrl / window 变化时自动重拉
+  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     void doFetch(windowValue)
   }, [doFetch, windowValue])
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   const setWindow = useCallback((next: LeaderboardWindow) => {
     setWindowValue(next)

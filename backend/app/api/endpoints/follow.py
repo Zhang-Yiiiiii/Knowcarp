@@ -1,4 +1,5 @@
 """关注/取关 API — 关注者与粉丝列表。"""
+import dataclasses
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.api.dependencies import get_current_user
@@ -49,7 +50,7 @@ def list_following(
     """获取我关注的人列表。"""
     items = store.get_following(current_user.id, page=page, page_size=page_size)
     return FollowListResponse(
-        items=[FollowItem(**item) for item in items],
+        items=[FollowItem(**dataclasses.asdict(item)) for item in items],
         page=page,
         page_size=page_size,
     )
@@ -65,7 +66,7 @@ def list_followers(
     """获取我的粉丝列表。"""
     items = store.get_followers(current_user.id, page=page, page_size=page_size)
     return FollowListResponse(
-        items=[FollowItem(**item) for item in items],
+        items=[FollowItem(**dataclasses.asdict(item)) for item in items],
         page=page,
         page_size=page_size,
     )
@@ -93,7 +94,7 @@ def list_user_following(
     """查看某个用户的关注列表（公开）。"""
     items = store.get_following(user_id, page=page, page_size=page_size)
     return FollowListResponse(
-        items=[FollowItem(**item) for item in items],
+        items=[FollowItem(**dataclasses.asdict(item)) for item in items],
         page=page,
         page_size=page_size,
     )
@@ -109,7 +110,7 @@ def list_user_followers(
     """查看某个用户的粉丝列表（公开）。"""
     items = store.get_followers(user_id, page=page, page_size=page_size)
     return FollowListResponse(
-        items=[FollowItem(**item) for item in items],
+        items=[FollowItem(**dataclasses.asdict(item)) for item in items],
         page=page,
         page_size=page_size,
     )

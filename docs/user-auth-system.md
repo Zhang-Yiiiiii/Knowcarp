@@ -7,7 +7,6 @@
 > 建议与以下文档配合阅读：
 > - [`api-contract.md`](./api-contract.md) — 完整 HTTP 接口契约（§3.13–§3.19 为认证与用户端点，§3.11 为通知端点，§5 为社交端点）
 > - [`usr_db.md`](./usr_db.md) — 最新 10 表数据库设计（`users` + `user_profile` 双表拆分）
-> - [`notification-plan.md`](./notification-plan.md) — 消息通知系统实现计划与验证
 > - [`project-guide.md`](./project-guide.md) — 后端整体架构与各模块职责
 > - [`CLAUDE.md`](../CLAUDE.md) — 项目级开发指引（启动命令、目录结构、环境变量）
 

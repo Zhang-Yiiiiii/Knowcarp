@@ -71,7 +71,7 @@ export function ContributionCard({
     setStatus('submitting')
     setError(null)
     try {
-      const post = await createPost(apiBaseUrl, userId, {
+      const post = await createPost(apiBaseUrl, {
         title: suggestion.title,
         content: suggestion.content,
         board: suggestion.board,

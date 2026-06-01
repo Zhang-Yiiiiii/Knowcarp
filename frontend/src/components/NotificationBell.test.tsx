@@ -2,6 +2,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { NotificationItem } from '../api/types'
 
 // 模拟通知数据
 function mockNotifs(overrides: Record<string, unknown>[] = []) {
@@ -20,14 +21,14 @@ function mockNotifs(overrides: Record<string, unknown>[] = []) {
 }
 
 function setupHookMock(overrides: Record<string, unknown> = {}) {
-  const notifs = (overrides.notifications as unknown[]) || mockNotifs([
+  const notifs = (overrides.notifications as NotificationItem[]) || mockNotifs([
     { id: 1, type: 'like', title: '张三 赞了你', is_read: false },
     { id: 2, type: 'comment', title: '李四 评论了', is_read: true },
   ])
   vi.doMock('../features/notifications/useNotifications', () => ({
     useNotifications: () => ({
       notifications: notifs,
-      unreadCount: overrides.unreadCount ?? notifs.filter((n: any) => !n.is_read).length,
+      unreadCount: overrides.unreadCount ?? notifs.filter((n: NotificationItem) => !n.is_read).length,
       markAsRead: overrides.markAsRead ?? vi.fn(),
       markAllAsRead: overrides.markAllAsRead ?? vi.fn(),
       loading: false,

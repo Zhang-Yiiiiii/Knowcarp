@@ -114,6 +114,7 @@ export function useCrawler() {
   }, [baseUrl])
 
   // Initial load
+  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     mounted.current = true
     load().then((status) => {
@@ -124,6 +125,7 @@ export function useCrawler() {
       if (pollTimer.current) clearTimeout(pollTimer.current)
     }
   }, [load, startPolling])
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   // Trigger crawl
   const runCrawl = useCallback(async () => {

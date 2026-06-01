@@ -74,7 +74,7 @@ CREATE INDEX IF NOT EXISTS idx_follow_fid ON user_follow(follow_user_id);
 
 CREATE TABLE IF NOT EXISTS comment_likes (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id    TEXT NOT NULL,
+    user_id    INTEGER NOT NULL,
     comment_id TEXT NOT NULL REFERENCES post_comments(comment_id),
     created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
@@ -234,7 +234,7 @@ def ensure_post_likes_table(conn):
         conn.execute("""
             CREATE TABLE post_likes (
                 post_id    TEXT NOT NULL REFERENCES posts(post_id),
-                user_id    TEXT NOT NULL,
+                user_id    INTEGER NOT NULL,
                 created_at TEXT NOT NULL,
                 PRIMARY KEY (post_id, user_id)
             )

@@ -178,16 +178,14 @@ export function AdminPage() {
             logs={postReview.logs}
             total={postReview.total}
             page={postReview.page}
-            pageSize={postReview.pageSize}
+            pageSize={10}
             loading={postReview.loading}
+            running={postReview.running}
             error={postReview.error}
             status={postReview.status}
             showToolbar={false}
             onRun={() => {}}
             onPageChange={postReview.setPage}
-            onApprove={postReview.approve}
-            onReject={postReview.reject}
-            onRefresh={postReview.reload}
           />
         )}
 

@@ -631,7 +631,7 @@ class PostStore:
 
                 CREATE TABLE IF NOT EXISTS post_likes (
                     post_id TEXT NOT NULL,
-                    user_id TEXT NOT NULL,
+                    user_id INTEGER NOT NULL,
                     created_at TEXT NOT NULL,
                     PRIMARY KEY (post_id, user_id),
                     FOREIGN KEY(post_id)

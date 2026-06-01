@@ -49,7 +49,7 @@ export function PostComments({
   const [replyDraft, setReplyDraft] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [collapsedReplies, setCollapsedReplies] = useState<Set<string>>(new Set())
-  const { isAdmin } = useAuth()
+  const { isAdmin, isAuthenticated } = useAuth()
 
   const requestKey = buildRequestKey(apiBaseUrl, userId, post.postId, sort)
 
@@ -90,6 +90,9 @@ export function PostComments({
 
   const submitComment = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (!isAuthenticated) {
+      return
+    }
     const content = draft.trim()
     if (!content || isSubmitting) {
       return
@@ -107,6 +110,9 @@ export function PostComments({
 
   const submitReply = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (!isAuthenticated) {
+      return
+    }
     if (!replyTarget) {
       return
     }
@@ -130,6 +136,9 @@ export function PostComments({
   }
 
   const toggleCommentLike = async (comment: PostCommentResponse) => {
+    if (!isAuthenticated) {
+      return
+    }
     const next = await setPostCommentLiked(
       apiBaseUrl,
       post.postId,
@@ -202,9 +211,14 @@ export function PostComments({
           rows={2}
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
-          placeholder="写下你的评论..."
+          placeholder={isAuthenticated ? '写下你的评论...' : '登录后参与讨论'}
+          disabled={!isAuthenticated}
         />
-        <button className="post-comment-submit" disabled={!draft.trim() || isSubmitting} type="submit">
+        <button
+          className="post-comment-submit"
+          disabled={!isAuthenticated || !draft.trim() || isSubmitting}
+          type="submit"
+        >
           发表评论
         </button>
       </form>
@@ -244,6 +258,7 @@ export function PostComments({
               isSubmitting={isSubmitting}
               isRepliesCollapsed={collapsedReplies.has(comment.comment_id)}
               onToggleReplies={() => handleToggleReplies(comment.comment_id)}
+              isAuthenticated={isAuthenticated}
             />
           ))}
         </div>
@@ -264,6 +279,7 @@ function CommentItem({
   isSubmitting,
   isRepliesCollapsed,
   onToggleReplies,
+  isAuthenticated,
 }: {
   comment: PostCommentResponse
   onLike: (comment: PostCommentResponse) => void
@@ -276,6 +292,7 @@ function CommentItem({
   isSubmitting: boolean
   isRepliesCollapsed: boolean
   onToggleReplies: () => void
+  isAuthenticated: boolean
 }) {
   return (
     <article className="post-comment-item" aria-label={`评论：${comment.author_name}`}>
@@ -287,6 +304,7 @@ function CommentItem({
         hasReplies={comment.reply_count > 0}
         isCollapsed={isRepliesCollapsed}
         onToggleReplies={onToggleReplies}
+        isAuthenticated={isAuthenticated}
       />
       {replyTarget?.comment_id === comment.comment_id ? (
         <form className="post-comment-form post-comment-form--reply" onSubmit={submitReply}>
@@ -302,11 +320,12 @@ function CommentItem({
             rows={2}
             value={replyDraft}
             onChange={(event) => setReplyDraft(event.target.value)}
-            placeholder={`回复 ${comment.author_name}...`}
+            placeholder={isAuthenticated ? `回复 ${comment.author_name}...` : '登录后参与讨论'}
+            disabled={!isAuthenticated}
           />
           <button
             className="post-comment-submit"
-            disabled={!replyDraft.trim() || isSubmitting}
+            disabled={!isAuthenticated || !replyDraft.trim() || isSubmitting}
             type="submit"
           >
             发表回复
@@ -328,6 +347,7 @@ function CommentItem({
                 onToggleFeatured={onToggleFeatured}
                 replyToName={comment.author_name}
                 hasReplies={false}
+                isAuthenticated={isAuthenticated}
               />
             </article>
           ))}
@@ -346,6 +366,7 @@ function CommentBody({
   hasReplies,
   isCollapsed,
   onToggleReplies,
+  isAuthenticated,
 }: {
   comment: PostCommentResponse
   onLike: (comment: PostCommentResponse) => void
@@ -355,10 +376,13 @@ function CommentBody({
   hasReplies: boolean
   isCollapsed?: boolean
   onToggleReplies?: () => void
+  isAuthenticated: boolean
 }) {
-  const likeLabel = comment.liked_by_me
-    ? `取消赞评论，当前 ${comment.like_count} 个赞`
-    : `赞评论，当前 ${comment.like_count} 个赞`
+  const likeLabel = isAuthenticated
+    ? (comment.liked_by_me
+        ? `取消赞评论，当前 ${comment.like_count} 个赞`
+        : `赞评论，当前 ${comment.like_count} 个赞`)
+    : '登录后可点赞'
   const replyName = replyToName ?? comment.author_name
 
   return (
@@ -385,10 +409,11 @@ function CommentBody({
         <div className="post-comment-actions">
           <button
             aria-label={likeLabel}
-            aria-pressed={comment.liked_by_me}
+            aria-pressed={isAuthenticated && comment.liked_by_me}
             className={`post-comment-action${comment.liked_by_me ? ' post-comment-action--active' : ''}`}
             type="button"
             onClick={() => onLike(comment)}
+            disabled={!isAuthenticated}
           >
             {comment.liked_by_me ? '♥' : '♡'} {comment.like_count}
           </button>
@@ -403,12 +428,13 @@ function CommentBody({
               💬 {comment.reply_count}
             </button>
           ) : null}
-          {/* 回复文字按钮：始终显示，用于打开回复表单 */}
+          {/* 回复文字按钮：未登录时禁用并提示 */}
           <button
             aria-label={`回复 ${replyName}`}
             className="post-comment-action post-comment-action--reply"
             type="button"
             onClick={() => onReply(comment)}
+            disabled={!isAuthenticated}
           >
             回复
           </button>

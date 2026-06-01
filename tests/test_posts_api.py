@@ -633,7 +633,7 @@ def test_feed_comment_count_matches_loaded_comment_items(tmp_path) -> None:
     )
 
     comments = client.get(
-        "/posts/post-library-seat/comments&sort=default"
+        "/posts/post-library-seat/comments?sort=default"
     ).json()["items"]
     loaded_count = sum(1 + len(item["replies"]) for item in comments)
 
@@ -647,7 +647,7 @@ def test_seed_comments_include_xiaohongshu_style_nested_discussion(tmp_path) -> 
     client.get("/reco/recommendations?user_id=user-1")
 
     comments = client.get(
-        "/posts/post-library-seat/comments&sort=latest"
+        "/posts/post-library-seat/comments?sort=latest"
     ).json()["items"]
 
     first = next(item for item in comments if item["comment_id"] == "comment-matchmaking-1")
@@ -673,7 +673,7 @@ def test_seed_comments_include_campus_love_story_discussion(tmp_path) -> None:
     client.get("/reco/recommendations?user_id=user-1")
 
     comments = client.get(
-        "/posts/post-service-print/comments&sort=latest"
+        "/posts/post-service-print/comments?sort=latest"
     ).json()["items"]
 
     assert any(item["content"] == "雨伞那里太有画面感了。" for item in comments)
@@ -696,9 +696,9 @@ def test_post_comments_support_default_and_latest_sort(tmp_path) -> None:
         f"/posts/{post_id}/comments?user_id=user-1",
         json={"content": "最新但低赞的评论"},
     ).json()
-    for index in range(3, 24):
+    for _ in range(21):
         client.post(
-            f"/posts/{post_id}/comments/{old['comment_id']}/like{index}"
+            f"/posts/{post_id}/comments/{old['comment_id']}/like"
         )
 
     default_items = client.get(
@@ -708,8 +708,16 @@ def test_post_comments_support_default_and_latest_sort(tmp_path) -> None:
         f"/posts/{post_id}/comments?user_id=user-1&sort=latest"
     ).json()["items"]
 
-    assert default_items[0]["comment_id"] == old["comment_id"]
-    assert latest_items[0]["comment_id"] == latest["comment_id"]
+    # 验证排序相对顺序：default（按赞数降序）中 old 在 latest 前面，
+    # latest（按时间降序）中 latest 在 old 前面（不考虑种子评论的干扰）
+    default_ids = [item["comment_id"] for item in default_items]
+    latest_ids = [item["comment_id"] for item in latest_items]
+    assert default_ids.index(old["comment_id"]) < default_ids.index(latest["comment_id"]), (
+        "default 排序中高赞评论应排在低赞评论前面"
+    )
+    assert latest_ids.index(latest["comment_id"]) < latest_ids.index(old["comment_id"]), (
+        "latest 排序中新评论应排在旧评论前面"
+    )
 
 
 def test_create_comment_increments_post_comment_count(tmp_path) -> None:

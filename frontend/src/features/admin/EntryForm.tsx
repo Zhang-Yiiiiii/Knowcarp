@@ -15,6 +15,8 @@ export function EntryForm({ initial, loading, onSubmit, onCancel }: EntryFormPro
   const [answer, setAnswer] = useState(initial?.answer ?? '')
   const [keywords, setKeywords] = useState(initial?.keywords ?? '')
 
+  // 编辑条目时从 initial 回填表单，标准受控组件模式
+  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (initial) {
       setQuestion(initial.question ?? '')
@@ -22,6 +24,7 @@ export function EntryForm({ initial, loading, onSubmit, onCancel }: EntryFormPro
       setKeywords(initial.keywords ?? '')
     }
   }, [initial])
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()

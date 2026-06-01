@@ -291,7 +291,7 @@ describe('PostsPage', () => {
       fetchMock.mock.calls.some(([url, init]) => {
         const requestInit = init as RequestInit | undefined
         return (
-          requestUrl(url as string | URL | Request).endsWith('/posts?user_id=frontend-demo-user') &&
+          requestUrl(url as string | URL | Request).endsWith('/posts') &&
           requestInit?.method === 'POST' &&
           typeof requestInit.body === 'string' &&
           requestInit.body.includes('"board":"library"')
@@ -326,8 +326,8 @@ describe('PostsPage', () => {
               reco_score: 0.9,
               reason: null,
               content: '我的内容',
-              author_name: 'frontend-demo-user',
-              author_user_id: 'frontend-demo-user',
+              author_name: '测试用户',
+              author_user_id: '1',
               like_count: 0,
               comment_count: 0,
               liked_by_me: false,
