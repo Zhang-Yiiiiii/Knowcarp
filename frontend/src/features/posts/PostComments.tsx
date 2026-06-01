@@ -48,6 +48,7 @@ export function PostComments({
   const [replyTarget, setReplyTarget] = useState<PostCommentResponse | null>(null)
   const [replyDraft, setReplyDraft] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [collapsedReplies, setCollapsedReplies] = useState<Set<string>>(new Set())
   const { isAdmin } = useAuth()
 
   const requestKey = buildRequestKey(apiBaseUrl, userId, post.postId, sort)
@@ -146,6 +147,18 @@ export function PostComments({
     )
   }
 
+  const handleToggleReplies = (commentId: string) => {
+    setCollapsedReplies((prev) => {
+      const next = new Set(prev)
+      if (next.has(commentId)) {
+        next.delete(commentId)
+      } else {
+        next.add(commentId)
+      }
+      return next
+    })
+  }
+
   const comments = useMemo(() => renderState.items, [renderState.items])
 
   return (
@@ -229,6 +242,8 @@ export function PostComments({
               setReplyDraft={setReplyDraft}
               submitReply={submitReply}
               isSubmitting={isSubmitting}
+              isRepliesCollapsed={collapsedReplies.has(comment.comment_id)}
+              onToggleReplies={() => handleToggleReplies(comment.comment_id)}
             />
           ))}
         </div>
@@ -247,6 +262,8 @@ function CommentItem({
   setReplyDraft,
   submitReply,
   isSubmitting,
+  isRepliesCollapsed,
+  onToggleReplies,
 }: {
   comment: PostCommentResponse
   onLike: (comment: PostCommentResponse) => void
@@ -257,6 +274,8 @@ function CommentItem({
   setReplyDraft: (value: string) => void
   submitReply: (event: FormEvent<HTMLFormElement>) => void
   isSubmitting: boolean
+  isRepliesCollapsed: boolean
+  onToggleReplies: () => void
 }) {
   return (
     <article className="post-comment-item" aria-label={`评论：${comment.author_name}`}>
@@ -265,6 +284,9 @@ function CommentItem({
         onLike={onLike}
         onReply={onReply}
         onToggleFeatured={onToggleFeatured}
+        hasReplies={comment.reply_count > 0}
+        isCollapsed={isRepliesCollapsed}
+        onToggleReplies={onToggleReplies}
       />
       {replyTarget?.comment_id === comment.comment_id ? (
         <form className="post-comment-form post-comment-form--reply" onSubmit={submitReply}>
@@ -291,7 +313,7 @@ function CommentItem({
           </button>
         </form>
       ) : null}
-      {comment.replies.length > 0 ? (
+      {comment.replies.length > 0 && !isRepliesCollapsed ? (
         <div className="post-comment-replies">
           {comment.replies.map((reply) => (
             <article
@@ -305,6 +327,7 @@ function CommentItem({
                 onReply={() => onReply(comment)}
                 onToggleFeatured={onToggleFeatured}
                 replyToName={comment.author_name}
+                hasReplies={false}
               />
             </article>
           ))}
@@ -320,12 +343,18 @@ function CommentBody({
   onReply,
   onToggleFeatured,
   replyToName,
+  hasReplies,
+  isCollapsed,
+  onToggleReplies,
 }: {
   comment: PostCommentResponse
   onLike: (comment: PostCommentResponse) => void
   onReply: (comment: PostCommentResponse) => void
   onToggleFeatured?: (comment: PostCommentResponse) => Promise<void>
   replyToName?: string
+  hasReplies: boolean
+  isCollapsed?: boolean
+  onToggleReplies?: () => void
 }) {
   const likeLabel = comment.liked_by_me
     ? `取消赞评论，当前 ${comment.like_count} 个赞`
@@ -363,13 +392,25 @@ function CommentBody({
           >
             {comment.liked_by_me ? '♥' : '♡'} {comment.like_count}
           </button>
+          {/* 折叠/展开切换按钮：仅对有回复的顶级评论显示 */}
+          {hasReplies && onToggleReplies ? (
+            <button
+              aria-label={isCollapsed ? `展开 ${comment.reply_count} 条回复` : `折叠 ${comment.reply_count} 条回复`}
+              className={`post-comment-action post-comment-action--toggle${isCollapsed ? ' post-comment-action--collapsed' : ''}`}
+              type="button"
+              onClick={onToggleReplies}
+            >
+              💬 {comment.reply_count}
+            </button>
+          ) : null}
+          {/* 回复文字按钮：始终显示，用于打开回复表单 */}
           <button
             aria-label={`回复 ${replyName}`}
-            className="post-comment-action"
+            className="post-comment-action post-comment-action--reply"
             type="button"
             onClick={() => onReply(comment)}
           >
-            💬 {replyName}
+            回复
           </button>
           {onToggleFeatured && (
             <button

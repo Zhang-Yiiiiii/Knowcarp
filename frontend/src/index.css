@@ -4848,6 +4848,36 @@ button {
   color: var(--brand, #2563eb);
 }
 
+/* 二级评论折叠/展开切换按钮 */
+.post-comment-action--toggle {
+  color: var(--text-3, #94a3b8);
+}
+
+.post-comment-action--toggle:hover,
+.post-comment-action--toggle:focus-visible {
+  color: var(--brand-ink, #1e293b);
+}
+
+/* 折叠态：半透明提示回复已隐藏 */
+.post-comment-action--collapsed {
+  opacity: 0.65;
+}
+
+.post-comment-action--collapsed:hover,
+.post-comment-action--collapsed:focus-visible {
+  opacity: 1;
+}
+
+/* 回复文字按钮 */
+.post-comment-action--reply {
+  color: var(--text-3, #94a3b8);
+}
+
+.post-comment-action--reply:hover,
+.post-comment-action--reply:focus-visible {
+  color: var(--brand-ink, #1e293b);
+}
+
 .post-review-status {
   display: flex;
   align-items: center;

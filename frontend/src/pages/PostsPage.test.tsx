@@ -736,7 +736,9 @@ describe('PostsPage', () => {
     expect(screen.getByRole('button', { name: '赞评论，当前 5 个赞' })).toHaveTextContent('♡ 5')
     expect(screen.getByRole('button', { name: '赞评论，当前 2 个赞' })).toHaveTextContent('♡ 2')
     expect(screen.getAllByRole('button', { name: '回复 林同学' })).toHaveLength(2)
-    expect(screen.getAllByRole('button', { name: '回复 林同学' })[0]).toHaveTextContent('💬 林同学')
+    expect(screen.getAllByRole('button', { name: '回复 林同学' })[0]).toHaveTextContent('回复')
+    // 验证折叠切换按钮存在（顶级评论有 1 条回复）
+    expect(screen.getByRole('button', { name: '折叠 1 条回复' })).toHaveTextContent('💬 1')
 
     await user.click(screen.getByRole('button', { name: '收起评论' }))
     expect(screen.queryByLabelText('评论区：评论占位帖子')).not.toBeInTheDocument()
@@ -860,8 +862,88 @@ describe('PostsPage', () => {
     expect(reply).toHaveTextContent('回复内容')
     expect(reply.querySelector('.post-comment-avatar')).not.toBeNull()
     expect(within(reply).getByRole('button', { name: '赞评论，当前 0 个赞' })).toHaveTextContent('♡ 0')
-    expect(within(reply).getByRole('button', { name: '回复 林同学' })).toHaveTextContent('💬 林同学')
+    expect(within(reply).getByRole('button', { name: '回复 林同学' })).toHaveTextContent('回复')
     expect(screen.queryByText('frontend-demo-user：回复内容')).not.toBeInTheDocument()
+  })
+
+  it('点击💬按钮折叠和展开回复，回复按钮打开回复表单', async () => {
+    const fetchMock = fakeFetchByPath({
+      '/reco/recommendations': {
+        items: [
+          {
+            post_id: 'post-toggle',
+            title: '折叠回复帖子',
+            board: 'dorm',
+            reco_score: 0.9,
+            reason: null,
+            content: '帖子内容',
+            author_name: '宿舍互助员',
+            like_count: 3,
+            comment_count: 1,
+            liked_by_me: false,
+          },
+        ],
+      },
+      '/posts/post-toggle/comments': {
+        post_id: 'post-toggle',
+        sort: 'default',
+        items: [
+          {
+            comment_id: 'comment-toggle',
+            post_id: 'post-toggle',
+            parent_comment_id: null,
+            author_name: '林同学',
+            content: '主评论内容',
+            created_at: '2026-05-23T00:00:00Z',
+            like_count: 1,
+            liked_by_me: false,
+            reply_count: 1,
+            replies: [
+              {
+                comment_id: 'reply-toggle',
+                post_id: 'post-toggle',
+                parent_comment_id: 'comment-toggle',
+                author_name: '陈同学',
+                content: '这是一条回复',
+                created_at: '2026-05-23T00:01:00Z',
+                like_count: 0,
+                liked_by_me: false,
+                reply_count: 0,
+                replies: [],
+              },
+            ],
+          },
+        ],
+      },
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+
+    renderPostsPage()
+
+    // 展开评论区
+    await user.click(await screen.findByRole('button', { name: '💬 1' }))
+    await screen.findByLabelText('评论区：折叠回复帖子')
+
+    // 初始状态：回复可见，折叠按钮存在
+    expect(screen.getByText('这是一条回复')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '折叠 1 条回复' })).toBeInTheDocument()
+
+    // 点击 💬 切换按钮折叠回复
+    await user.click(screen.getByRole('button', { name: '折叠 1 条回复' }))
+    expect(screen.queryByText('这是一条回复')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '展开 1 条回复' })).toBeInTheDocument()
+
+    // 再次点击展开回复
+    await user.click(screen.getByRole('button', { name: '展开 1 条回复' }))
+    expect(screen.getByText('这是一条回复')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '折叠 1 条回复' })).toBeInTheDocument()
+
+    // "回复" 文字按钮打开回复表单（顶级评论和回复各有一个，点击顶级评论的）
+    const replyButtons = screen.getAllByRole('button', { name: '回复 林同学' })
+    expect(replyButtons).toHaveLength(2)
+    await user.click(replyButtons[0])
+    expect(screen.getByLabelText('回复林同学')).toBeInTheDocument()
   })
 
   it('切换评论排序会按最新参数重新加载', async () => {
