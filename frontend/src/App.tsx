@@ -52,6 +52,7 @@ export function App() {
           />
           <Route path="/notification" element={<NotificationPage />} />
           <Route path="/settings/notification" element={<NotificationSettingsPage />} />
+          <Route path="/settings/account" element={<NotificationSettingsPage />} />
           <Route path="*" element={<Navigate to="/chat" replace />} />
         </Route>
       </Routes>

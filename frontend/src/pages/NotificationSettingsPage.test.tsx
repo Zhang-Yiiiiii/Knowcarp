@@ -29,7 +29,7 @@ describe('NotificationSettingsPage', () => {
     setupMocks()
     const { NotificationSettingsPage } = await import('./NotificationSettingsPage')
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={['/settings/notification']}>
         <NotificationSettingsPage />
       </MemoryRouter>,
     )
@@ -43,7 +43,7 @@ describe('NotificationSettingsPage', () => {
     setupMocks()
     const { NotificationSettingsPage } = await import('./NotificationSettingsPage')
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={['/settings/notification']}>
         <NotificationSettingsPage />
       </MemoryRouter>,
     )
@@ -56,7 +56,7 @@ describe('NotificationSettingsPage', () => {
     setupMocks()
     const { NotificationSettingsPage } = await import('./NotificationSettingsPage')
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={['/settings/notification']}>
         <NotificationSettingsPage />
       </MemoryRouter>,
     )
@@ -68,12 +68,36 @@ describe('NotificationSettingsPage', () => {
     const { NotificationSettingsPage } = await import('./NotificationSettingsPage')
     const user = userEvent.setup()
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={['/settings/notification']}>
         <NotificationSettingsPage />
       </MemoryRouter>,
     )
     await user.click(screen.getByLabelText('点赞通知开关'))
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY)
     expect(raw).toContain('"notifyLikeEnabled":false')
+  })
+
+  it('点击账号与密码导航到 /settings/account 并显示占位内容', async () => {
+    setupMocks()
+    const { NotificationSettingsPage } = await import('./NotificationSettingsPage')
+    const user = userEvent.setup()
+    render(
+      <MemoryRouter initialEntries={['/settings/notification']}>
+        <NotificationSettingsPage />
+      </MemoryRouter>,
+    )
+    await user.click(screen.getByText('账号与密码'))
+    expect(screen.getByText('账号与密码设置将在后续版本中上线。')).toBeInTheDocument()
+  })
+
+  it('直接访问 /settings/account 时账户 tab 活跃且占位内容可见', async () => {
+    setupMocks()
+    const { NotificationSettingsPage } = await import('./NotificationSettingsPage')
+    render(
+      <MemoryRouter initialEntries={['/settings/account']}>
+        <NotificationSettingsPage />
+      </MemoryRouter>,
+    )
+    expect(screen.getByText('账号与密码设置将在后续版本中上线。')).toBeInTheDocument()
   })
 })

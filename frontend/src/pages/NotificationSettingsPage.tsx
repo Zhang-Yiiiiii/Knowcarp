@@ -1,14 +1,16 @@
 // 通知设置页面：左侧导航（账号与密码 / 消息）+ 中间内容 + 右侧常见问题。
 // 三列独立卡片布局。
 
-import { useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useSettings } from '../features/settings/useSettings'
 
 type SettingsTab = 'account' | 'notif'
 
 export function NotificationSettingsPage() {
   const { settings, updateSettings } = useSettings()
-  const [activeTab, setActiveTab] = useState<SettingsTab>('notif')
+  const location = useLocation()
+  const navigate = useNavigate()
+  const activeTab: SettingsTab = location.pathname === '/settings/account' ? 'account' : 'notif'
 
   return (
     <section className="page" aria-label="通知设置">
@@ -20,14 +22,14 @@ export function NotificationSettingsPage() {
             <button
               className={`settings-nav-item${activeTab === 'account' ? ' settings-nav-item--active' : ''}`}
               type="button"
-              onClick={() => setActiveTab('account')}
+              onClick={() => navigate('/settings/account')}
             >
               账号与密码
             </button>
             <button
               className={`settings-nav-item${activeTab === 'notif' ? ' settings-nav-item--active' : ''}`}
               type="button"
-              onClick={() => setActiveTab('notif')}
+              onClick={() => navigate('/settings/notification')}
             >
               消息
             </button>
