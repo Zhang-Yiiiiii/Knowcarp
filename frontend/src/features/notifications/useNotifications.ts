@@ -37,7 +37,7 @@ export function useNotifications() {
     }
   }, [isAuthenticated, settings.apiBaseUrl])
 
-  // 每 10 秒轮询未读计数，变化时自动刷新列表
+  // 每 1 秒轮询未读计数，变化时自动刷新列表
   // 全部已读操作进行中时跳过，避免乐观更新被后端旧数据覆盖
   useEffect(() => {
     if (!isAuthenticated || !settings.apiBaseUrl) return
