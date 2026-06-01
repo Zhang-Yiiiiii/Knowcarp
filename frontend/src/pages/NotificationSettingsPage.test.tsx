@@ -33,7 +33,6 @@ describe('NotificationSettingsPage', () => {
         <NotificationSettingsPage />
       </MemoryRouter>,
     )
-    expect(screen.getByText('设置')).toBeInTheDocument()
     expect(screen.getByText('账号与密码')).toBeInTheDocument()
     expect(screen.getByText('消息')).toBeInTheDocument()
     expect(screen.getByText('常见问题')).toBeInTheDocument()

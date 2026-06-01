@@ -363,6 +363,11 @@ button {
   animation: page-in 0.4s var(--ease-out) both;
 }
 
+/* 设置子页面（通知/账号）需要更宽的空间容纳三列布局 */
+.page:has(.settings-layout) {
+  max-width: 1100px;
+}
+
 .page-header {
   display: flex;
   align-items: flex-start;
@@ -5587,7 +5592,7 @@ button {
   display: flex;
   gap: 18px;
   width: 100%;
-  max-width: 960px;
+  max-width: 1100px;
   margin: 0 auto;
   padding: 30px 20px;
   min-height: 400px;
@@ -5610,18 +5615,10 @@ button {
 
 /* 左侧导航 */
 .settings-sidebar {
-  width: 156px;
+  width: 200px;
   flex-shrink: 0;
   padding: 8px 0;
   border-right: 1px solid var(--border);
-}
-
-.settings-sidebar-title {
-  font-size: 13px;
-  font-weight: 650;
-  color: var(--text);
-  padding: 8px 16px 10px;
-  margin-bottom: 0;
 }
 
 .settings-nav-item {
@@ -5656,7 +5653,7 @@ button {
 .settings-content {
   flex: 1;
   min-width: 0;
-  padding: 24px 28px;
+  padding: 12px 28px 24px;
 }
 
 .settings-content-header {
@@ -5722,14 +5719,14 @@ button {
 
 /* 右侧常见问题卡片 */
 .settings-faq {
-  width: 210px;
+  width: 286px;
   flex-shrink: 0;
   padding: 20px 18px;
 }
 
 .settings-faq-title {
-  font-size: 14px;
-  font-weight: 650;
+  font-size: 18px;
+  font-weight: 700;
   color: var(--text);
   margin: 0 0 14px;
 }
@@ -5781,7 +5778,6 @@ button {
     overflow-x: auto;
     padding: 4px;
   }
-  .settings-sidebar-title { display: none; }
   .settings-nav-item {
     white-space: nowrap;
     border-radius: 8px;

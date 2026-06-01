@@ -18,7 +18,6 @@ export function NotificationSettingsPage() {
         {/* 左侧设置卡片（导航 + 内容，中间竖线分隔） */}
         <div className="settings-card settings-main">
           <nav className="settings-sidebar">
-            <div className="settings-sidebar-title">设置</div>
             <button
               className={`settings-nav-item${activeTab === 'account' ? ' settings-nav-item--active' : ''}`}
               type="button"
