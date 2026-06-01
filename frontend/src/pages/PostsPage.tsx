@@ -99,8 +99,16 @@ export function PostsPage() {
     ? String(authUserId)
     : settings.userId
   const [searchParams] = useSearchParams()
-  // 聊天页贡献卡片发帖后会带 ?highlight=<postId> 新标签页跳来：默认切到「最新」流以便定位刚发的帖。
+  // 聊天页贡献卡片发帖后会带 ?highlight=<postId> 跳来：默认切到「最新」流以便定位。
   const highlightId = searchParams.get('highlight')
+  // 高亮效果仅持续 3 秒，到期后清理 URL 参数
+  useEffect(() => {
+    if (!highlightId) return
+    const timer = setTimeout(() => {
+      navigate('/posts', { replace: true })
+    }, 3000)
+    return () => clearTimeout(timer)
+  }, [highlightId, navigate])
   const [recommendationSort, setRecommendationSort] = useState<RecommendationSort>(
     highlightId ? 'latest' : 'recommended',
   )
