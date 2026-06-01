@@ -75,7 +75,7 @@ export function NotificationPage() {
     (id: number, isRead: boolean, postId?: string | null) => {
       if (!isRead) markAsRead(id)
       if (postId) {
-        navigate(`/posts?highlightId=${encodeURIComponent(postId)}`)
+        navigate(`/posts?highlight=${encodeURIComponent(postId)}`)
       }
     },
     [markAsRead, navigate],

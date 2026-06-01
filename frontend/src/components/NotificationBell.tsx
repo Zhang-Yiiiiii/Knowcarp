@@ -80,7 +80,7 @@ export function NotificationBell() {
       markAsRead(id)
       setIsOpen(false)
       if (postId) {
-        navigate(`/posts?highlightId=${encodeURIComponent(postId)}`)
+        navigate(`/posts?highlight=${encodeURIComponent(postId)}`)
       }
     },
     [markAsRead, navigate],
