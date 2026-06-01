@@ -85,8 +85,9 @@ def mark_read(
 
 @router.post("/read-all", response_model=ReadStatusResponse)
 def mark_all_read(
+    type: str | None = Query(default=None, pattern="^(like|collect|comment|system)$"),
     current_user: UserRow = Depends(get_current_user),
 ) -> ReadStatusResponse:
-    """标记当前用户所有通知已读。"""
-    notification_store.mark_all_read(current_user.id)
+    """标记当前用户所有通知已读，可选按类型过滤。"""
+    notification_store.mark_all_read(current_user.id, type_filter=type)
     return ReadStatusResponse(ok=True)

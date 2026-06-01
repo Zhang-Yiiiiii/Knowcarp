@@ -61,13 +61,15 @@ export async function markNotificationRead(
   )
 }
 
-/** 标记全部通知已读。 */
+/** 标记全部通知已读，可选按类型过滤（用于关闭通知开关后清理历史未读）。 */
 export async function markAllNotificationsRead(
   baseUrl: string,
+  type?: string,
 ): Promise<void> {
+  const qs = type ? `?type=${encodeURIComponent(type)}` : ''
   await apiFetch<{ ok: boolean }>(
     baseUrl,
-    '/notifications/read-all',
+    `/notifications/read-all${qs}`,
     { method: 'POST', ...authHeaders() },
   )
 }

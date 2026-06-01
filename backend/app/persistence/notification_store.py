@@ -215,17 +215,26 @@ class NotificationStore:
             conn.commit()
             return cursor.rowcount > 0
 
-    def mark_all_read(self, user_id: int) -> int:
-        """标记所有通知已读，返回更新的条数。"""
+    def mark_all_read(self, user_id: int, *, type_filter: str | None = None) -> int:
+        """标记所有通知已读，可选按类型过滤，返回更新的条数。"""
         self._ensure_schema()
         with self._connect() as conn:
-            cursor = conn.execute(
-                """
-                UPDATE notifications SET is_read = 1
-                WHERE recipient_user_id = ? AND is_read = 0
-                """,
-                (user_id,),
-            )
+            if type_filter:
+                cursor = conn.execute(
+                    """
+                    UPDATE notifications SET is_read = 1
+                    WHERE recipient_user_id = ? AND is_read = 0 AND type = ?
+                    """,
+                    (user_id, type_filter),
+                )
+            else:
+                cursor = conn.execute(
+                    """
+                    UPDATE notifications SET is_read = 1
+                    WHERE recipient_user_id = ? AND is_read = 0
+                    """,
+                    (user_id,),
+                )
             conn.commit()
             return cursor.rowcount
 

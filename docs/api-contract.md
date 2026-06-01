@@ -475,7 +475,7 @@ data: {"detail":"错误信息"}
 
 `POST /notifications/read-all`
 
-全部已读。响应体：
+全部已读。可选查询参数 `type`（`like|collect|comment|system`）仅标记指定类型已读。响应体：
 
 ```json
 {"ok": true}

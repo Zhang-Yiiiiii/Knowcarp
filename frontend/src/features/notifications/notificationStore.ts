@@ -104,18 +104,27 @@ export async function markNotificationRead(
   } catch { /* 本地已更新，后端失败可容忍 */ }
 }
 
-/** 一键标记所有通知为已读。 */
-export async function markAllRead(apiBaseUrl: string): Promise<void> {
-  // 乐观更新
-  for (const item of notifications) {
-    item.is_read = true
+/** 一键标记所有通知为已读，可选按类型过滤。 */
+export async function markAllRead(apiBaseUrl: string, type?: string): Promise<void> {
+  // 乐观更新：指定 type 时只标记该类型为已读
+  if (type) {
+    for (const item of notifications) {
+      if (item.type === type) {
+        item.is_read = true
+      }
+    }
+    unreadCount = notifications.filter((n) => !n.is_read).length
+  } else {
+    for (const item of notifications) {
+      item.is_read = true
+    }
+    unreadCount = 0
   }
-  unreadCount = 0
   allReadInProgress = true
   notifyListeners()
   // 异步通知后端
   try {
-    await markAllNotificationsRead(apiBaseUrl)
+    await markAllNotificationsRead(apiBaseUrl, type)
   } catch { /* ignore */ }
   allReadInProgress = false
 }

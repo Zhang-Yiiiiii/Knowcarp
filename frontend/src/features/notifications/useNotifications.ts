@@ -1,4 +1,5 @@
-// 通知 Hook：封装 store 订阅，提供未读计数、已读标记和按偏好过滤。
+// 通知 Hook：封装 store 订阅，提供未读计数、已读标记和按偏好处理。
+// 关闭类型的通知仍显示在列表中但强制已读，确保不出现未读小红点。
 // 依赖 useAuth 获取认证状态，未登录时不拉取数据。
 
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
@@ -52,9 +53,9 @@ export function useNotifications() {
     return () => clearInterval(id)
   }, [isAuthenticated, settings.apiBaseUrl])
 
-  // 按通知偏好过滤：system 类型始终不过滤
-  const filteredNotifications = notifications.filter((n: NotificationItem) => {
-    switch (n.type) {
+  // 判断某类通知是否启用：system 类型始终启用
+  function isTypeEnabled(type: string): boolean {
+    switch (type) {
       case 'like':
         return settings.notifyLikeEnabled !== false
       case 'collect':
@@ -66,11 +67,19 @@ export function useNotifications() {
       default:
         return true
     }
+  }
+
+  // 关闭类型的通知仍显示在下拉列表中，但强制标记为已读状态，
+  // 确保不会出现未读小红点。开启之前的消息都视为已读。
+  const processedNotifications = notifications.map((n: NotificationItem) => {
+    if (!isTypeEnabled(n.type)) {
+      return { ...n, is_read: true }
+    }
+    return n
   })
 
-  // 未读计数基于过滤后的通知列表计算，遵循用户通知偏好设置。
-  // 当用户关闭某类通知时，该类未读消息不计入徽章数字。
-  const unreadCount = filteredNotifications.filter((n) => !n.is_read).length
+  // 未读计数基于处理后的通知列表计算，关闭类型不计入。
+  const unreadCount = processedNotifications.filter((n) => !n.is_read).length
 
   const markAsRead = useCallback(
     (id: number) => {
@@ -88,8 +97,8 @@ export function useNotifications() {
   }, [settings.apiBaseUrl])
 
   return {
-    /** 按偏好过滤后的通知列表 */
-    notifications: filteredNotifications,
+    /** 按偏好处理后的通知列表（关闭类型的通知仍显示但强制已读） */
+    notifications: processedNotifications,
     /** 未读数量 */
     unreadCount,
     /** 加载中 */

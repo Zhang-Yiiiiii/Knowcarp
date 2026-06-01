@@ -1,8 +1,18 @@
 // 通知设置页面：左侧导航（账号与密码 / 消息）+ 中间内容 + 右侧常见问题。
 // 三列独立卡片布局。
+// 当通知开关从关闭变为开启时，自动将该类型的历史未读消息标记为已读，
+// 避免开关开启后出现大量旧的未读小红点。
 
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useSettings } from '../features/settings/useSettings'
+import { markAllRead } from '../features/notifications/notificationStore'
+
+/** 通知设置 key 到后端通知类型的映射。 */
+const SETTING_TO_NOTIF_TYPE: Record<string, string> = {
+  notifyLikeEnabled: 'like',
+  notifyCollectEnabled: 'collect',
+  notifyCommentEnabled: 'comment',
+}
 
 type SettingsTab = 'account' | 'notif'
 
@@ -11,6 +21,17 @@ export function NotificationSettingsPage() {
   const location = useLocation()
   const navigate = useNavigate()
   const activeTab: SettingsTab = location.pathname === '/settings/account' ? 'account' : 'notif'
+
+  /** 切换通知开关，从关闭变为开启时标记该类通知全部已读。 */
+  function handleToggle(key: 'notifyLikeEnabled' | 'notifyCollectEnabled' | 'notifyCommentEnabled') {
+    const wasEnabled = settings[key]
+    updateSettings({ [key]: !wasEnabled })
+    if (!wasEnabled) {
+      // 从关闭变为开启：将该类型的历史未读通知全部标记为已读
+      const notifType = SETTING_TO_NOTIF_TYPE[key]
+      markAllRead(settings.apiBaseUrl, notifType)
+    }
+  }
 
   return (
     <section className="page" aria-label="通知设置">
@@ -55,9 +76,7 @@ export function NotificationSettingsPage() {
                       aria-checked={settings.notifyLikeEnabled}
                       data-checked={settings.notifyLikeEnabled}
                       aria-label="点赞通知开关"
-                      onClick={() =>
-                        updateSettings({ notifyLikeEnabled: !settings.notifyLikeEnabled })
-                      }
+                      onClick={() => handleToggle('notifyLikeEnabled')}
                     >
                       <span className="switch-knob" />
                     </button>
@@ -74,9 +93,7 @@ export function NotificationSettingsPage() {
                       aria-checked={settings.notifyCollectEnabled}
                       data-checked={settings.notifyCollectEnabled}
                       aria-label="收藏通知开关"
-                      onClick={() =>
-                        updateSettings({ notifyCollectEnabled: !settings.notifyCollectEnabled })
-                      }
+                      onClick={() => handleToggle('notifyCollectEnabled')}
                     >
                       <span className="switch-knob" />
                     </button>
@@ -93,9 +110,7 @@ export function NotificationSettingsPage() {
                       aria-checked={settings.notifyCommentEnabled}
                       data-checked={settings.notifyCommentEnabled}
                       aria-label="评论通知开关"
-                      onClick={() =>
-                        updateSettings({ notifyCommentEnabled: !settings.notifyCommentEnabled })
-                      }
+                      onClick={() => handleToggle('notifyCommentEnabled')}
                     >
                       <span className="switch-knob" />
                     </button>
