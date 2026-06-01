@@ -107,6 +107,9 @@ export async function apiFetch<T>(
           },
         }))
         if (retryResponse.ok) {
+          if (retryResponse.status === 204) {
+            return undefined as T
+          }
           return (await retryResponse.json()) as T
         }
       }
