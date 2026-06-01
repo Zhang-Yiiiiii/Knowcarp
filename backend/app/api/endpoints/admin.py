@@ -20,7 +20,6 @@ from app.api.dependencies import (
     get_post_review_store,
     get_post_store,
 )
-from app.auth.admin import verify_admin
 from app.auth.jwt import create_access_token
 from app.auth.rate_limit import login_limiter
 from app.config import settings
