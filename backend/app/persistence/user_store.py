@@ -7,7 +7,7 @@ Public API unchanged — callers continue to use UserRow with the same fields.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from sqlite3 import Connection, connect
+from sqlite3 import Connection, IntegrityError, connect
 from typing import Optional
 
 from app.auth.password import hash_password
@@ -132,10 +132,12 @@ class UserStore:
         email: str = "",
         role: str = "user",
     ) -> UserRow:
+        """原子创建用户：users + user_profile 在同一事务内完成。"""
         self._ensure_schema()
         hashed = hash_password(password)
         with self._connect() as conn:
             try:
+                conn.execute("BEGIN IMMEDIATE")
                 cur = conn.execute(
                     "INSERT INTO users (username, password, role) VALUES (?, ?, ?)",
                     (username, hashed, role),
@@ -146,7 +148,8 @@ class UserStore:
                     (user_id, display_name or username),
                 )
                 conn.commit()
-            except Exception:
+            except IntegrityError:
+                conn.rollback()
                 raise ValueError(f"Username '{username}' already exists")
             return self._get_by_id(conn, user_id)
 
@@ -182,7 +185,13 @@ class UserStore:
             return self._row_to_user(row) if row else None
 
     def update(self, user_id: int, **kwargs: object) -> bool:
-        """Update user fields. Allowed: display_name, email, avatar, bio, role, status, password."""
+        """原子更新用户字段。Allowed: display_name, email, avatar, bio, role, status, password。
+
+        email 字段已废弃，传入后会记录日志但不会持久化。
+        """
+        import logging
+        _logger = logging.getLogger(__name__)
+
         self._ensure_schema()
         allowed_user = {"role", "status"}
         allowed_profile = {"display_name", "email", "avatar", "bio"}
@@ -199,7 +208,8 @@ class UserStore:
                 if k == "display_name":
                     profile_updates["nickname"] = v
                 elif k == "email":
-                    continue  # email deprecated, silently drop
+                    _logger.warning("email field is deprecated and will be ignored for user_id=%s", user_id)
+                    continue
                 elif k == "avatar":
                     profile_updates["avatar"] = v
                 elif k == "bio":
@@ -212,25 +222,30 @@ class UserStore:
             return False
 
         with self._connect() as conn:
-            affected = 0
-            if user_updates:
-                set_u = ", ".join(f"{k} = ?" for k in user_updates)
-                vals_u = list(user_updates.values()) + [user_id]
-                cur = conn.execute(
-                    f"UPDATE users SET {set_u}, updated_at = datetime('now','localtime') WHERE user_id = ?",
-                    vals_u,
-                )
-                affected += cur.rowcount
-            if profile_updates:
-                set_p = ", ".join(f"{k} = ?" for k in profile_updates)
-                vals_p = list(profile_updates.values()) + [user_id]
-                cur = conn.execute(
-                    f"UPDATE user_profile SET {set_p}, updated_at = datetime('now','localtime') WHERE user_id = ?",
-                    vals_p,
-                )
-                affected += cur.rowcount
-            conn.commit()
-            return affected > 0
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                affected = 0
+                if user_updates:
+                    set_u = ", ".join(f"{k} = ?" for k in user_updates)
+                    vals_u = list(user_updates.values()) + [user_id]
+                    cur = conn.execute(
+                        f"UPDATE users SET {set_u}, updated_at = datetime('now','localtime') WHERE user_id = ?",
+                        vals_u,
+                    )
+                    affected += cur.rowcount
+                if profile_updates:
+                    set_p = ", ".join(f"{k} = ?" for k in profile_updates)
+                    vals_p = list(profile_updates.values()) + [user_id]
+                    cur = conn.execute(
+                        f"UPDATE user_profile SET {set_p}, updated_at = datetime('now','localtime') WHERE user_id = ?",
+                        vals_p,
+                    )
+                    affected += cur.rowcount
+                conn.commit()
+                return affected > 0
+            except Exception:
+                conn.rollback()
+                raise
 
     def list(
         self,

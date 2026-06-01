@@ -56,7 +56,7 @@ class NotificationStore:
                 title             TEXT NOT NULL,
                 content           TEXT NOT NULL,
                 is_read           INTEGER NOT NULL DEFAULT 0,
-                created_at        TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+                created_at        TEXT NOT NULL DEFAULT (datetime('now'))
             );
 
             CREATE INDEX IF NOT EXISTS idx_notif_recipient
@@ -94,16 +94,20 @@ class NotificationStore:
     ) -> int | None:
         """创建一条通知，返回通知 ID。
 
-        同 sender+post+type 的 like/collect 通知 24h 内去重（UPDATE created_at）。
+        同 sender+post+type 的 like/collect 通知 24h 内去重（仅更新 created_at，
+        不重置 is_read，避免已读通知复现）。
         comment 类型不去重（每条评论独立通知）。
+        去重检查和 INSERT 在同一连接内完成，避免 TOCTOU 竞态。
+        所有时间统一使用 UTC。
         """
 
         self._ensure_schema()
+        # 统一使用 UTC 时间戳
         now = datetime.now(UTC).isoformat()
 
-        # 非评论类型：检查 24h 内是否有同一 sender+post+type 的通知
-        if type != "comment" and post_id:
-            with self._connect() as conn:
+        with self._connect() as conn:
+            # 非评论类型：检查 24h 内是否有同一 sender+post+type 的通知
+            if type != "comment" and post_id:
                 existing = conn.execute(
                     """
                     SELECT id FROM notifications
@@ -111,21 +115,21 @@ class NotificationStore:
                       AND sender_user_id = ?
                       AND type = ?
                       AND post_id = ?
-                      AND created_at > datetime('now', '-24 hours', 'localtime')
+                      AND created_at > datetime('now', '-24 hours')
                     LIMIT 1
                     """,
                     (recipient_user_id, sender_user_id, type, post_id),
                 ).fetchone()
                 if existing is not None:
-                    # 更新时间戳，返回已有 ID
+                    # 仅更新 created_at，不重置 is_read
                     conn.execute(
-                        "UPDATE notifications SET created_at = ?, is_read = 0 WHERE id = ?",
+                        "UPDATE notifications SET created_at = ? WHERE id = ?",
                         (now, existing[0]),
                     )
                     conn.commit()
                     return existing[0]
 
-        with self._connect() as conn:
+            # 新建通知
             try:
                 cursor = conn.execute(
                     """

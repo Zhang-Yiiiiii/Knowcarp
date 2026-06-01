@@ -52,15 +52,18 @@ class CollectStore:
                 return False
 
     def uncollect(self, uid, pid):
+        self._ensure_schema()
         with self._connect() as conn:
             if conn.execute("DELETE FROM user_collect WHERE user_id=? AND post_id=?", (uid, pid)).rowcount > 0:
                 decr_post_collect(conn, pid); conn.commit()
 
     def is_collected(self, uid, pid):
+        self._ensure_schema()
         with self._connect() as conn:
             return conn.execute("SELECT 1 FROM user_collect WHERE user_id=? AND post_id=?", (uid, pid)).fetchone() is not None
 
     def get_collections(self, uid, page=1, page_size=20):
+        self._ensure_schema()
         off = (page-1) * page_size
         with self._connect() as conn:
             rows = conn.execute(

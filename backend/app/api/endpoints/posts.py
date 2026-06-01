@@ -113,8 +113,8 @@ def like_post(
     state = store.like_post(post_id, user_id=current_user.id)
     if state is None:
         raise HTTPException(status_code=404, detail="帖子不存在。")
-    # 首次点赞成功时创建通知（重复点赞不重复通知）
-    if state.liked_by_me:
+    # 仅在首次点赞时创建通知（重复点赞不重复通知）
+    if state.is_new_like:
         _try_notify_like(store, current_user, post_id)
     return _interaction_to_response(state)
 

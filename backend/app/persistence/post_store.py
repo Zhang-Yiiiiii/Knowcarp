@@ -40,6 +40,7 @@ class PostInteractionState:
     collect_count: int
     liked_by_me: bool
     collected_by_me: bool
+    is_new_like: bool = False  # 是否首次点赞（true=新插入，false=已存在/重复）
 
 
 @dataclass(frozen=True)
@@ -317,7 +318,11 @@ class PostStore:
         return int(row["user_id"]) if row["user_id"] is not None else None
 
     def like_post(self, post_id: str, *, user_id: int) -> PostInteractionState | None:
-        """Like one post for a user and return the latest counters."""
+        """Like one post for a user and return the latest counters.
+
+        is_new_like 标记本次是否为首次点赞（INSERT OR IGNORE 的 rowcount > 0），
+        供端点层决定是否创建通知。
+        """
 
         self._ensure_schema()
         now = datetime.now(UTC).isoformat()
@@ -331,7 +336,8 @@ class PostStore:
                 """,
                 (post_id, user_id, now),
             )
-            if cursor.rowcount:
+            is_new = cursor.rowcount > 0
+            if is_new:
                 connection.execute(
                     """
                     UPDATE posts
@@ -340,7 +346,7 @@ class PostStore:
                     """,
                     (post_id,),
                 )
-            return self._interaction_state(connection, post_id, user_id)
+            return self._interaction_state(connection, post_id, user_id, is_new_like=is_new)
 
     def unlike_post(self, post_id: str, *, user_id: int) -> PostInteractionState | None:
         """Remove one user's like and return the latest counters."""
@@ -654,7 +660,7 @@ class PostStore:
 
                 CREATE TABLE IF NOT EXISTS comment_likes (
                     id         INTEGER PRIMARY KEY AUTOINCREMENT,
-                    user_id    TEXT NOT NULL,
+                    user_id    INTEGER NOT NULL,
                     comment_id TEXT NOT NULL,
                     created_at TEXT NOT NULL,
                     FOREIGN KEY(comment_id)
@@ -867,6 +873,25 @@ class PostStore:
         ]:
             connection.execute(idx_sql)
 
+        # user_collect 表（v2 新增）：post_store 查询侧 LEFT JOIN 依赖此表
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS user_collect (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id    INTEGER NOT NULL REFERENCES users(user_id),
+                post_id    TEXT NOT NULL REFERENCES posts(post_id),
+                created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+            )
+            """
+        )
+        connection.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_collect_uid_pid"
+            " ON user_collect(user_id, post_id)"
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_collect_pid ON user_collect(post_id)"
+        )
+
     def _ensure_post_comment_featured_column(self, connection: Connection) -> None:
         """为旧库的 post_comments 表补齐精选评论标记列。"""
 
@@ -880,11 +905,28 @@ class PostStore:
             )
 
     def _migrate_likes_user_id_to_integer(self, connection: Connection) -> None:
-        """将 post_likes 和 comment_likes 的 user_id 列从 TEXT 迁移为 INTEGER。"""
+        """将 post_likes 和 comment_likes 的 user_id 列从 TEXT 迁移为 INTEGER。
+
+        非数字 user_id（如旧游客 ID "web-1"）会记录警告后被丢弃，
+        因为新 schema 要求 user_id 为 INTEGER。
+        """
+        import logging
+        _logger = logging.getLogger(__name__)
+
         # post_likes
         info = connection.execute("PRAGMA table_info(post_likes)").fetchall()
         cols = {str(r["name"]): str(r["type"]).upper() for r in info}
         if "TEXT" in cols.get("user_id", ""):
+            # 统计将被丢弃的非数字 user_id 行数
+            dropped = connection.execute(
+                "SELECT COUNT(*) FROM post_likes"
+                " WHERE typeof(user_id)='text' AND user_id NOT GLOB '[0-9]*'"
+            ).fetchone()[0]
+            if dropped > 0:
+                _logger.warning(
+                    "迁移 post_likes.user_id TEXT→INTEGER：%d 条非数字旧 ID 将被丢弃",
+                    dropped,
+                )
             connection.executescript("""
                 CREATE TABLE post_likes_new (
                     post_id TEXT NOT NULL, user_id INTEGER NOT NULL,
@@ -903,6 +945,15 @@ class PostStore:
         info = connection.execute("PRAGMA table_info(comment_likes)").fetchall()
         cols = {str(r["name"]): str(r["type"]).upper() for r in info}
         if "TEXT" in cols.get("user_id", ""):
+            dropped = connection.execute(
+                "SELECT COUNT(*) FROM comment_likes"
+                " WHERE typeof(user_id)='text' AND user_id NOT GLOB '[0-9]*'"
+            ).fetchone()[0]
+            if dropped > 0:
+                _logger.warning(
+                    "迁移 comment_likes.user_id TEXT→INTEGER：%d 条非数字旧 ID 将被丢弃",
+                    dropped,
+                )
             connection.executescript("""
                 CREATE TABLE comment_likes_new (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1114,7 +1165,8 @@ class PostStore:
         return row is not None
 
     def _interaction_state(
-        self, connection: Connection, post_id: str, user_id: int
+        self, connection: Connection, post_id: str, user_id: int,
+        is_new_like: bool = False,
     ) -> PostInteractionState:
         """Read counters and liked state for one post/user pair."""
 
@@ -1146,6 +1198,7 @@ class PostStore:
             collect_count=int(row["collect_count"]),
             liked_by_me=bool(row["liked_by_me"]),
             collected_by_me=bool(row["collected_by_me"]),
+            is_new_like=is_new_like,
         )
 
     def mark_comments_featured(
