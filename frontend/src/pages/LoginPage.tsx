@@ -52,16 +52,9 @@ export function LoginPage({ adminRedirect = false }: { adminRedirect?: boolean }
     setLoading(true)
     try {
       if (adminRedirect) {
-        // 管理员登录走独立接口 POST /admin/login
         const baseUrl = settings.apiBaseUrl
         const resp = await adminLoginApi(baseUrl, username.trim(), password)
-        const payload = JSON.parse(atob(resp.access_token.split('.')[1]))
-        setAuth(resp.access_token, {
-          id: parseInt(payload.sub) || 0,
-          username: payload.username || username.trim(),
-          displayName: '管理员',
-          avatar: '', role: 'admin', createdAt: '',
-        })
+        setAuth(resp.access_token, resp.refresh_token, resp.user)
       } else {
         await login(username.trim(), password)
       }

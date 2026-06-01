@@ -35,7 +35,7 @@ export function useAuth() {
     /** 登录：调用后端 → 存入 store */
     login: useCallback(async (username: string, password: string) => {
       const res = await loginApi(settings.apiBaseUrl, username, password)
-      doLogin(res.access_token, res.user)
+      doLogin(res.access_token, res.refresh_token, res.user)
     }, [settings.apiBaseUrl]),
 
     /** 注册：调用后端 → 自动登录 */
@@ -43,7 +43,7 @@ export function useAuth() {
       username: string, password: string, displayName?: string,
     ) => {
       const res = await registerApi(settings.apiBaseUrl, username, password, displayName)
-      doLogin(res.access_token, res.user)
+      doLogin(res.access_token, res.refresh_token, res.user)
     }, [settings.apiBaseUrl]),
 
     logout: useCallback(() => {

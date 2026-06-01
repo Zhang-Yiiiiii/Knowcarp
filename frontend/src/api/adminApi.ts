@@ -10,11 +10,28 @@ import type {
   ReviewCandidateListResponse,
 } from '../features/admin/types'
 import { ApiError, apiFetch } from './client'
+import type { User } from '../features/auth/authStore'
 import { getToken } from '../features/auth/authStore'
 
-interface AdminLoginResponse {
+interface RawAdminLoginResponse {
   access_token: string
   token_type: string
+  refresh_token: string
+  user: {
+    id: number
+    username: string
+    display_name: string
+    avatar: string
+    role: 'user' | 'admin'
+    created_at: string
+  }
+}
+
+export interface AdminLoginResponse {
+  access_token: string
+  token_type: string
+  refresh_token: string
+  user: User
 }
 
 /** POST /admin/login — 管理员专用登录，不走用户 /auth/login */
@@ -23,10 +40,23 @@ export async function adminLoginApi(
   username: string,
   password: string,
 ): Promise<AdminLoginResponse> {
-  return apiFetch<AdminLoginResponse>(baseUrl, '/admin/login', {
+  const raw = await apiFetch<RawAdminLoginResponse>(baseUrl, '/admin/login', {
     method: 'POST',
     body: JSON.stringify({ username, password }),
   })
+  return {
+    access_token: raw.access_token,
+    token_type: raw.token_type,
+    refresh_token: raw.refresh_token,
+    user: {
+      id: raw.user.id,
+      username: raw.user.username,
+      displayName: raw.user.display_name ?? '',
+      avatar: raw.user.avatar ?? '',
+      role: raw.user.role,
+      createdAt: raw.user.created_at ?? '',
+    },
+  }
 }
 
 function authHeaders(): Record<string, string> {
