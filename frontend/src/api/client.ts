@@ -1,6 +1,46 @@
 // 统一的后端请求封装：拼接地址、设置 JSON 头、解析错误体。
 
-import { getToken, logout } from '../features/auth/authStore'
+import { getToken, getRefreshToken, login, logout } from '../features/auth/authStore'
+
+let refreshPromise: Promise<string | null> | null = null
+
+async function tryRefreshToken(baseUrl: string): Promise<string | null> {
+  const refreshToken = getRefreshToken()
+  if (!refreshToken) return null
+
+  // Dedup concurrent refresh attempts
+  if (refreshPromise) return refreshPromise
+
+  refreshPromise = (async () => {
+    try {
+      const res = await fetch(`${baseUrl}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      })
+      if (!res.ok) return null
+      const body = await res.json() as { access_token: string }
+      return body.access_token ?? null
+    } catch {
+      return null
+    } finally {
+      refreshPromise = null
+    }
+  })()
+
+  return refreshPromise
+}
+
+function loadAuthStateForRefresh(): { user: { id: number; username: string; displayName: string; avatar: string; role: string; createdAt: string }; refreshToken: string | null } | null {
+  try {
+    const raw = localStorage.getItem('knowcarp.auth')
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (parsed.user) return parsed
+    }
+  } catch { /* ignore */ }
+  return null
+}
 
 /** 认证失效时清掉 token，AuthGuard 会自动把用户踢回 /login。
  *  - 401：token 过期/无效，认证层失效，一律登出。
@@ -51,6 +91,26 @@ export async function apiFetch<T>(
   }
 
   if (!response.ok) {
+    if (response.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/admin/login')) {
+      const newToken = await tryRefreshToken(baseUrl)
+      if (newToken) {
+        const stored = loadAuthStateForRefresh()
+        if (stored?.user) {
+          login(newToken, stored.refreshToken ?? '', stored.user)
+        }
+        // Retry the original request with the new token
+        const retryResponse = await fetch(url, withRequestHeaders({
+          ...init,
+          headers: {
+            ...(init?.headers as Record<string, string> ?? {}),
+            Authorization: `Bearer ${newToken}`,
+          },
+        }))
+        if (retryResponse.ok) {
+          return (await retryResponse.json()) as T
+        }
+      }
+    }
     handleAuthFailure(path, response.status)
     throw new ApiError(response.status, await extractErrorDetail(response))
   }
