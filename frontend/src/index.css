@@ -5586,6 +5586,7 @@ button {
 .settings-layout {
   display: flex;
   gap: 18px;
+  width: 100%;
   max-width: 960px;
   margin: 0 auto;
   padding: 30px 20px;
