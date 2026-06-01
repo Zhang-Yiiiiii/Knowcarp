@@ -10,6 +10,8 @@ import threading
 import time
 from collections import defaultdict
 
+from starlette.requests import Request
+
 MAX_ATTEMPTS = 5
 WINDOW_SECONDS = 15 * 60  # 15 minutes
 
@@ -51,3 +53,17 @@ class LoginRateLimiter:
 
 # Module-level singleton
 login_limiter = LoginRateLimiter()
+
+
+def get_client_ip(request: Request) -> str:
+    """Extract client IP from the request, honouring X-Forwarded-For.
+
+    Used by both /auth/login and /admin/login to derive a consistent
+    client identity for rate limiting.
+    """
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    if request.client is not None:
+        return request.client.host
+    return "unknown"
