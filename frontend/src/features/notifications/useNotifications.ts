@@ -68,7 +68,9 @@ export function useNotifications() {
     }
   })
 
-  const unreadCount = getCachedUnreadCount()
+  // 未读计数基于过滤后的通知列表计算，遵循用户通知偏好设置。
+  // 当用户关闭某类通知时，该类未读消息不计入徽章数字。
+  const unreadCount = filteredNotifications.filter((n) => !n.is_read).length
 
   const markAsRead = useCallback(
     (id: number) => {
