@@ -4121,7 +4121,6 @@ button {
   background: #fef2f2;
   border-color: #e5484d;
 }
-}
 
 .admin-cell-title {
   font-weight: 550;
@@ -4413,8 +4412,6 @@ button {
   background: var(--bg-hover);
   border-radius: 999px;
   margin-left: auto;
-}
-  border: 1px solid color-mix(in srgb, var(--brand) 25%, transparent);
 }
 
 .admin-sidebar-footer {

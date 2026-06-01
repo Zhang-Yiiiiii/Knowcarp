@@ -1,260 +1,395 @@
 # 消息通知功能开发计划
 
-为 KnowCarp（博学小鲤）新增类似知乎的消息提醒功能：顶部导航栏右侧增加消息铃铛图标，显示未读数量徽章，点击弹出消息下拉面板，同时构建独立的消息中心页面和通知偏好设置。
+为 KnowCarp（博学小鲤）实现完整的消息通知系统：后端数据库 + API + 前端 UI + 真实数据连通。
 
-当前阶段实现前端 UI（mock 数据），后端 API 和数据库后续补全。
+---
 
-## 路由设计
+## 关键架构决策
 
-| 路径 | 页面 | 说明 |
-|------|------|------|
-| `/notification` | `NotificationPage` | 消息中心（MainLayout 内） |
-| `/settings/notification` | `NotificationSettingsPage` | 通知偏好设置（MainLayout 内） |
+### 帖子互动接口需要先迁移到 JWT
 
-铃铛本身不注册到 `boards.tsx`（不属于主导航），通过 `/notification` 独立路由访问，参考 `/profile` 页面的模式。
+**现状问题**：`POST /posts/{post_id}/like`、`POST /posts/{post_id}/comments` 等帖子互动接口使用 `?user_id=...` 查询参数传递用户身份（未鉴权字符串），但通知系统需要真实的 INTEGER `users.user_id` 来：
+- 创建通知时写入 `sender_user_id`（谁触发了互动）
+- 查询帖子作者作为 `recipient_user_id`（通知发给谁）
+- 评论回复通知需要知道被回复评论的作者
 
-## 组件树
+**决策**：作为通知系统的前置任务，将以下帖子互动端点从 `?user_id=...` 迁移到 JWT `get_current_user`：
 
-```
-MainLayout
-  .app-header-actions
-    -> Admin button (已有)
-    -> UserMenu / Login (已有)
-    -> NotificationBell          <- 新增
-        state: { isOpen: boolean }
-        renders:
-          button.notif-bell-btn (40x40, 与 theme-toggle 一致)
-            BellIcon
-            span.notif-bell-badge (条件渲染, unreadCount > 0)
-          div.notif-bell-dropdown (条件渲染, isOpen)
-            div.notif-bell-dropdown-list (可滚动)
-              notif-bell-item x N
-            div.notif-bell-dropdown-footer
-              a -> /settings/notification (设置)
-              a -> /notification (查看全部)
+| 端点 | 当前模式 | 迁移后 |
+|------|---------|--------|
+| `POST /posts/{post_id}/like` | `user_id: str = Query(...)` | `current_user = Depends(get_current_user)` |
+| `DELETE /posts/{post_id}/like` | 同上 | 同上 |
+| `POST /posts/{post_id}/comments` | 同上 | 同上 |
+| `POST /posts/{post_id}/comments/{comment_id}/like` | 同上 | 同上 |
+| `DELETE /posts/{post_id}/comments/{comment_id}/like` | 同上 | 同上 |
 
-NotificationPage
-  state: { activeTab: NotificationType | 'all' }
-    section.notif-page
-      header.notif-page-header
-      div.notif-grid (双列布局)
-        section.notif-list-panel (左侧)
-          div.notif-tabs (全部/赞/收藏/评论)
-          div.notif-list (消息卡片列表)
-        aside.notif-side-stack (右侧)
-          推荐关注 placeholder (复用 PostsPage 同款)
+以下端点保持不变（游客可读，可选鉴权）：
+- `GET /posts/{post_id}` — `user_id` 改为 optional，用于 liked_by_me 判断
+- `GET /posts/{post_id}/comments` — 同上
 
-NotificationSettingsPage
-    section.page
-      div.settings-layout (三列 flex, gap: 18px)
-        div.settings-card.settings-main (左侧白色卡片: 导航+内容)
-          nav.settings-sidebar (156px, border-right 竖线分隔)
-            div.settings-sidebar-title ("设置")
-            button.settings-nav-item ("账号与密码")
-            button.settings-nav-item--active ("消息")
-          div.settings-content (flex 自适应, padding: 24px 28px)
-            settings-content-header
-            settings-row: 点赞/收藏/评论通知开关
-        aside.settings-card.settings-faq (右侧独立白色卡片, 210px)
-          常见问题列表
-```
+`POST /posts`（发帖）和 `DELETE /posts/{post_id}`（删帖）也迁移到 JWT。
 
-## 数据类型
+### comment_id 类型
 
-```typescript
-type NotificationType = 'like' | 'collect' | 'comment' | 'system'
+现有 `post_comments.comment_id` 是 TEXT（格式 `comment-<uuid>`），不是 INTEGER。通知表的 `comment_id` 列使用 TEXT 与之匹配。
 
-interface Notification {
-  id: string
-  type: NotificationType
-  title: string
-  content: string
-  isRead: boolean
-  created_at: string          // ISO 8601
-  source_post_id?: string     // 可跳转到帖子，跳转路径: /posts?highlightId=<source_post_id>
-  source_user_name?: string   // 触发用户
-}
-```
+### 通知表不强依赖 users 外键
 
-`AppSettings` 扩展字段（默认均为 `true`）：
+`notifications` 表的 `recipient_user_id` 和 `sender_user_id` 使用 INTEGER 但不加 FOREIGN KEY 约束。原因：
+- 用户可能被删除（软删除），通知应保留
+- 旧游客数据迁移期间 sender 可能为 0（系统触发）
+- 通知是只增不改的日志表，不需要级联删除
 
-- `notifyLikeEnabled: boolean`
-- `notifyCollectEnabled: boolean`
-- `notifyCommentEnabled: boolean`
+### 互动钩子位置
 
-**注意**：`system` 类型没有偏好开关，始终显示且不可关闭。消息中心 tab 只列出 `全部 / 赞 / 收藏 / 评论`，系统通知出现在全部和各自所属类型中。
+通知创建钩子放在 **API 端点层**（endpoints/*.py），不在 store 层。store 只负责原子 CRUD，端点层负责编排（先完成互动 → 再创建通知）。这样：
+- 避免 store 间循环依赖
+- unlike/uncollect 不触发通知（只增不删）
+- 通知创建失败不影响主互动（日志警告，不抛异常）
 
-### 旧 localStorage 设置迁移
+---
 
-`settingsStore.ts` 的 `loadSettings()` 使用字段级白名单读取。新增字段必须在其中对缺失旧数据做兼容回填，否则旧用户（无新字段）加载设置会缺少 key：
+## 1. 数据库设计
 
-```typescript
-// 在 createDefaultSettings() 中添加默认值
-function createDefaultSettings(): AppSettings {
-  return {
-    // ... 现有字段 ...
-    notifyLikeEnabled: true,
-    notifyCollectEnabled: true,
-    notifyCommentEnabled: true,
-  }
-}
+### 1.1 新表：notifications
 
-// 在 loadSettings() 中做兼容读取
-const parsed = JSON.parse(raw)
-return {
-  // ... 现有字段 ...
-  notifyLikeEnabled: parsed.notifyLikeEnabled !== false,       // 缺失旧数据 → true
-  notifyCollectEnabled: parsed.notifyCollectEnabled !== false,
-  notifyCommentEnabled: parsed.notifyCommentEnabled !== false,
-}
-```
+| 列名 | 类型 | 约束 | 说明 |
+|------|------|------|------|
+| `id` | INTEGER | PK, AUTOINCREMENT | 通知唯一标识 |
+| `recipient_user_id` | INTEGER | NOT NULL | 接收通知的用户 |
+| `sender_user_id` | INTEGER | NOT NULL | 触发通知的用户（0 = 系统） |
+| `type` | TEXT | NOT NULL, CHECK(type IN ('like','collect','comment','system')) | 通知类型 |
+| `post_id` | TEXT | — | 关联帖子 ID（like/collect/comment 必填） |
+| `comment_id` | TEXT | — | 关联评论 ID（comment 类型选填） |
+| `title` | TEXT | NOT NULL | 通知标题 |
+| `content` | TEXT | NOT NULL | 通知正文摘要 |
+| `is_read` | INTEGER | NOT NULL, DEFAULT 0 | 0=未读, 1=已读 |
+| `created_at` | TEXT | NOT NULL, DEFAULT (datetime('now','localtime')) | 创建时间 |
 
-`!== false` 策略：只有明确存了 `false` 才关闭；旧数据缺失 key、`null`、`undefined`、或显式 `true` 均视为开启。
+索引：
+- `INDEX idx_notif_recipient ON notifications(recipient_user_id, created_at DESC)`
+- `INDEX idx_notif_recipient_unread ON notifications(recipient_user_id, is_read)`
 
-## 已读交互行为
+### 1.2 通知生成规则
 
-点击单条通知时：
+| 互动 | 触发端点 | recipient | sender | title 格式 |
+|------|---------|-----------|--------|-----------|
+| 点赞帖子 | `POST /posts/{id}/like` | 帖子作者 | 当前用户 | `{sender_nickname} 赞了你的帖子` |
+| 收藏帖子 | `POST /collect/{id}` | 帖子作者 | 当前用户 | `{sender_nickname} 收藏了你的帖子` |
+| 评论帖子 | `POST /posts/{id}/comments` (无 parent) | 帖子作者 | 当前用户 | `{sender_nickname} 评论了你的帖子` |
+| 回复评论 | `POST /posts/{id}/comments` (有 parent) | 被回复评论作者 | 当前用户 | `{sender_nickname} 回复了你的评论` |
 
-1. 将该通知标记为 `isRead = true`（`markNotificationRead(id)`）
-2. 如果 `source_post_id` 存在，跳转到 `/posts?highlightId=<source_post_id>`
-3. 下拉面板和消息中心的已读状态**共享同一 store**，一侧标已读后另一侧同步更新
+**约束**：
+- `sender_user_id == recipient_user_id` 时跳过（自己互动不通知）
+- 同一 sender 对同一 post 的同类型通知，24h 内 UPDATE created_at 而非 INSERT（去重）。评论通知例外：每条评论/回复独立通知
+- unlike / uncollect 不删除已生成的通知（通知是日志，只增不删）
+- system 类型由管理后台或系统自动生成
 
-下拉面板顶部有"全部已读"按钮（`markAllRead()`），一键标记所有通知为已读。徽章数字随之清零。
+---
 
-## 登录态
+## 2. 前置任务：帖子互动接口 JWT 迁移
 
-`NotificationBell` 仅在用户**已登录**时渲染（与 `UserMenu` 同条件）。游客不展示铃铛和 mock 私人消息，避免产品语义混淆。
+### 2.1 后端变更
 
-`MainLayout.tsx` 中的插入位置：
+**`backend/app/persistence/post_store.py`**：
+- `post_likes` 表：`user_id` 从 TEXT 改为 INTEGER（需迁移脚本）
+- `comment_likes` 表：`user_id` 从 TEXT 改为 INTEGER（需迁移脚本）
+- `create_comment`：INSERT 语句补上 `user_id` 列
+- `PostCommentRecord`：新增 `author_user_id: int | None` 字段
+- `_row_to_comment`：填充 `author_user_id` 从 `post_comments.user_id`
+- `like_post` / `unlike_post`：参数 `user_id: str` → `user_id: int`
+- `like_comment` / `unlike_comment`：同上
+- `list_posts` / `get_post`：`user_id` 用于 liked_by_me 判断，保留 `str | None`（推荐/浏览链路继续传 visitor 字符串，不影响通知）
+- 新增公开方法 `get_post_author_user_id(post_id) -> int | None` 查询帖子作者（端点层调用）
+- 新增公开方法 `get_comment_author_user_id(comment_id) -> int | None` 查询评论作者（回复通知用）
 
-```tsx
-{isAuthenticated ? (
-  <>
-    <NotificationBell />
-    <UserMenu />
-  </>
-) : (
-  <button className="login-btn" onClick={() => navigate('/login')}>登录</button>
-)}
-```
+**`backend/app/persistence/collect_store.py`**：
+- `collect()` 方法返回 `bool`（True=新插入，False=已存在/重复收藏）。端点层只在 True 时创建通知，避免重复收藏刷通知
 
-## 状态管理
+**`backend/app/api/endpoints/posts.py`** — 仅以下端点迁移到 JWT（写操作）：
+- `like_post`、`unlike_post`：`user_id: str = Query(...)` → `current_user: UserRow = Depends(get_current_user)`
+- `create_post_comment`、`like_post_comment`、`unlike_post_comment`：同上
+- `create_post`、`delete_post`：同上
 
-通知数据通过 `useSyncExternalStore` + 内存状态管理，遵循 `settingsStore.ts` 的既有模式：
+以下端点**保留**现有 `?user_id=` 字符串模式（读操作 / 行为埋点，不产生通知）：
+- `get_post_detail`：`user_id: str | None` 保留，仅用于 liked_by_me 判断（游客/登录均可用）
+- `list_post_comments`：`user_id: str | None` 保留，同上
+- `record_post_events`：`user_id: str` 保留，行为埋点继续接受 visitor ID
+- `/reco/recommendations`：`user_id: str | None` 保留，推荐流继续支持游客模式
 
-- `notificationStore.ts`：内存状态 + 监听器集合，暴露 `getNotificationsSnapshot`、`subscribeNotifications`、`markNotificationRead`、`markAllRead`
-- `useNotifications.ts`：封装 store，计算 `unreadCount`，按 `AppSettings` 中的通知偏好过滤类型（`system` 类型始终不过滤）
+**PostStore 双语义处理**：写操作（like/comment）的 `user_id` 是 INTEGER（来自 JWT），读操作（list_posts/get_post/推荐）的 `user_id` 仍为 `str | None`（游客字符串或登录用户 ID 字符串）。Store 内部对读路径已有 `_author_name_for_user` 兼容逻辑（尝试 int 解析 → 查 users 表 → 回退原始字符串），保持不变。
 
-当前阶段数据来源为 mock（`mockNotifications.ts`，25+ 条中文通知），后续切换为 API 调用时只需替换 store 初始化源。
+**数据迁移**（`scripts/migrate_post_likes_user_id.py` 或内联 SQL）：
+- `post_likes` 表中纯数字 `user_id` 转换 INTEGER，非数字行（游客历史数据）清理
+- `comment_likes` 同上
 
-## CSS 设计（`notif-*` 命名空间）
+### 2.2 前端变更
 
-沿用项目全局单 CSS 文件的惯例，在 `index.css` 末尾追加 `notif-*` 前缀类名：
+**`frontend/src/api/postsApi.ts`**：
+- `setPostLiked`：移除 `userId` 参数和 `?user_id=` 查询串，改用 `Authorization: Bearer <token>` header
+- `createPostComment`：同上
+- `setPostCommentLiked`：同上
+- `createPost`、`deletePost`：同上
+- `fetchPostComments`：`userId` 改为可选 token header（传 token 则服务端用 `get_optional_user` 返回 liked_by_me）
+- `trackPostEvents`：保留 `userId` 参数（行为埋点继续支持 visitor ID，不迁移到 JWT）
+- 新增 `getToken` import 从 `authStore`
 
-| 类名 | 用途 |
-|------|------|
-| `.notif-bell` | 铃铛+下拉面板的相对定位容器 |
-| `.notif-bell-btn` | 铃铛按钮（40x40，grid 居中，与 theme-toggle 一致） |
-| `.notif-bell-badge` | 红色数字徽章（绝对定位，右上角） |
-| `.notif-bell-dropdown` | 下拉面板（360px 宽，绝对定位） |
-| `.notif-bell-dropdown-list` | 消息列表区（可滚动） |
-| `.notif-bell-dropdown-footer` | 底部操作栏（设置 + 查看全部） |
-| `.notif-bell-item` / `.notif-bell-item--unread` | 单条消息行，未读带左侧品牌色指示条 |
-| `.notif-grid` | 消息中心双列网格（复用 posts 模式） |
-| `.notif-list-panel` | 左侧消息列表面板 |
-| `.notif-side-stack` | 右侧 sticky 侧边栏 |
-| `.notif-tabs` / `.notif-tab` / `.notif-tab--active` | 类型筛选标签 |
-| `.notif-card` / `.notif-card--unread` | 消息卡片 |
-| `.notif-type-icon` | 类型图标（赞/收藏/评论/系统） |
-| `.settings-layout` | 设置页三列 flex 布局（gap: 18px） |
-| `.settings-main` | 左侧主卡片（导航+内容合并，overflow: hidden） |
-| `.settings-sidebar` | 左侧导航栏（156px，border-right 竖线分隔） |
-| `.settings-nav-item` / `--active` | 导航项，选中态品牌色背景+左侧竖线 |
-| `.settings-content` | 中间内容区（flex: 1，padding: 24px 28px） |
-| `.settings-faq` | 右侧常见问题独立卡片（210px） |
+**调用方更新**（`PostsPage.tsx`、`PostActions.tsx`、`PostComments.tsx` 等）：
+- 写操作（点赞/评论/发帖/删帖）：移除 `userId` 参数传递，API 层自动附 token
+- 读操作（fetchPostComments、推荐、埋点）：保留现有 `userId` 传参逻辑不变
+- 保留 `effectiveUserId` 仅用于本地 UI 逻辑（如判断"我发布的"）
 
-响应式：960px 断点折叠为单列，下拉面板在窄屏限制 `max-width: calc(100vw - 32px)`；≤780px 隐藏 FAQ；≤640px 设置页折叠为上下布局。
+**未登录 UX 处理**（`PostsPage.tsx` + `PostActions.tsx`）：
+- **发布按钮**：未登录时文案改为"登录后发布"，点击跳转 `/login`（而非打开发布面板）
+- **点赞按钮**：未登录时点击 → `navigate('/login')`（不调 API），视觉上不禁用但拦截跳登录
+- **评论展开**：未登录时仍然可展开查看已有评论（读操作），但评论输入框显示"登录后参与讨论"并禁用提交
+- **收藏按钮**：同上（如当前已实现则保持一致，否则补上）
+- **新增前端测试**：验证未登录时点赞/发布/评论跳登录行为
 
-## 文件变更清单
+### 2.3 契约更新
 
-### 新建源文件（7 个）
+**`docs/api-contract.md`**：
+- 更新帖子互动接口：认证方式从 `?user_id=...` 改为 `Authorization: Bearer <token>`
+- 标记游客模式不再支持写操作
+
+---
+
+## 3. 后端通知系统实现
+
+### 3.1 新建文件
 
 | 文件 | 说明 |
 |------|------|
-| `frontend/src/features/notifications/types.ts` | 通知类型定义 |
-| `frontend/src/features/notifications/mockNotifications.ts` | Mock 数据生成 |
-| `frontend/src/features/notifications/notificationStore.ts` | 状态管理 |
-| `frontend/src/features/notifications/useNotifications.ts` | React Hook |
-| `frontend/src/components/NotificationBell.tsx` | 铃铛 + 下拉面板组件 |
-| `frontend/src/pages/NotificationPage.tsx` | 消息中心页面 |
-| `frontend/src/pages/NotificationSettingsPage.tsx` | 通知设置页面 |
+| `backend/app/persistence/notification_store.py` | 通知持久层 |
+| `backend/app/api/endpoints/notifications.py` | 通知 API 端点 |
+| `tests/test_notification_store.py` | notification_store 测试 |
+| `tests/test_notification_api.py` | 通知 API 测试 |
 
-### 新建测试文件（4 个）
-
-| 文件 | 说明 |
-|------|------|
-| `frontend/src/features/notifications/notificationStore.test.ts` | Store 单测：加载、已读标记、全部已读、未读计数 |
-| `frontend/src/components/NotificationBell.test.tsx` | 铃铛渲染、徽章数字、下拉打开/关闭、跳转链接 |
-| `frontend/src/pages/NotificationPage.test.tsx` | 路由渲染、类型筛选标签、消息列表展示 |
-| `frontend/src/pages/NotificationSettingsPage.test.tsx` | 设置页渲染、开关切换、偏好持久化 |
-
-### 修改文件（7 个）
+### 3.2 修改文件
 
 | 文件 | 变更 |
 |------|------|
-| `frontend/src/components/icons.tsx` | 新增 `BellIcon` SVG 组件 |
-| `frontend/src/layout/MainLayout.tsx` | `.app-header-actions` 插入 `<NotificationBell />`（仅登录态） |
-| `frontend/src/App.tsx` | 新增 `/notification`、`/settings/notification` 路由 |
-| `frontend/src/features/settings/types.ts` | `AppSettings` 新增通知偏好字段 |
-| `frontend/src/features/settings/settingsStore.ts` | 默认值扩展 + `loadSettings()` 旧数据兼容回填 |
-| `frontend/src/pages/SettingsPage.tsx` | 新增"通知设置"入口 |
-| `frontend/src/index.css` | 追加 `notif-*` + `settings-*` CSS 规则 |
+| `backend/app/api/routes.py` | 注册 notifications router |
+| `backend/app/models/schemas.py` | 新增通知 Pydantic 模型 |
+| `backend/app/api/endpoints/posts.py` | like/comment 成功后调用 notification_store 创建通知 |
+| `backend/app/api/endpoints/collect.py` | collect 成功后调用 notification_store 创建通知 |
+| `docs/api-contract.md` | 新增通知接口契约 |
 
-## 实现步骤
+### 3.3 notification_store.py
 
-1. 在 `icons.tsx` 新增 `BellIcon` SVG 组件
-2. 创建 `features/notifications/types.ts` 类型定义，同步扩展 `AppSettings`
-3. 创建 `features/notifications/mockNotifications.ts` mock 数据
-4. 创建 `features/notifications/notificationStore.ts` + `useNotifications.ts`（含 `markNotificationRead`、`markAllRead`）
-5. 更新 `features/settings/settingsStore.ts`：默认值 + `loadSettings()` 旧数据兼容回填（`parsed.field !== false` 策略）
-6. 构建 `NotificationBell.tsx` 组件（click-outside-to-close 参考 `UserMenu.tsx`），包含：
-   - 已登录才渲染
-   - 点击单条通知 → `markNotificationRead(id)` + 有 `source_post_id` 则跳转 `/posts?highlightId=<id>`
-   - 下拉面板"全部已读"按钮
-   - 徽章数字随已读状态实时更新
-7. 构建 `NotificationPage.tsx`（双列布局参考 `PostsPage.tsx`），包含：
-   - 类型筛选标签：全部 / 赞 / 收藏 / 评论（`system` 出现在全部中）
-   - 点击消息卡片 → `markNotificationRead(id)` + 跳转
-   - 已读状态与下拉面板共享同一 store
-8. 构建 `NotificationSettingsPage.tsx`（三列卡片布局，左侧导航+内容在同一白色卡片，右侧 FAQ 独立卡片）
-   - 左侧导航含"账号与密码"（占位）和"消息"
-   - 三条通知开关：点赞/收藏/评论，系统通知说明不可关闭
-9. 修改 `MainLayout.tsx`：仅登录态渲染 `<NotificationBell />`
-10. 修改 `App.tsx`：新增 `/notification`、`/settings/notification` 路由
-11. 修改 `SettingsPage.tsx`：新增"通知设置"入口
-12. 在 `index.css` 追加所有 `notif-*` + `settings-*` 规则
-13. 编写测试文件并运行 `npm run test`
+```python
+@dataclass(frozen=True)
+class NotificationRow:
+    id: int
+    recipient_user_id: int
+    sender_user_id: int
+    type: str  # 'like' | 'collect' | 'comment' | 'system'
+    post_id: str | None
+    comment_id: str | None
+    title: str
+    content: str
+    is_read: bool
+    created_at: str
 
-## 验证流程
+class NotificationStore:
+    def _ensure_schema(self)
+    def create(self, *, recipient_user_id, sender_user_id, type, post_id=None,
+               title, content, comment_id=None) -> int  # 返回通知 ID
+    def get_notifications(self, user_id, *, type_filter=None, page=1, page_size=20)
+        -> list[NotificationRow]
+    def get_unread_count(self, user_id) -> int
+    def mark_read(self, notification_id, user_id) -> bool    # False = 不存在或无权
+    def mark_all_read(self, user_id) -> int                  # 返回标记数量
 
-1. `cd frontend && npm run lint` — 类型与代码检查
-2. `cd frontend && npm run test` — 运行全部测试，确保：
-   - 通知 store：加载、已读标记、全部已读、未读计数正确
-   - 通知偏好：旧数据缺失字段回填 `true`，切换开关后持久化正确
-   - 铃铛组件：未登录不渲染，已登录显示徽章，下拉打开/关闭，已读点击跳转
-   - 消息中心：路由渲染，类型筛选，已读状态同步
-   - 设置页面：开关渲染与切换，旧 localStorage 兼容
-3. `cd frontend && npm run build` — 生产构建
-4. `cd frontend && npm run dev`，浏览器验证：
-   - 顶栏铃铛图标 + 红色徽章数字（仅登录态）
-   - 点击铃铛弹出下拉面板，消息列表可滚动
-   - 点击单条通知 → 标已读 + 徽章减 1 + 有原帖则跳转 `/posts?highlightId=...`
-   - 点击"全部已读" → 徽章清零
-   - 点击"设置"跳转 `/settings/notification`
-   - 点击"查看全部消息"跳转 `/notification`
-   - 消息中心页面：类型筛选标签 + 消息卡片列表 + 右侧推荐关注侧边栏
-   - 消息中心点击卡片 → 标已读状态与下拉面板同步
-   - 通知设置页面：左侧导航 + 三个 toggle 开关 + 右侧常见问题
-   - 开关关闭后下拉面板和消息中心均不展示对应类型通知
-   - 切换 dark/light 主题验证样式适配
-   - 清除 localStorage 模拟旧用户，验证默认全开
+notification_store = NotificationStore()
+```
+
+### 3.4 API 端点
+
+```
+GET    /notifications               # 通知列表（?type=like&page=1&page_size=20）
+GET    /notifications/unread-count  # 未读数量
+POST   /notifications/{id}/read     # 标记单条已读
+POST   /notifications/read-all      # 全部已读
+```
+
+全部需要 `Depends(get_current_user)`，操作范围仅限 `recipient_user_id == current_user.id`。
+
+### 3.5 互动钩子集成
+
+在端点层创建通知（伪代码）：
+
+```python
+# posts.py — like_post 成功后
+if state and state.liked_by_me:
+    try:
+        author_uid = store._get_post_author_user_id(post_id)
+        if author_uid and author_uid != current_user.id:
+            post = store.get_post(post_id, user_id=current_user.id)
+            sender_name = current_user.display_name or current_user.username
+            notification_store.create(
+                recipient_user_id=author_uid,
+                sender_user_id=current_user.id,
+                type='like',
+                post_id=post_id,
+                title=f'{sender_name} 赞了你的帖子',
+                content=f'"{post.title}"',
+            )
+    except Exception:
+        pass  # 通知创建失败不影响主互动
+```
+
+collect 端点同理。评论端点需额外查询被回复评论的作者（reply 场景）。
+
+---
+
+## 4. 前端实现
+
+### 4.1 新建文件
+
+| 文件 | 说明 |
+|------|------|
+| `frontend/src/api/notificationsApi.ts` | 通知 API 封装 |
+
+### 4.2 修改文件
+
+| 文件 | 变更 |
+|------|------|
+| `frontend/src/api/types.ts` | 新增 Notification 相关 TS 类型 |
+| `frontend/src/features/notifications/types.ts` | 与后端 schema 对齐 |
+| `frontend/src/features/notifications/notificationStore.ts` | 从 mock 数据切换到 API 调用 |
+| `frontend/src/features/notifications/useNotifications.ts` | 新增 loading/error/refresh；未登录返回空 |
+| `frontend/src/components/NotificationBell.tsx` | 接入真实数据 |
+| `frontend/src/pages/NotificationPage.tsx` | 接入真实数据 + loading/empty 状态 |
+| `frontend/src/pages/NotificationSettingsPage.tsx` | 修复开关 data-checked bug |
+| `frontend/src/pages/SettingsPage.tsx` | 新增"消息通知"入口；清理"一期暂无登录"旧文案 |
+| `frontend/src/test/setup.ts` | afterEach 添加 resetNotificationStore() |
+
+### 4.3 删除文件
+
+| 文件 | 原因 |
+|------|------|
+| `frontend/src/features/notifications/mockNotifications.ts` | 切换真实 API |
+| `frontend/notification-preview.html` | 独立预览，已废弃（已删除） |
+
+### 4.4 前端数据流
+
+```
+useNotifications()
+  ├─ 依赖 useAuth().isAuthenticated
+  ├─ 未登录 → 空列表，unreadCount = 0
+  ├─ 已登录 → GET /notifications (带 Authorization header)
+  ├─ unreadCount → GET /notifications/unread-count
+  ├─ markAsRead(id) → POST /notifications/{id}/read
+  └─ markAllRead() → POST /notifications/read-all
+```
+
+`notificationsApi.ts` 显式接收 `token: string` 参数，`useNotifications` 从 `useAuth` 取 token 传入。未登录时不发起请求。
+
+### 4.5 SettingsPage 更新
+
+- 新增"消息通知"入口行（`settings-field--row` + `ghost-button` 跳转 `/settings/notification`）
+- 清理"账户"卡片中"一期暂无登录功能"的旧文案
+
+---
+
+## 5. 测试
+
+### 5.1 后端
+
+| 文件 | 覆盖 |
+|------|------|
+| `tests/test_notification_store.py` | 建表自愈、创建通知、去重（24h 同 sender+post+type）、已读标记、全部已读、未读计数、分页 |
+| `tests/test_notification_api.py` | 未认证 401、GET 列表/过滤/分页、POST 标记已读（无权 404）、全部已读、unread-count |
+
+### 5.2 前端
+
+| 文件 | 覆盖 |
+|------|------|
+| `frontend/src/features/notifications/notificationStore.test.ts` | store 状态管理 |
+| `frontend/src/components/NotificationBell.test.tsx` | 铃铛渲染、徽章、下拉交互 |
+| `frontend/src/pages/NotificationPage.test.tsx` | 页面渲染、类型筛选、消息列表 |
+| `frontend/src/pages/NotificationSettingsPage.test.tsx` | 设置页渲染、开关切换、偏好持久化 |
+
+---
+
+## 6. 实施步骤
+
+### Phase 0：前置 — 帖子互动 JWT 迁移
+1. `post_store.py`：`post_likes.user_id` / `comment_likes.user_id` TEXT→INTEGER；`create_comment` 补 `user_id`；`PostCommentRecord` 加 `author_user_id`；新增公开方法 `get_post_author_user_id` / `get_comment_author_user_id`
+2. `collect_store.py`：`collect()` 返回 `bool`（True=新插入，False=重复），端点层做幂等判定
+3. `posts.py` 端点：写操作（like/comment/create/delete）迁移到 `get_current_user`；读操作和埋点（get_post/list_comments/post_events）保留 `?user_id=` 字符串模式
+4. `postsApi.ts`：写操作方法移除 `userId` 参数，改用 token header；埋点保留 visitor ID
+5. `PostsPage.tsx` / `PostActions.tsx`：未登录时点赞/评论/发布跳登录；发布按钮文案改为"登录后发布"
+6. 更新 `docs/api-contract.md` 帖子互动接口契约
+7. 编写未登录 UX 前端测试（点赞/评论/发布跳登录）
+8. 运行 `pytest` + `npm run test` 确认无回归
+
+### Phase 1：后端通知系统
+6. `notification_store.py`：建表 + CRUD + 去重逻辑
+7. `schemas.py`：通知 Pydantic 模型
+8. `notifications.py`：4 个 API 端点
+9. `routes.py`：注册 router
+10. 编写后端测试 `test_notification_store.py` + `test_notification_api.py`
+11. 更新 `docs/api-contract.md` 通知接口契约
+
+### Phase 2：互动钩子集成
+12. `posts.py` like 端点：创建通知
+13. `posts.py` comment 端点：创建通知（含 reply 场景查被回复者）
+14. `collect.py` collect 端点：创建通知
+15. 验证：点赞/收藏/评论后检查通知表
+
+### Phase 3：前端接入真实 API
+16. `notificationsApi.ts`：API 封装
+17. `api/types.ts`：通知类型定义
+18. `notificationStore.ts`：切换 API，删除 mock 依赖
+19. `useNotifications.ts`：loading/error/未登录跳过
+20. 删除 `mockNotifications.ts`
+
+### Phase 4：Bug 修复 + 功能补全
+21. `NotificationSettingsPage.tsx`：开关加 `data-checked`
+22. `SettingsPage.tsx`：新增消息通知入口 + 清理旧文案
+23. 4 个前端测试文件
+
+### Phase 5：验证闭环
+24. `pytest` — 后端全量测试
+25. `npm run lint` + `npm run test` + `npm run build` — 前端验证
+26. 启动前后端，浏览器验证完整通知链路
+
+---
+
+## 7. 验证清单
+
+- [ ] 点赞帖子 → 通知表出现记录（recipient=作者, sender=点赞者）
+- [ ] 收藏帖子 → 通知表出现记录
+- [ ] 评论帖子 → 通知表出现记录
+- [ ] 回复评论 → 通知表出现记录（recipient=被回复者）
+- [ ] 自己给自己点赞/评论 → 不生成通知
+- [ ] 24h 内重复点赞 → UPDATE 旧通知而非 INSERT
+- [ ] `GET /notifications` 分页+过滤正确
+- [ ] `GET /notifications/unread-count` 返回正确数字
+- [ ] `POST /notifications/{id}/read` 标记已读
+- [ ] `POST /notifications/read-all` 全部已读
+- [ ] 前端：登录后铃铛显示未读徽章
+- [ ] 前端：点击通知标已读 + 跳转帖子
+- [ ] 前端：全部已读 → 徽章清零
+- [ ] 前端：通知设置开关视觉反馈正常（data-checked 修复）
+- [ ] 前端：SettingsPage → 消息通知入口可跳转
+- [ ] 前端：未登录不显示铃铛，不请求通知 API
+- [ ] 前端：未登录时点赞按钮 → 跳转登录页
+- [ ] 前端：未登录时发布按钮显示"登录后发布" → 点击跳登录
+- [ ] 前端：未登录时评论展开可读，输入框禁用提示登录
+- [ ] 前端：dark/light 主题适配
+
+---
+
+## 进度追踪
+
+| 日期 | 进度 |
+|------|------|
+| 2026-05-31 | 计划制定。前端 UI/CSS/路由已就绪（mock 数据）。确定 Phase 0 前置迁移任务。 |
+| 2026-05-31 | **Phase 0 完成**。JWT 迁移。测试：后端 22/26（4 预存），前端 131/133。 |
+| 2026-05-31 | **Phase 1 完成**。通知后端：store + schemas + 4 个 API 端点 + 路由。测试 25/25。 |
+| 2026-05-31 | **Phase 2 完成**。互动钩子：like/collect/comment 端点创建通知。去重 + 回复通知。 |
+| 2026-05-31 | **Phase 3+4 完成**。前端 API 接入：notificationsApi.ts + store 切换 API + 组件更新 + 删除 mock + data-checked 修复 + SettingsPage 入口。TS 零错误，131/133 通过。 |
+| 2026-05-31 | **Phase 1 完成**。通知后端完成：notification_store.py（建表+CRUD+去重）、schemas.py（NotificationItem/List/UnreadCount）、notifications.py（4 个 API 端点）、routes.py 注册。测试：store 17/17 + API 8/8 = 25/25 通过。api-contract 新增通知接口文档。 |

@@ -9,21 +9,21 @@ import { SETTINGS_STORAGE_KEY, resetSettingsStore } from '../features/settings/s
 import { PostsPage } from './PostsPage'
 import * as clipboard from '../utils/clipboard'
 
-// Mock useAuth — not authenticated, fall back to settings.userId
+// Mock useAuth — authenticated user for write operation tests
 vi.mock('../features/auth/useAuth', () => ({
   useAuth: () => ({
-    userId: null,
-    isAuthenticated: false,
+    userId: 1,
+    isAuthenticated: true,
     isAdmin: false,
-    user: null,
-    token: null,
-    username: null,
-    displayName: '游客',
+    user: { id: 1, username: 'test', displayName: '测试用户', avatar: '', role: 'user' as const, createdAt: '2026-01-01' },
+    token: 'test-token',
+    username: 'test',
+    displayName: '测试用户',
     avatar: '',
     login: vi.fn(),
     register: vi.fn(),
     logout: vi.fn(),
-    getToken: () => null,
+    getToken: () => 'test-token',
   }),
 }))
 type FakePathResponse =

@@ -1,25 +1,59 @@
 // 通知 Hook：封装 store 订阅，提供未读计数、已读标记和按偏好过滤。
+// 依赖 useAuth 获取认证状态，未登录时不拉取数据。
 
-import { useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import {
+  getCachedUnreadCount,
+  getNotificationsError,
   getNotificationsSnapshot,
+  isAllReadInProgress,
+  isNotificationsLoading,
+  loadNotifications,
   markAllRead,
   markNotificationRead,
+  refreshUnreadCount,
   subscribeNotifications,
 } from './notificationStore'
+import { useAuth } from '../auth/useAuth'
 import { useSettings } from '../settings/useSettings'
-import type { Notification } from './types'
+import type { NotificationItem } from '../../api/types'
 
 export function useNotifications() {
   const notifications = useSyncExternalStore(
     subscribeNotifications,
     getNotificationsSnapshot,
   )
-
+  const { isAuthenticated } = useAuth()
   const { settings } = useSettings()
 
+  const loading = isNotificationsLoading()
+  const error = getNotificationsError()
+
+  // 登录后首次加载或 settings.apiBaseUrl 变化时拉取通知
+  useEffect(() => {
+    if (isAuthenticated && settings.apiBaseUrl) {
+      loadNotifications(settings.apiBaseUrl)
+    }
+  }, [isAuthenticated, settings.apiBaseUrl])
+
+  // 每 10 秒轮询未读计数，变化时自动刷新列表
+  // 全部已读操作进行中时跳过，避免乐观更新被后端旧数据覆盖
+  useEffect(() => {
+    if (!isAuthenticated || !settings.apiBaseUrl) return
+    const id = setInterval(async () => {
+      if (isAllReadInProgress()) return
+      const prev = getCachedUnreadCount()
+      await refreshUnreadCount(settings.apiBaseUrl)
+      const curr = getCachedUnreadCount()
+      if (curr !== prev) {
+        loadNotifications(settings.apiBaseUrl)
+      }
+    }, 1_000)
+    return () => clearInterval(id)
+  }, [isAuthenticated, settings.apiBaseUrl])
+
   // 按通知偏好过滤：system 类型始终不过滤
-  const filteredNotifications = notifications.filter((n) => {
+  const filteredNotifications = notifications.filter((n: NotificationItem) => {
     switch (n.type) {
       case 'like':
         return settings.notifyLikeEnabled !== false
@@ -34,21 +68,35 @@ export function useNotifications() {
     }
   })
 
-  const unreadCount = filteredNotifications.filter((n) => !n.isRead).length
+  const unreadCount = getCachedUnreadCount()
+
+  const markAsRead = useCallback(
+    (id: number) => {
+      if (settings.apiBaseUrl) {
+        markNotificationRead(settings.apiBaseUrl, id)
+      }
+    },
+    [settings.apiBaseUrl],
+  )
+
+  const markAllAsRead = useCallback(() => {
+    if (settings.apiBaseUrl) {
+      markAllRead(settings.apiBaseUrl)
+    }
+  }, [settings.apiBaseUrl])
 
   return {
     /** 按偏好过滤后的通知列表 */
     notifications: filteredNotifications,
-    /** 未读数量（按过滤后列表计算） */
+    /** 未读数量 */
     unreadCount,
+    /** 加载中 */
+    loading,
+    /** 错误信息 */
+    error,
     /** 标记单条为已读 */
-    markAsRead: (id: string) => markNotificationRead(id),
+    markAsRead,
     /** 全部标记为已读 */
-    markAllRead: () => markAllRead(),
-  } satisfies {
-    notifications: Notification[]
-    unreadCount: number
-    markAsRead: (id: string) => void
-    markAllRead: () => void
+    markAllAsRead,
   }
 }

@@ -635,3 +635,35 @@ class ShareListResponse(BaseModel):
     items: list[ShareItem]
     page: int
     page_size: int
+
+
+# ---- 通知 ----
+
+class NotificationItem(BaseModel):
+    """单条通知的公开表示。"""
+    id: int
+    type: str  # 'like' | 'collect' | 'comment' | 'system'
+    title: str
+    content: str
+    is_read: bool
+    created_at: str
+    post_id: str | None = None
+    sender_user_id: int
+    sender_name: str | None = None  # 触发用户昵称，端点层填充
+
+
+class NotificationListResponse(BaseModel):
+    """通知列表分页响应。"""
+    items: list[NotificationItem]
+    page: int
+    page_size: int
+
+
+class UnreadCountResponse(BaseModel):
+    """未读通知数量响应。"""
+    unread_count: int
+
+
+class ReadStatusResponse(BaseModel):
+    """标记已读操作响应。"""
+    ok: bool

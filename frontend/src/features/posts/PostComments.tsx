@@ -24,7 +24,7 @@ type CommentsState =
 
 interface PostCommentsProps {
   apiBaseUrl: string
-  userId: string
+  userId: string  // 读操作用 visitor ID（liked_by_me 判断），非写操作用户
   post: PostViewModel
   onCollapse: () => void
   onCommentCountChange: (postId: string, commentCount: number) => void
@@ -95,7 +95,7 @@ export function PostComments({
     }
     setIsSubmitting(true)
     try {
-      const next = await createPostComment(apiBaseUrl, post.postId, userId, { content })
+      const next = await createPostComment(apiBaseUrl, post.postId, { content })
       setState((current) => insertTopLevelComment(current, requestKey, next))
       onCommentCountChange(post.postId, next.post_comment_count ?? post.commentCount + 1)
       setDraft('')
@@ -115,7 +115,7 @@ export function PostComments({
     }
     setIsSubmitting(true)
     try {
-      const next = await createPostComment(apiBaseUrl, post.postId, userId, {
+      const next = await createPostComment(apiBaseUrl, post.postId, {
         content,
         parentCommentId: replyTarget.comment_id,
       })
@@ -133,7 +133,6 @@ export function PostComments({
       apiBaseUrl,
       post.postId,
       comment.comment_id,
-      userId,
       !comment.liked_by_me,
     )
     setState((current) => updateCommentLike(current, next.comment_id, next.like_count, next.liked_by_me))

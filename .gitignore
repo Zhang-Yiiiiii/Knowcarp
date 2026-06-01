@@ -58,5 +58,8 @@ CLAUDE.md
 CLAUDE.md
 AGENTS.md
 
+# ===== 前端依赖 =====
+node_modules/
+
 # ===== 临时产物（调研脚本 / 状态机图等，不入库）=====
 /tmp/

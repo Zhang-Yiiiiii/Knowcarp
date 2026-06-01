@@ -72,10 +72,10 @@ export function NotificationPage() {
       : notifications.filter((n) => n.type === activeTab)
 
   const handleCardClick = useCallback(
-    (id: string, isRead: boolean, sourcePostId?: string) => {
+    (id: number, isRead: boolean, postId?: string | null) => {
       if (!isRead) markAsRead(id)
-      if (sourcePostId) {
-        navigate(`/posts?highlightId=${encodeURIComponent(sourcePostId)}`)
+      if (postId) {
+        navigate(`/posts?highlightId=${encodeURIComponent(postId)}`)
       }
     },
     [markAsRead, navigate],
@@ -114,8 +114,8 @@ export function NotificationPage() {
               filtered.map((n) => (
                 <article
                   key={n.id}
-                  className={`notif-card${n.isRead ? '' : ' notif-card--unread'}`}
-                  onClick={() => handleCardClick(n.id, n.isRead, n.source_post_id)}
+                  className={`notif-card${n.is_read ? '' : ' notif-card--unread'}`}
+                  onClick={() => handleCardClick(n.id, n.is_read, n.post_id)}
                 >
                   <span className={`notif-type-icon ${n.type}`}>
                     <NotifTypeIcon type={n.type} />
@@ -125,7 +125,7 @@ export function NotificationPage() {
                     <div className="notif-card-content">{n.content}</div>
                     <div className="notif-card-meta">
                       <span className="notif-card-time">{formatRelativeTime(n.created_at)}</span>
-                      {n.source_post_id ? (
+                      {n.post_id ? (
                         <button className="notif-card-source" type="button" tabIndex={-1}>
                           查看原帖
                         </button>

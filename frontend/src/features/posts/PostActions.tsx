@@ -1,13 +1,15 @@
 // 帖子互动操作区：点赞落库、卡片内评论展开、转发复制列表链接。
+// 写操作需要认证：未登录时点赞跳转 /login，评论输入框禁用提示登录。
 
 import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { setPostLiked } from '../../api/postsApi'
+import { useAuth } from '../auth/useAuth'
 import { copyTextToClipboard } from '../../utils/clipboard'
 import type { PostViewModel } from './types'
 
 interface PostActionsProps {
   apiBaseUrl: string
-  userId: string
   post: PostViewModel
   showCollapse?: boolean
   onComment: (post: PostViewModel) => void
@@ -23,7 +25,6 @@ interface PostActionsProps {
 
 export function PostActions({
   apiBaseUrl,
-  userId,
   post,
   showCollapse = false,
   onComment,
@@ -31,6 +32,8 @@ export function PostActions({
   onCollapseFullText,
   onInteractionChange,
 }: PostActionsProps) {
+  const { isAuthenticated } = useAuth()
+  const navigate = useNavigate()
   const [isUpdating, setIsUpdating] = useState(false)
   const [shareMessage, setShareMessage] = useState('')
   const shareMessageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -55,12 +58,15 @@ export function PostActions({
   }
 
   const handleLike = async () => {
-    if (isUpdating) {
+    if (isUpdating) return
+    // 未登录：跳转登录页
+    if (!isAuthenticated) {
+      navigate('/login')
       return
     }
     setIsUpdating(true)
     try {
-      const next = await setPostLiked(apiBaseUrl, post.postId, userId, !post.likedByMe)
+      const next = await setPostLiked(apiBaseUrl, post.postId, !post.likedByMe)
       onInteractionChange?.({
         postId: next.post_id,
         likeCount: next.like_count,

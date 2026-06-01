@@ -58,7 +58,7 @@ function NotifTypeIcon({ type }: { type: string }) {
 }
 
 export function NotificationBell() {
-  const { notifications, unreadCount, markAsRead, markAllRead } = useNotifications()
+  const { notifications, unreadCount, markAsRead, markAllAsRead } = useNotifications()
   const [isOpen, setIsOpen] = useState(false)
   const bellRef = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
@@ -76,11 +76,11 @@ export function NotificationBell() {
   }, [isOpen])
 
   const handleItemClick = useCallback(
-    (id: string, sourcePostId?: string) => {
+    (id: number, postId?: string | null) => {
       markAsRead(id)
       setIsOpen(false)
-      if (sourcePostId) {
-        navigate(`/posts?highlightId=${encodeURIComponent(sourcePostId)}`)
+      if (postId) {
+        navigate(`/posts?highlightId=${encodeURIComponent(postId)}`)
       }
     },
     [markAsRead, navigate],
@@ -89,14 +89,14 @@ export function NotificationBell() {
   const handleMarkAllRead = useCallback(
     (e: React.MouseEvent) => {
       e.stopPropagation()
-      markAllRead()
+      markAllAsRead()
     },
-    [markAllRead],
+    [markAllAsRead],
   )
 
   // 下拉面板取最近未读+已读共 DROPDOWN_MAX 条
-  const unread = notifications.filter((n) => !n.isRead)
-  const read = notifications.filter((n) => n.isRead)
+  const unread = notifications.filter((n) => !n.is_read)
+  const read = notifications.filter((n) => n.is_read)
   const displayItems = [...unread, ...read].slice(0, DROPDOWN_MAX)
 
   return (
@@ -131,8 +131,8 @@ export function NotificationBell() {
               displayItems.map((n) => (
                 <div
                   key={n.id}
-                  className={`notif-bell-item${n.isRead ? '' : ' notif-bell-item--unread'}`}
-                  onClick={() => handleItemClick(n.id, n.source_post_id)}
+                  className={`notif-bell-item${n.is_read ? '' : ' notif-bell-item--unread'}`}
+                  onClick={() => handleItemClick(n.id, n.post_id)}
                 >
                   <span className={`notif-type-icon ${n.type}`}>
                     <NotifTypeIcon type={n.type} />

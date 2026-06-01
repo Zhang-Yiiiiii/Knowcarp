@@ -52,6 +52,7 @@ export function NotificationSettingsPage() {
                       className="switch"
                       role="switch"
                       aria-checked={settings.notifyLikeEnabled}
+                      data-checked={settings.notifyLikeEnabled}
                       aria-label="点赞通知开关"
                       onClick={() =>
                         updateSettings({ notifyLikeEnabled: !settings.notifyLikeEnabled })
@@ -70,6 +71,7 @@ export function NotificationSettingsPage() {
                       className="switch"
                       role="switch"
                       aria-checked={settings.notifyCollectEnabled}
+                      data-checked={settings.notifyCollectEnabled}
                       aria-label="收藏通知开关"
                       onClick={() =>
                         updateSettings({ notifyCollectEnabled: !settings.notifyCollectEnabled })
@@ -88,6 +90,7 @@ export function NotificationSettingsPage() {
                       className="switch"
                       role="switch"
                       aria-checked={settings.notifyCommentEnabled}
+                      data-checked={settings.notifyCommentEnabled}
                       aria-label="评论通知开关"
                       onClick={() =>
                         updateSettings({ notifyCommentEnabled: !settings.notifyCommentEnabled })

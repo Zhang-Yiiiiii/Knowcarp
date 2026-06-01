@@ -257,3 +257,30 @@ export interface PostCommentInteractionResponse {
   like_count: number
   liked_by_me: boolean
 }
+
+// ---- 通知 ----
+
+/** 单条通知。 */
+export interface NotificationItem {
+  id: number
+  type: 'like' | 'collect' | 'comment' | 'system'
+  title: string
+  content: string
+  is_read: boolean
+  created_at: string
+  post_id: string | null
+  sender_user_id: number
+  sender_name: string | null
+}
+
+/** 通知列表分页响应。 */
+export interface NotificationListResponse {
+  items: NotificationItem[]
+  page: number
+  page_size: number
+}
+
+/** 未读通知数量响应。 */
+export interface UnreadCountResponse {
+  unread_count: number
+}

@@ -58,6 +58,7 @@ class PostCommentRecord:
     replies: list["PostCommentRecord"]
     post_comment_count: int | None = None
     featured: bool = False
+    author_user_id: int | None = None  # 评论作者用户 ID（回复通知用）
 
 
 @dataclass(frozen=True)
@@ -209,7 +210,7 @@ class PostStore:
     def create_post(
         self,
         *,
-        user_id: str,
+        user_id: int,
         board: str,
         title: str,
         content: str,
@@ -217,14 +218,9 @@ class PostStore:
         """创建用户发布的帖子，并返回可直接给接口层使用的记录。"""
 
         self._ensure_schema()
-        safe_user_id = user_id.strip()
         post_id = f"post-{uuid4().hex[:16]}"
         now = datetime.now(UTC).isoformat()
-        # 尝试解析 INTEGER user_id（兼容旧 TEXT 格式）
-        try:
-            numeric_uid = int(safe_user_id)
-        except (ValueError, TypeError):
-            numeric_uid = None
+        author_name = self._author_name_for_user(str(user_id))
         with self._connect() as connection:
             connection.execute(
                 """
@@ -235,26 +231,25 @@ class PostStore:
                 """,
                 (
                     post_id,
-                    numeric_uid,
+                    user_id,
                     board.strip(),
                     title.strip(),
                     content.strip(),
-                    self._author_name_for_user(safe_user_id),
-                    safe_user_id,
+                    author_name,
+                    str(user_id),
                     now,
                 ),
             )
 
-        post = self.get_post(post_id, user_id=safe_user_id)
+        post = self.get_post(post_id, user_id=str(user_id))
         if post is None:
             raise RuntimeError("Created post could not be loaded.")
         return post
 
-    def delete_post(self, post_id: str, *, user_id: str) -> str:
+    def delete_post(self, post_id: str, *, user_id: int) -> str:
         """仅允许作者删除帖子；返回 deleted / forbidden / missing。"""
 
         self._ensure_schema()
-        safe_user_id = user_id.strip()
         with self._connect() as connection:
             row = connection.execute(
                 "SELECT author_user_id FROM posts WHERE post_id = ?",
@@ -263,12 +258,39 @@ class PostStore:
             if row is None:
                 return "missing"
             author_user_id = row["author_user_id"]
-            if author_user_id is None or str(author_user_id) != safe_user_id:
+            # author_user_id 存的是 TEXT，解析为 int 后比较
+            try:
+                author_uid = int(author_user_id) if author_user_id is not None else None
+            except (ValueError, TypeError):
+                author_uid = None
+            if author_uid is None or author_uid != user_id:
                 return "forbidden"
             connection.execute("DELETE FROM posts WHERE post_id = ?", (post_id,))
         return "deleted"
 
-    def like_post(self, post_id: str, *, user_id: str) -> PostInteractionState | None:
+    def get_post_author_user_id(self, post_id: str) -> int | None:
+        """查询帖子作者的用户 ID（端点层调用，用于通知）。"""
+        self._ensure_schema()
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT user_id FROM posts WHERE post_id = ?", (post_id,)
+            ).fetchone()
+        if row is None:
+            return None
+        return int(row["user_id"]) if row["user_id"] is not None else None
+
+    def get_comment_author_user_id(self, comment_id: str) -> int | None:
+        """查询评论作者的用户 ID（端点层调用，用于回复通知）。"""
+        self._ensure_schema()
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT user_id FROM post_comments WHERE comment_id = ?", (comment_id,)
+            ).fetchone()
+        if row is None:
+            return None
+        return int(row["user_id"]) if row["user_id"] is not None else None
+
+    def like_post(self, post_id: str, *, user_id: int) -> PostInteractionState | None:
         """Like one post for a user and return the latest counters."""
 
         self._ensure_schema()
@@ -294,7 +316,7 @@ class PostStore:
                 )
             return self._interaction_state(connection, post_id, user_id)
 
-    def unlike_post(self, post_id: str, *, user_id: str) -> PostInteractionState | None:
+    def unlike_post(self, post_id: str, *, user_id: int) -> PostInteractionState | None:
         """Remove one user's like and return the latest counters."""
 
         self._ensure_schema()
@@ -356,7 +378,7 @@ class PostStore:
         self,
         post_id: str,
         *,
-        user_id: str,
+        user_id: int,
         content: str,
         parent_comment_id: str | None = None,
     ) -> PostCommentRecord | None:
@@ -378,15 +400,16 @@ class PostStore:
             connection.execute(
                 """
                 INSERT INTO post_comments (
-                    comment_id, post_id, parent_comment_id, author_name,
+                    comment_id, post_id, user_id, parent_comment_id, author_name,
                     content, created_at, like_count
-                ) VALUES (?, ?, ?, ?, ?, ?, 0)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 0)
                 """,
                 (
                     comment_id,
                     post_id,
+                    user_id,
                     parent_comment_id,
-                    self._author_name_for_user(user_id),
+                    self._author_name_for_user(str(user_id)),
                     safe_content,
                     now,
                 ),
@@ -407,7 +430,7 @@ class PostStore:
             )
 
     def like_comment(
-        self, post_id: str, comment_id: str, *, user_id: str
+        self, post_id: str, comment_id: str, *, user_id: int
     ) -> PostCommentInteractionState | None:
         """Like one comment for a user and return latest counters."""
 
@@ -435,7 +458,7 @@ class PostStore:
             return self._comment_interaction_state(connection, comment_id, user_id)
 
     def unlike_comment(
-        self, post_id: str, comment_id: str, *, user_id: str
+        self, post_id: str, comment_id: str, *, user_id: int
     ) -> PostCommentInteractionState | None:
         """Remove one user's comment like and return latest counters."""
 
@@ -644,6 +667,7 @@ class PostStore:
             self._ensure_post_author_user_id_column(connection)
             self._ensure_post_comment_featured_column(connection)
             self._ensure_new_schema_columns(connection)
+            self._migrate_likes_user_id_to_integer(connection)
             seed_data = self._load_seed_data()
             inserted_post_ids = self._seed_posts(connection, seed_data.posts)
             self._seed_comments_for_posts(connection, inserted_post_ids, seed_data.comments)
@@ -828,6 +852,47 @@ class PostStore:
             connection.execute(
                 "ALTER TABLE post_comments ADD COLUMN featured INTEGER NOT NULL DEFAULT 0"
             )
+
+    def _migrate_likes_user_id_to_integer(self, connection: Connection) -> None:
+        """将 post_likes 和 comment_likes 的 user_id 列从 TEXT 迁移为 INTEGER。"""
+        # post_likes
+        info = connection.execute("PRAGMA table_info(post_likes)").fetchall()
+        cols = {str(r["name"]): str(r["type"]).upper() for r in info}
+        if "TEXT" in cols.get("user_id", ""):
+            connection.executescript("""
+                CREATE TABLE post_likes_new (
+                    post_id TEXT NOT NULL, user_id INTEGER NOT NULL,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY (post_id, user_id),
+                    FOREIGN KEY(post_id) REFERENCES posts(post_id) ON DELETE CASCADE
+                );
+                INSERT INTO post_likes_new (post_id, user_id, created_at)
+                    SELECT post_id, CAST(user_id AS INTEGER), created_at
+                    FROM post_likes
+                    WHERE typeof(user_id)='text' AND user_id GLOB '[0-9]*';
+                DROP TABLE post_likes;
+                ALTER TABLE post_likes_new RENAME TO post_likes;
+            """)
+        # comment_likes
+        info = connection.execute("PRAGMA table_info(comment_likes)").fetchall()
+        cols = {str(r["name"]): str(r["type"]).upper() for r in info}
+        if "TEXT" in cols.get("user_id", ""):
+            connection.executescript("""
+                CREATE TABLE comment_likes_new (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL, comment_id TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY(comment_id) REFERENCES post_comments(comment_id) ON DELETE CASCADE
+                );
+                INSERT INTO comment_likes_new (user_id, comment_id, created_at)
+                    SELECT CAST(user_id AS INTEGER), comment_id, created_at
+                    FROM comment_likes
+                    WHERE typeof(user_id)='text' AND user_id GLOB '[0-9]*';
+                DROP TABLE comment_likes;
+                ALTER TABLE comment_likes_new RENAME TO comment_likes;
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_clike_uid_cid
+                    ON comment_likes(user_id, comment_id);
+            """)
 
     def _seed_post_changed(
         self,
@@ -1023,7 +1088,7 @@ class PostStore:
         return row is not None
 
     def _interaction_state(
-        self, connection: Connection, post_id: str, user_id: str
+        self, connection: Connection, post_id: str, user_id: int
     ) -> PostInteractionState:
         """Read counters and liked state for one post/user pair."""
 
@@ -1076,7 +1141,8 @@ class PostStore:
 
         return f"""
             SELECT comments.comment_id, comments.post_id, comments.parent_comment_id,
-                   comments.author_name, comments.content, comments.created_at,
+                   comments.author_name, comments.user_id AS author_user_id,
+                   comments.content, comments.created_at,
                    comments.like_count, comments.featured,
                    CASE
                        WHEN ? IS NOT NULL AND likes.user_id IS NOT NULL THEN 1
@@ -1128,7 +1194,7 @@ class PostStore:
         return connection.execute(self._comment_select_sql(where=where), params).fetchone()
 
     def _comment_interaction_state(
-        self, connection: Connection, comment_id: str, user_id: str
+        self, connection: Connection, comment_id: str, user_id: int
     ) -> PostCommentInteractionState:
         """Read counters and liked state for one comment/user pair."""
 
@@ -1174,11 +1240,15 @@ class PostStore:
         """Convert one database row into a comment record."""
 
         parent = row["parent_comment_id"]
+        # 读取评论作者用户 ID（可能为 NULL，旧数据没有）
+        author_user_id_raw = row["author_user_id"]
+        author_user_id = int(author_user_id_raw) if author_user_id_raw is not None else None
         return PostCommentRecord(
             comment_id=str(row["comment_id"]),
             post_id=str(row["post_id"]),
             parent_comment_id=str(parent) if parent is not None else None,
             author_name=str(row["author_name"]),
+            author_user_id=author_user_id,
             content=str(row["content"]),
             created_at=str(row["created_at"]),
             like_count=int(row["like_count"]),

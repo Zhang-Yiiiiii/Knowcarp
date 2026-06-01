@@ -1,6 +1,7 @@
 // 设置板块：后端地址、主题、用户标识等本地配置（一期无登录）。
 
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { fetchHealth } from '../api/chatApi'
 import { ApiError } from '../api/client'
 import { CheckIcon } from '../components/icons'
@@ -12,6 +13,7 @@ type ConnectionState = 'idle' | 'testing' | 'ok' | 'fail'
 
 export function SettingsPage() {
   const { settings, updateSettings } = useSettings()
+  const navigate = useNavigate()
   const [draftBaseUrl, setDraftBaseUrl] = useState(settings.apiBaseUrl)
   const [syncedBaseUrl, setSyncedBaseUrl] = useState(settings.apiBaseUrl)
   const [connection, setConnection] = useState<ConnectionState>('idle')
@@ -189,13 +191,30 @@ export function SettingsPage() {
       </div>
 
       <div className="settings-card">
+        <h2 className="settings-section-title">通知</h2>
+        <div className="settings-field settings-field--row">
+          <div>
+            <span className="settings-label">消息通知</span>
+            <p className="settings-hint">管理点赞、收藏、评论等通知偏好</p>
+          </div>
+          <button
+            className="ghost-button"
+            type="button"
+            onClick={() => navigate('/settings/notification')}
+          >
+            前往设置
+          </button>
+        </div>
+      </div>
+
+      <div className="settings-card">
         <h2 className="settings-section-title">账户</h2>
         <div className="settings-field settings-field--row">
           <span className="settings-label">用户标识</span>
           <code className="settings-value">{settings.userId}</code>
         </div>
         <p className="settings-hint">
-          一期暂无登录功能，用户标识由浏览器本地生成，用于后端会话归属。
+          用户标识由浏览器本地生成，用于后端会话归属。登录后使用账户 ID。
         </p>
       </div>
     </section>

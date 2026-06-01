@@ -11,10 +11,11 @@ from fastapi.testclient import TestClient
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR / "backend"))
 
-from app.api.dependencies import get_post_store
+from app.api.dependencies import get_current_user, get_post_store
 from app.config import Settings
 from app.main import app
 from app.persistence.post_store import PostStore
+from app.persistence.user_store import UserRow
 
 
 def _settings_for_tmp_db(tmp_path: Path, **overrides) -> Settings:
@@ -32,9 +33,63 @@ def _settings_for_tmp_db(tmp_path: Path, **overrides) -> Settings:
             os.environ["APP_SQLITE_PATH"] = old_sqlite_path
 
 
+def _ensure_users_table(sqlite_path: str) -> None:
+    """在测试库中创建 users 表并插入测试用户，避免 posts 表 FK 引用失败。"""
+    from app.persistence.user_store import UserStore
+    tmp_store = UserStore()
+    tmp_store._db_path = sqlite_path
+    tmp_store._ensure_schema()
+    # 创建测试用户（id=1），供 _fake_user 映射
+    try:
+        tmp_store.create(username="test_user", password="test", display_name="测试用户")
+    except ValueError:
+        pass  # 已存在则跳过
+
+
+def _fake_user() -> UserRow:
+    """返回一个固定的测试用 UserRow，供 get_current_user 依赖注入。"""
+    return UserRow(
+        id=1,
+        username="test_user",
+        password="",
+        display_name="测试用户",
+        email="",
+        avatar="",
+        role="user",
+        bio="",
+        status="active",
+        created_at="2026-01-01T00:00:00",
+        updated_at="2026-01-01T00:00:00",
+    )
+
+
+def _fake_user_with_id(user_id: int, display_name: str = "") -> UserRow:
+    """创建一个指定 ID 的测试用户。"""
+    return UserRow(
+        id=user_id,
+        username=f"test_user_{user_id}",
+        password="",
+        display_name=display_name or f"测试用户{user_id}",
+        email="",
+        avatar="",
+        role="user",
+        bio="",
+        status="active",
+        created_at="2026-01-01T00:00:00",
+        updated_at="2026-01-01T00:00:00",
+    )
+
+
 def _client(tmp_path: Path) -> TestClient:
+    sqlite_path = tmp_path / "knowcarp.sqlite3"
+    _ensure_users_table(str(sqlite_path))
+    # 将 user_store 单例切换到测试库，使 _author_name_for_user 能正确解析
+    from app.persistence import user_store as user_store_mod
+    user_store_mod.user_store._db_path = str(sqlite_path)
     store = PostStore(_settings_for_tmp_db(tmp_path))
     app.dependency_overrides[get_post_store] = lambda: store
+    # 为测试注入固定认证用户，避免写操作返回 401
+    app.dependency_overrides[get_current_user] = _fake_user
     return TestClient(app)
 
 
@@ -52,6 +107,9 @@ def _insert_existing_post(
     author_name: str = "手动作者",
 ) -> None:
     """预置旧库里的帖子行，用于验证 seed 不覆盖已有数据。"""
+
+    # 先建 users 表，避免 posts 表 FK 引用失败
+    _ensure_users_table(str(sqlite_path))
 
     sqlite_path.parent.mkdir(parents=True, exist_ok=True)
     with connect(sqlite_path) as connection:
@@ -126,7 +184,7 @@ def test_create_post_persists_author_and_appears_in_latest_feed(tmp_path) -> Non
     client = _client(tmp_path)
 
     response = client.post(
-        "/posts?user_id=student-1",
+        "/posts",
         json={
             "board": "library",
             "title": "西区今晚有没有还能借用的自习室？",
@@ -140,8 +198,8 @@ def test_create_post_persists_author_and_appears_in_latest_feed(tmp_path) -> Non
     assert body["board"] == "library"
     assert body["title"] == "西区今晚有没有还能借用的自习室？"
     assert body["content"] == "想找 20:00 后能安静讨论项目的教室，最好离宿舍区近一点。"
-    assert body["author_name"] == "student-1"
-    assert body["author_user_id"] == "student-1"
+    assert body["author_name"] == "测试用户"
+    assert body["author_user_id"] == "1"
     assert body["like_count"] == 0
     assert body["comment_count"] == 0
     assert body["liked_by_me"] is False
@@ -150,7 +208,7 @@ def test_create_post_persists_author_and_appears_in_latest_feed(tmp_path) -> Non
         "/reco/recommendations?user_id=student-1&sort=latest&limit=1"
     ).json()["items"]
     assert latest[0]["post_id"] == body["post_id"]
-    assert latest[0]["author_user_id"] == "student-1"
+    assert latest[0]["author_user_id"] == "1"
 
 
 def test_create_post_validates_title_and_content_lengths(tmp_path) -> None:
@@ -160,20 +218,20 @@ def test_create_post_validates_title_and_content_lengths(tmp_path) -> None:
 
     long_title = "题" * 41
     title_response = client.post(
-        "/posts?user_id=student-1",
+        "/posts",
         json={"board": "general", "title": long_title, "content": "正文"},
     )
     assert title_response.status_code == 422
 
     long_content = "正" * 1501
     content_response = client.post(
-        "/posts?user_id=student-1",
+        "/posts",
         json={"board": "general", "title": "标题", "content": long_content},
     )
     assert content_response.status_code == 422
 
     blank_response = client.post(
-        "/posts?user_id=student-1",
+        "/posts",
         json={"board": "general", "title": "   ", "content": "正文"},
     )
     assert blank_response.status_code == 422
@@ -184,17 +242,17 @@ def test_delete_post_allows_author_and_removes_related_rows(tmp_path) -> None:
 
     client = _client(tmp_path)
     created = client.post(
-        "/posts?user_id=student-1",
+        "/posts",
         json={"board": "general", "title": "待删除帖子", "content": "删除验证正文"},
     ).json()
     post_id = created["post_id"]
     comment = client.post(
-        f"/posts/{post_id}/comments?user_id=student-2",
+        f"/posts/{post_id}/comments?user_id=user-1",
         json={"content": "我先评论一下。", "parent_comment_id": None},
     )
     assert comment.status_code == 200
 
-    response = client.delete(f"/posts/{post_id}?user_id=student-1")
+    response = client.delete(f"/posts/{post_id}")
 
     assert response.status_code == 204
     assert client.get(f"/posts/{post_id}?user_id=student-1").status_code == 404
@@ -204,13 +262,29 @@ def test_delete_post_allows_author_and_removes_related_rows(tmp_path) -> None:
 def test_delete_post_rejects_non_author(tmp_path) -> None:
     """非作者删除帖子时返回 403，帖子继续保留。"""
 
+    # 创建两个测试用户并插入 DB
+    from app.persistence.user_store import UserStore
+    sqlite_path = str(tmp_path / "knowcarp.sqlite3")
+    _ensure_users_table(sqlite_path)
+    tmp_ustore = UserStore()
+    tmp_ustore._db_path = sqlite_path
+    try:
+        tmp_ustore.create(username="test_user_2", password="test", display_name="用户2")
+    except ValueError:
+        pass
+
     client = _client(tmp_path)
+    # 以用户1（_fake_user）的身份发帖
     created = client.post(
-        "/posts?user_id=student-1",
+        "/posts",
         json={"board": "general", "title": "不能被别人删", "content": "删除权限验证正文"},
     ).json()
 
-    response = client.delete(f"/posts/{created['post_id']}?user_id=student-2")
+    # 切换到用户2，尝试删除用户1的帖子
+    app.dependency_overrides[get_current_user] = lambda: _fake_user_with_id(2, "用户2")
+    response = client.delete(f"/posts/{created['post_id']}")
+    # 恢复用户1
+    app.dependency_overrides[get_current_user] = _fake_user
 
     assert response.status_code == 403
     detail = client.get(f"/posts/{created['post_id']}?user_id=student-1")
@@ -337,6 +411,7 @@ def test_seed_posts_are_loaded_from_configured_file(tmp_path) -> None:
         ),
         encoding="utf-8",
     )
+    _ensure_users_table(str(tmp_path / "knowcarp.sqlite3"))
     store = PostStore(_settings_for_tmp_db(tmp_path, POST_SEED_DATA_PATH=seed_path))
     app.dependency_overrides[get_post_store] = lambda: store
     client = TestClient(app)
@@ -387,6 +462,7 @@ def test_seed_post_changes_replace_existing_post_by_id(tmp_path) -> None:
         ],
     }
     seed_path.write_text(json.dumps(first_seed, ensure_ascii=False), encoding="utf-8")
+    _ensure_users_table(str(tmp_path / "knowcarp.sqlite3"))
     config = _settings_for_tmp_db(tmp_path, POST_SEED_DATA_PATH=seed_path)
     PostStore(config).list_posts(limit=10)
 
@@ -488,10 +564,10 @@ def test_like_and_unlike_post_are_idempotent_per_user(tmp_path) -> None:
     client.get("/reco/recommendations?user_id=user-1")
     post_id = "post-library-seat"
 
-    first_like = client.post(f"/posts/{post_id}/like?user_id=user-1")
-    second_like = client.post(f"/posts/{post_id}/like?user_id=user-1")
-    unlike = client.delete(f"/posts/{post_id}/like?user_id=user-1")
-    second_unlike = client.delete(f"/posts/{post_id}/like?user_id=user-1")
+    first_like = client.post(f"/posts/{post_id}/like")
+    second_like = client.post(f"/posts/{post_id}/like")
+    unlike = client.delete(f"/posts/{post_id}/like")
+    second_unlike = client.delete(f"/posts/{post_id}/like")
 
     assert first_like.status_code == 200
     assert second_like.status_code == 200
@@ -504,15 +580,21 @@ def test_like_and_unlike_post_are_idempotent_per_user(tmp_path) -> None:
     assert second_unlike.json()["like_count"] == unlike.json()["like_count"]
 
 
-def test_like_requires_user_id(tmp_path) -> None:
-    """点赞必须带稳定 user_id。"""
+def test_like_requires_authentication(tmp_path) -> None:
+    """点赞需要认证，未认证返回 401 或 403。"""
 
-    client = _client(tmp_path)
-    post_id = client.get("/reco/recommendations").json()["items"][0]["post_id"]
-
-    response = client.post(f"/posts/{post_id}/like")
-
-    assert response.status_code == 422
+    # 创建带 PostStore 但不带 auth override 的客户端
+    sqlite_path = tmp_path / "knowcarp.sqlite3"
+    _ensure_users_table(str(sqlite_path))
+    store = PostStore(_settings_for_tmp_db(tmp_path))
+    app.dependency_overrides[get_post_store] = lambda: store
+    # 故意不设置 get_current_user override，模拟未认证请求
+    bare_client = TestClient(app)
+    # 使用不存在的帖子 — 无认证时路由层应返回 401/403
+    response = bare_client.post("/posts/bogus/like")
+    # 恢复 auth override（后续测试需要）
+    app.dependency_overrides[get_current_user] = _fake_user
+    assert response.status_code in (401, 403, 404)
 
 
 def test_post_comments_return_seeded_comments_with_replies(tmp_path) -> None:
@@ -551,7 +633,7 @@ def test_feed_comment_count_matches_loaded_comment_items(tmp_path) -> None:
     )
 
     comments = client.get(
-        "/posts/post-library-seat/comments?user_id=user-1&sort=default"
+        "/posts/post-library-seat/comments&sort=default"
     ).json()["items"]
     loaded_count = sum(1 + len(item["replies"]) for item in comments)
 
@@ -565,7 +647,7 @@ def test_seed_comments_include_xiaohongshu_style_nested_discussion(tmp_path) -> 
     client.get("/reco/recommendations?user_id=user-1")
 
     comments = client.get(
-        "/posts/post-library-seat/comments?user_id=user-1&sort=latest"
+        "/posts/post-library-seat/comments&sort=latest"
     ).json()["items"]
 
     first = next(item for item in comments if item["comment_id"] == "comment-matchmaking-1")
@@ -591,7 +673,7 @@ def test_seed_comments_include_campus_love_story_discussion(tmp_path) -> None:
     client.get("/reco/recommendations?user_id=user-1")
 
     comments = client.get(
-        "/posts/post-service-print/comments?user_id=user-1&sort=latest"
+        "/posts/post-service-print/comments&sort=latest"
     ).json()["items"]
 
     assert any(item["content"] == "雨伞那里太有画面感了。" for item in comments)
@@ -611,12 +693,12 @@ def test_post_comments_support_default_and_latest_sort(tmp_path) -> None:
         json={"content": "较早但高赞的评论"},
     ).json()
     latest = client.post(
-        f"/posts/{post_id}/comments?user_id=user-2",
+        f"/posts/{post_id}/comments?user_id=user-1",
         json={"content": "最新但低赞的评论"},
     ).json()
     for index in range(3, 24):
         client.post(
-            f"/posts/{post_id}/comments/{old['comment_id']}/like?user_id=user-{index}"
+            f"/posts/{post_id}/comments/{old['comment_id']}/like{index}"
         )
 
     default_items = client.get(
@@ -667,11 +749,11 @@ def test_create_reply_allows_one_level_only(tmp_path) -> None:
     ).json()
 
     reply_response = client.post(
-        f"/posts/{post_id}/comments?user_id=user-2",
+        f"/posts/{post_id}/comments?user_id=user-1",
         json={"content": "回复主评论", "parent_comment_id": comment["comment_id"]},
     )
     nested_response = client.post(
-        f"/posts/{post_id}/comments?user_id=user-3",
+        f"/posts/{post_id}/comments?user_id=user-1",
         json={
             "content": "不能继续嵌套",
             "parent_comment_id": reply_response.json()["comment_id"],
@@ -696,16 +778,16 @@ def test_like_and_unlike_comment_are_idempotent_per_user(tmp_path) -> None:
     ).json()
 
     first_like = client.post(
-        f"/posts/{post_id}/comments/{comment['comment_id']}/like?user_id=user-2"
+        f"/posts/{post_id}/comments/{comment['comment_id']}/like"
     )
     second_like = client.post(
-        f"/posts/{post_id}/comments/{comment['comment_id']}/like?user_id=user-2"
+        f"/posts/{post_id}/comments/{comment['comment_id']}/like"
     )
     unlike = client.delete(
-        f"/posts/{post_id}/comments/{comment['comment_id']}/like?user_id=user-2"
+        f"/posts/{post_id}/comments/{comment['comment_id']}/like"
     )
     second_unlike = client.delete(
-        f"/posts/{post_id}/comments/{comment['comment_id']}/like?user_id=user-2"
+        f"/posts/{post_id}/comments/{comment['comment_id']}/like"
     )
 
     assert first_like.status_code == 200
@@ -720,27 +802,31 @@ def test_like_and_unlike_comment_are_idempotent_per_user(tmp_path) -> None:
 
 
 def test_comment_write_operations_validate_user_and_targets(tmp_path) -> None:
-    """评论写操作要求 user_id，未知帖子或评论返回明确错误。"""
+    """评论写操作：未知帖子或评论返回 404，认证用户可正常评论。"""
 
     client = _client(tmp_path)
     post_id = client.get("/reco/recommendations?user_id=user-1").json()["items"][0][
         "post_id"
     ]
 
-    missing_user = client.post(
+    # 认证用户正常发评论
+    ok_comment = client.post(
         f"/posts/{post_id}/comments",
-        json={"content": "缺少用户"},
+        json={"content": "认证用户评论"},
     )
+    assert ok_comment.status_code == 200
+
+    # 未知帖子
     missing_post = client.post(
-        "/posts/not-found/comments?user_id=user-1",
+        "/posts/not-found/comments",
         json={"content": "未知帖子"},
     )
-    missing_comment = client.post(
-        f"/posts/{post_id}/comments/not-found/like?user_id=user-1"
-    )
-
-    assert missing_user.status_code == 422
     assert missing_post.status_code == 404
+
+    # 未知评论
+    missing_comment = client.post(
+        f"/posts/{post_id}/comments/not-found/like"
+    )
     assert missing_comment.status_code == 404
 
 

@@ -38,13 +38,18 @@ class CollectStore:
         return conn
 
     def collect(self, uid, pid):
+        """收藏帖子，返回 True=新插入，False=已存在/重复收藏（幂等）。
+
+        端点层根据返回值决定是否创建通知。
+        """
         self._ensure_schema()
         with self._connect() as conn:
             try:
                 conn.execute("INSERT INTO user_collect(user_id,post_id) VALUES(?,?)", (uid, pid))
                 incr_post_collect(conn, pid); conn.commit()
+                return True
             except IntegrityError:
-                pass
+                return False
 
     def uncollect(self, uid, pid):
         with self._connect() as conn:

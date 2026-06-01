@@ -22,7 +22,7 @@ afterEach(() => {
 })
 
 describe('postsApi', () => {
-  it('发布帖子时发送标题、正文和板块', async () => {
+  it('发布帖子时发送标题、正文和板块（需认证，不带 user_id 查询参数）', async () => {
     const fetchMock = fakeFetch({
       post_id: 'post-new',
       board: 'library',
@@ -37,13 +37,13 @@ describe('postsApi', () => {
     })
     vi.stubGlobal('fetch', fetchMock)
 
-    await createPost('http://api.test', 'web-1', {
+    await createPost('http://api.test', {
       board: 'library',
       title: '西区今晚有没有还能借用的自习室？',
       content: '想找 20:00 后能安静讨论项目的教室。',
     })
 
-    expect(fetchMock.mock.calls[0][0]).toBe('http://api.test/posts?user_id=web-1')
+    expect(fetchMock.mock.calls[0][0]).toBe('http://api.test/posts')
     expect((fetchMock.mock.calls[0][1] as RequestInit).method).toBe('POST')
     expect((fetchMock.mock.calls[0][1] as RequestInit).body).toBe(
       JSON.stringify({
@@ -54,7 +54,7 @@ describe('postsApi', () => {
     )
   })
 
-  it('删除帖子时使用当前用户标识和 DELETE 方法', async () => {
+  it('删除帖子时使用 DELETE 方法（需认证，不带 user_id 查询参数）', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       status: 204,
@@ -62,15 +62,15 @@ describe('postsApi', () => {
     })
     vi.stubGlobal('fetch', fetchMock)
 
-    await deletePost('http://api.test/', 'post-1', 'web-1')
+    await deletePost('http://api.test/', 'post-1')
 
     expect(fetchMock.mock.calls[0][0]).toBe(
-      'http://api.test/posts/post-1?user_id=web-1',
+      'http://api.test/posts/post-1',
     )
     expect((fetchMock.mock.calls[0][1] as RequestInit).method).toBe('DELETE')
   })
 
-  it('点赞和取消点赞使用对应 HTTP 方法', async () => {
+  it('点赞和取消点赞使用对应 HTTP 方法（需认证，不带 user_id 查询参数）', async () => {
     const fetchMock = fakeFetch({
       post_id: 'post-1',
       like_count: 4,
@@ -79,11 +79,11 @@ describe('postsApi', () => {
     })
     vi.stubGlobal('fetch', fetchMock)
 
-    await setPostLiked('http://api.test', 'post-1', 'web-1', true)
-    await setPostLiked('http://api.test', 'post-1', 'web-1', false)
+    await setPostLiked('http://api.test', 'post-1', true)
+    await setPostLiked('http://api.test', 'post-1', false)
 
     expect(fetchMock.mock.calls[0][0]).toBe(
-      'http://api.test/posts/post-1/like?user_id=web-1',
+      'http://api.test/posts/post-1/like',
     )
     expect((fetchMock.mock.calls[0][1] as RequestInit).method).toBe('POST')
     expect((fetchMock.mock.calls[1][1] as RequestInit).method).toBe('DELETE')
@@ -108,7 +108,7 @@ describe('postsApi', () => {
     )
   })
 
-  it('发表评论和回复时发送正文与父评论 ID', async () => {
+  it('发表评论和回复时发送正文与父评论 ID（需认证，不带 user_id）', async () => {
     const fetchMock = fakeFetch({
       comment_id: 'comment-1',
       post_id: 'post-1',
@@ -123,13 +123,13 @@ describe('postsApi', () => {
     })
     vi.stubGlobal('fetch', fetchMock)
 
-    await createPostComment('http://api.test', 'post-1', 'web-1', {
+    await createPostComment('http://api.test', 'post-1', {
       content: '回复内容',
       parentCommentId: 'parent-1',
     })
 
     expect(fetchMock.mock.calls[0][0]).toBe(
-      'http://api.test/posts/post-1/comments?user_id=web-1',
+      'http://api.test/posts/post-1/comments',
     )
     expect((fetchMock.mock.calls[0][1] as RequestInit).method).toBe('POST')
     expect((fetchMock.mock.calls[0][1] as RequestInit).body).toBe(
@@ -137,7 +137,7 @@ describe('postsApi', () => {
     )
   })
 
-  it('评论点赞和取消点赞使用对应 HTTP 方法', async () => {
+  it('评论点赞和取消点赞使用对应 HTTP 方法（需认证，不带 user_id）', async () => {
     const fetchMock = fakeFetch({
       comment_id: 'comment-1',
       post_id: 'post-1',
@@ -146,17 +146,17 @@ describe('postsApi', () => {
     })
     vi.stubGlobal('fetch', fetchMock)
 
-    await setPostCommentLiked('http://api.test', 'post-1', 'comment-1', 'web-1', true)
-    await setPostCommentLiked('http://api.test', 'post-1', 'comment-1', 'web-1', false)
+    await setPostCommentLiked('http://api.test', 'post-1', 'comment-1', true)
+    await setPostCommentLiked('http://api.test', 'post-1', 'comment-1', false)
 
     expect(fetchMock.mock.calls[0][0]).toBe(
-      'http://api.test/posts/post-1/comments/comment-1/like?user_id=web-1',
+      'http://api.test/posts/post-1/comments/comment-1/like',
     )
     expect((fetchMock.mock.calls[0][1] as RequestInit).method).toBe('POST')
     expect((fetchMock.mock.calls[1][1] as RequestInit).method).toBe('DELETE')
   })
 
-  it('批量上报帖子行为埋点', async () => {
+  it('批量上报帖子行为埋点（保留 user_id 查询参数）', async () => {
     const fetchMock = fakeFetch({ accepted_count: 2 })
     vi.stubGlobal('fetch', fetchMock)
 

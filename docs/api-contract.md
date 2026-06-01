@@ -359,7 +359,7 @@ data: {"detail":"错误信息"}
 
 ### 3.9 帖子详情与互动接口
 
-`POST /posts?user_id=frontend-demo-user`
+`POST /posts`（需认证：`Authorization: Bearer <token>`）
 
 发布一条当前用户的新帖子。`user_id` 必填，长度为 `1` 到 `100`；服务端会把它保存为作者用户标识 `author_user_id`，并派生展示名 `author_name`。
 
@@ -385,15 +385,15 @@ data: {"detail":"错误信息"}
 
 返回单帖详情。`user_id` 可选，传入后返回当前用户是否已点赞。
 
-`DELETE /posts/{post_id}?user_id=frontend-demo-user`
+`DELETE /posts/{post_id}`（需认证：`Authorization: Bearer <token>`）
 
 删除当前用户自己发布的帖子。`user_id` 必填；只有 `author_user_id` 与当前 `user_id` 一致时允许删除。成功返回 `204 No Content`；帖子不存在返回 `404`；非作者删除返回 `403`。删除采用物理删除，相关点赞、评论和行为事件由 SQLite 外键级联清理。
 
-`POST /posts/{post_id}/like?user_id=frontend-demo-user`
+`POST /posts/{post_id}/like`（需认证：`Authorization: Bearer <token>`）
 
 为当前用户点赞帖子。重复点赞保持幂等，不重复增加点赞数。
 
-`DELETE /posts/{post_id}/like?user_id=frontend-demo-user`
+`DELETE /posts/{post_id}/like`（需认证：`Authorization: Bearer <token>`）
 
 取消当前用户点赞。未点赞时保持幂等。
 
@@ -404,7 +404,7 @@ data: {"detail":"错误信息"}
 - `default`：默认排序，按点赞数优先，再按发布时间倒序。
 - `latest`：按发布时间倒序。
 
-`POST /posts/{post_id}/comments?user_id=frontend-demo-user`
+`POST /posts/{post_id}/comments`（需认证：`Authorization: Bearer <token>`）
 
 发表主评论或回复主评论。请求体：
 
@@ -417,13 +417,69 @@ data: {"detail":"错误信息"}
 
 `parent_comment_id` 为空时发表主评论；传主评论 ID 时发表一层回复。当前不支持回复一条回复形成三级嵌套。
 
-`POST /posts/{post_id}/comments/{comment_id}/like?user_id=frontend-demo-user`
+`POST /posts/{post_id}/comments/{comment_id}/like`（需认证：`Authorization: Bearer <token>`）
 
 为当前用户点赞评论或回复。重复点赞保持幂等，不重复增加点赞数。
 
 `DELETE /posts/{post_id}/comments/{comment_id}/like?user_id=frontend-demo-user`
 
 取消当前用户对评论或回复的点赞。未点赞时保持幂等。
+
+### 3.8 通知
+
+需要认证（`Authorization: Bearer <token>`），操作范围仅限当前用户自己的通知。
+
+`GET /notifications?type=like&page=1&page_size=20`
+
+查询当前用户的通知列表，支持按类型过滤和分页。
+
+响应体：
+
+```json
+{
+  "items": [
+    {
+      "id": 1,
+      "type": "like",
+      "title": "张三 赞了你的帖子",
+      "content": "\"图书馆开放时间\"",
+      "is_read": false,
+      "created_at": "2026-05-31T20:00:00",
+      "post_id": "post-abc123",
+      "sender_user_id": 2,
+      "sender_name": "张三"
+    }
+  ],
+  "page": 1,
+  "page_size": 20
+}
+```
+
+`GET /notifications/unread-count`
+
+响应体：
+
+```json
+{"unread_count": 5}
+```
+
+`POST /notifications/{id}/read`
+
+标记单条已读。无权或不存在返回 404。响应体：
+
+```json
+{"ok": true}
+```
+
+`POST /notifications/read-all`
+
+全部已读。响应体：
+
+```json
+{"ok": true}
+```
+
+---
 
 `POST /posts/events?user_id=frontend-demo-user`
 

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { fetchRecommendations, type RecommendationSort } from '../api/chatApi'
 import { ApiError } from '../api/client'
 import { createPost, deletePost, trackPostEvents } from '../api/postsApi'
@@ -93,6 +93,7 @@ type RecommendationState =
 export function PostsPage() {
   const { settings } = useSettings()
   const { userId: authUserId, isAuthenticated } = useAuth()
+  const navigate = useNavigate()
   // 已登录用户用真实 ID，未登录访客用本地生成的 visitor ID
   const effectiveUserId = isAuthenticated && authUserId != null
     ? String(authUserId)
@@ -208,13 +209,23 @@ export function PostsPage() {
           <h1 className="page-title">帖子</h1>
           <p className="page-subtitle">答案就在这鲤</p>
         </div>
-        <button
-          className="primary-button"
-          type="button"
-          onClick={() => setActiveModal({ type: 'publish' })}
-        >
-          发布提问
-        </button>
+        {isAuthenticated ? (
+          <button
+            className="primary-button"
+            type="button"
+            onClick={() => setActiveModal({ type: 'publish' })}
+          >
+            发布提问
+          </button>
+        ) : (
+          <button
+            className="primary-button"
+            type="button"
+            onClick={() => navigate('/login')}
+          >
+            登录后发布
+          </button>
+        )}
       </header>
 
       <div className="posts-grid" aria-label="帖子预览">
@@ -331,7 +342,6 @@ export function PostsPage() {
       {activeModal?.type === 'publish' ? (
         <PublishPostPanel
           apiBaseUrl={settings.apiBaseUrl}
-          userId={effectiveUserId}
           onClose={() => setActiveModal(null)}
           onPublished={(post) => {
             addPublishedPost(post)
@@ -343,7 +353,6 @@ export function PostsPage() {
         <DeletePostDialog
           apiBaseUrl={settings.apiBaseUrl}
           item={deleteTarget}
-          userId={effectiveUserId}
           onClose={() => setDeleteTarget(null)}
           onDeleted={(postId) => {
             removeDeletedPost(postId)
@@ -375,7 +384,7 @@ function RecommendationList({
   onRequestDelete,
 }: {
   apiBaseUrl: string
-  userId: string
+  userId: string  // 仅用于状态比较（检测用户切换），不传给子组件
   sort: RecommendationSort
   state: RecommendationState
   highlightId: string | null
@@ -511,7 +520,6 @@ function RecommendationList({
                   />
                   <PostActions
                     apiBaseUrl={apiBaseUrl}
-                    userId={userId}
                     post={post}
                     showCollapse={bodyExpanded}
                     onComment={(nextPost) => {
@@ -568,12 +576,10 @@ function sendPostEvents(
 
 function PublishPostPanel({
   apiBaseUrl,
-  userId,
   onClose,
   onPublished,
 }: {
   apiBaseUrl: string
-  userId: string
   onClose: () => void
   onPublished: (post: PostDetailResponse) => void
 }) {
@@ -599,7 +605,7 @@ function PublishPostPanel({
     setStatus('submitting')
     setError(null)
     try {
-      const post = await createPost(apiBaseUrl, userId, {
+      const post = await createPost(apiBaseUrl, {
         board,
         title: safeTitle,
         content: safeContent,
@@ -697,13 +703,11 @@ function PublishPostPanel({
 
 function DeletePostDialog({
   apiBaseUrl,
-  userId,
   item,
   onClose,
   onDeleted,
 }: {
   apiBaseUrl: string
-  userId: string
   item: RecommendationDisplayItem
   onClose: () => void
   onDeleted: (postId: string) => void
@@ -715,7 +719,7 @@ function DeletePostDialog({
     setStatus('submitting')
     setError(null)
     try {
-      await deletePost(apiBaseUrl, item.post_id, userId)
+      await deletePost(apiBaseUrl, item.post_id)
       onDeleted(item.post_id)
     } catch (err: unknown) {
       setError(err instanceof ApiError ? err.message : '删除失败，请稍后重试。')

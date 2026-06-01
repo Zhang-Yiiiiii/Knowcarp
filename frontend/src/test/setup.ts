@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom/vitest'
 import { afterEach } from 'vitest'
 import { cleanup } from '@testing-library/react'
+import { resetNotificationStore } from '../features/notifications/notificationStore'
 import { resetSettingsStore } from '../features/settings/settingsStore'
 
 function createMemoryStorage(): Storage {
@@ -40,4 +41,5 @@ afterEach(() => {
   cleanup()
   localStorage.clear()
   resetSettingsStore()
+  resetNotificationStore()
 })
