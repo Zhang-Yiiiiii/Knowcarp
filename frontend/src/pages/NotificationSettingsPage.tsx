@@ -135,11 +135,11 @@ export function NotificationSettingsPage() {
         <aside className="settings-card settings-faq">
           <h3 className="settings-faq-title">常见问题</h3>
           <div className="settings-faq-list">
-            <span className="settings-faq-item">如何修改密码？</span>
-            <span className="settings-faq-item">如何关闭消息通知？</span>
-            <span className="settings-faq-item">消息通知会被谁看到？</span>
-            <span className="settings-faq-item">为什么收不到通知？</span>
-            <span className="settings-faq-item">账号安全设置说明</span>
+            <span className="settings-faq-item">我忘记了登录密码，应该怎么重置？</span>
+            <span className="settings-faq-item">如何关闭特定类型的消息推送通知？</span>
+            <span className="settings-faq-item">我的消息通知内容会被其他用户看到吗？</span>
+            <span className="settings-faq-item">已经开启了通知权限，为什么还是收不到？</span>
+            <span className="settings-faq-item">如何开启双重验证来提升账号安全性？</span>
           </div>
         </aside>
       </div>
