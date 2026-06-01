@@ -250,7 +250,55 @@
 5. `OnlineBehaviorRepository` 从 `post_events` 读取 `read`、`comment_open`、`like` 帖子集合，推荐时过滤这些已消费帖子；`impression` 仅用于曝光记录，不过滤。
 6. 本地调试可在推荐接口传 `disable_consumed_filter=true`，只关闭已消费帖子过滤，仍保留去重、板块配额和 `top_k` 截断。
 
-`sort=hot` 不走个性化推荐流水线，而是读取帖子库做全局热门排序。热度分数为 `like_count * 3 + read_count * 2 + comment_count * 4`，同分时依次按点赞数、评论数、发布时间和帖子 ID 稳定排序。
+### 热门排序规则详解
+
+`sort=hot` 不走个性化推荐流水线，直接对帖子库做全局加权热度排序，所有用户看到相同的热门列表。
+
+#### 热度分计算公式
+
+```sql
+hot_score = like_count × 3 + read_count × 2 + comment_count × 4
+```
+
+| 因子 | 权重 | 数据来源 | 说明 |
+| --- | --- | --- | --- |
+| `like_count` | `× 3` | `posts.like_count`（落库字段，点赞/取消点赞时实时增减） | 帖子获得的点赞总数 |
+| `read_count` | `× 2` | `SELECT COUNT(*) FROM post_events WHERE post_id=? AND event_type='read'`（每次请求实时子查询） | 用户点击"阅读全文"的行为次数 |
+| `comment_count` | `× 4` | `SELECT COUNT(*) FROM post_comments WHERE post_id=?`（每次请求实时子查询） | 主评论 + 一层回复总数 |
+
+权重设计意图：
+- 评论权重最高（×4）：评论是深度参与行为，最能代表帖子的话题价值。
+- 点赞权重次之（×3）：点赞是轻量认同信号，量级通常高于评论。
+- 阅读权重最低（×2）：阅读是浅层曝光行为，但能反映标题吸引力。
+
+#### 排序规则
+
+按以下字段依次降序排列，确保每次请求结果稳定：
+
+```
+ORDER BY hot_score DESC,      -- 热度总分
+         like_count DESC,      -- 点赞数
+         comment_count DESC,   -- 评论数
+         created_at DESC,      -- 发布时间（新帖优先）
+         post_id ASC           -- 帖子 ID
+```
+
+同热度分时，优先展示点赞多的帖子；点赞也相同时，优先评论多的；再相同优先新帖；最终以 post_id 兜底保证确定性。
+
+#### 用户态字段
+
+热门查询仍会关联 `post_likes` 表，按请求 `user_id` 计算 `liked_by_me`，因此同一热门列表对已登录用户能正确展示点赞状态。
+
+#### 与推荐流的区别
+
+| 维度 | `sort=recommended` | `sort=hot` |
+| --- | --- | --- |
+| 个性化 | 是，用户向量 + 行为过滤 | 否，全局统一 |
+| 排序依据 | 多信号加权（vector/popularity/freshness） | 单公式（like×3 + read×2 + comment×4） |
+| 已消费过滤 | 默认过滤 read/comment_open/like 帖子 | 不过滤 |
+| 板块配额 | 每板块最多 3 篇 | 无限制 |
+| 缓存 | 流水线实例级缓存，发帖/删帖后失效 | 无缓存，每次实时查询 |
+| 适用场景 | 登录用户个性化信息流 | 全局热门榜单、匿名用户兜底 |
 
 `RecommendationPipeline` 使用默认权重：
 
@@ -261,6 +309,92 @@
 | `freshness` | `0.1` | `最新发布` |
 
 在线流水线设置 `max_per_board=3`，避免单个板块占满推荐列表。
+
+### 推荐算法规则详解
+
+`sort=recommended` 走完整的三段式推荐流水线：**多路召回 → 加权排序 → 重排过滤**。以下按流水线顺序说明每一步的具体规则。
+
+#### 第一步：多路召回（`pipeline.py:_collect_candidates`）
+
+每一路召回器按 key（信号名）产出有序候选列表，候选在该路的名次转换为信号分：
+
+```
+信号分 = 1.0 - (名次 / recall_top_n)
+```
+
+其中 `recall_top_n=50`，名次从 0 开始。越靠前（名次越小）的候选信号分越高，最高为 1.0。
+
+**向量召回（vector）**——仅当本地 BGE 模型路径存在时启用：
+
+1. 帖子向量：对每篇帖子的 `title + content` 用冻结 BGE 模型编码，L2 归一化。
+2. 用户向量：从 `logs/query_log.jsonl` 读取同一 `user_id` 最近 20 条 `question`，加上该用户 `read`、`comment_open`、`like` 行为对应的帖子文本，全部编码后等权平均，L2 归一化。用户向量在每次推荐请求时按需刷新（通过日志文件 mtime/size 和行为集合的轻量指纹判断是否需要重算）。
+3. 召回：用户向量与全部帖子向量做点积（L2 归一化后点积即余弦相似度），取 top-N。
+4. 若无法加载本地模型，该路自动跳过，不阻塞推荐。
+
+**热度召回（popularity）**——始终启用：
+
+- 按 `PostStore.list_posts()` 的顺序（`created_at DESC, like_count DESC, post_id ASC`）取前 N 个帖子作为热度候选。
+
+**新鲜度信号（freshness）**——不是独立召回路，而是在候选收集阶段为每个候选统一附加：
+
+```
+freshness = post.created_at / max_created_at
+```
+
+其中 `max_created_at` 是全部帖子中最大的 `created_at` 时间戳。帖子越新，新鲜度信号越高，最高为 1.0。
+
+#### 第二步：加权排序（`ranking.py:WeightedScorer`）
+
+每个候选携带多路信号分（如 `vector`、`popularity`、`freshness`），按默认权重线性加权求和：
+
+| 信号 | 权重 | 说明 |
+| --- | --- | --- |
+| `vector` | `1.0` | 向量语义相似度，是个性化推荐的核心信号 |
+| `popularity` | `0.3` | 全局热度排序，提供冷启动和质量兜底 |
+| `freshness` | `0.1` | 发布时间新鲜度，让新帖子有曝光机会 |
+
+```
+最终分 = 1.0 × vector分 + 0.3 × popularity分 + 0.1 × freshness分
+```
+
+若某路召回未启用（如向量召回降级），该信号分为 0，不影响总分。排序按（最终分降序，post_id 升序）稳定排列。
+
+#### 第三步：重排过滤（`rerank.py:rerank`）
+
+按以下顺序依次处理：
+
+1. **去重**：按 `post_id` 去重，保留分数更高的那个。
+2. **过滤已消费**：排除当前用户已 `read`、`comment_open`、`like` 的帖子。`impression` 曝光仅记录，不参与过滤。传 `disable_consumed_filter=true` 可跳过此步。
+3. **板块配额**：每个板块（`board`）最多保留 `max_per_board` 篇（在线流水线设置为 3），保持分数降序。
+4. **截断 top_k**：取前 `top_k` 条（即请求的 `limit`）。
+
+#### 第四步：推荐理由生成（`pipeline.py:_reason`）
+
+对每条最终推荐，计算各信号的加权贡献值 = 信号权重 × 信号分，取贡献最大的信号：
+
+| 贡献最大信号 | 推荐理由 |
+| --- | --- |
+| `vector` | `根据你的搜索与阅读兴趣推荐` |
+| `popularity` | `近期热门` |
+| `freshness` | `最新发布` |
+
+若无任何信号贡献，兜底为 `为你推荐`。
+
+#### 排序模式对比
+
+| 模式 | 排序规则 | 推荐理由 | 已消费过滤 |
+| --- | --- | --- | --- |
+| `recommended` | 三段式流水线（召回→排序→重排） | 按最大贡献信号动态生成 | 默认开启，可关闭 |
+| `hot` | `like_count × 3 + read_count × 2 + comment_count × 4` 降序，同分按点赞数→评论数→发布时间→post_id | `热门互动` | 不适用 |
+| `latest` | `created_at DESC, like_count DESC, post_id ASC` | `最新发布` | 不适用 |
+
+`read_count` 来自 `post_events` 中 `event_type='read'` 的行为计数；`comment_count` 使用评论表实时派生。
+
+#### 缓存与失效
+
+- 在线推荐流水线按 `PostStore` 实例 ID 缓存，用锁避免并发首请求重复构建。
+- 用户发布帖子（`POST /posts`）或删除帖子（`DELETE /posts/{post_id}`）成功后，后端清空流水线缓存；下一次 `recommended` 请求按最新帖子库重建。
+- 用户向量在每次推荐请求时按需刷新（通过日志文件指纹判断），不需要重启后端。
 
 ## 前端调用链
 
