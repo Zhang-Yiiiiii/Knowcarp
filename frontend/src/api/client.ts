@@ -1,12 +1,13 @@
 // 统一的后端请求封装：拼接地址、设置 JSON 头、解析错误体。
 
-import { getToken, getRefreshToken, login, logout } from '../features/auth/authStore'
+import { getToken, getRefreshToken, login, logout, AUTH_STORAGE_KEY } from '../features/auth/authStore'
 
-let refreshPromise: Promise<string | null> | null = null
+interface TokenPair { access_token: string; refresh_token: string }
+let refreshPromise: Promise<TokenPair | null> | null = null
 
-async function tryRefreshToken(baseUrl: string): Promise<string | null> {
-  const refreshToken = getRefreshToken()
-  if (!refreshToken) return null
+async function tryRefreshToken(baseUrl: string): Promise<TokenPair | null> {
+  const currentRefreshToken = getRefreshToken()
+  if (!currentRefreshToken) return null
 
   // Dedup concurrent refresh attempts
   if (refreshPromise) return refreshPromise
@@ -16,11 +17,14 @@ async function tryRefreshToken(baseUrl: string): Promise<string | null> {
       const res = await fetch(`${baseUrl}/auth/refresh`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refresh_token: refreshToken }),
+        body: JSON.stringify({ refresh_token: currentRefreshToken }),
       })
       if (!res.ok) return null
-      const body = await res.json() as { access_token: string }
-      return body.access_token ?? null
+      const body = await res.json() as { access_token: string; refresh_token?: string | null }
+      return {
+        access_token: body.access_token,
+        refresh_token: body.refresh_token ?? currentRefreshToken,
+      }
     } catch {
       return null
     } finally {
@@ -33,7 +37,7 @@ async function tryRefreshToken(baseUrl: string): Promise<string | null> {
 
 function loadAuthStateForRefresh(): { user: { id: number; username: string; displayName: string; avatar: string; role: string; createdAt: string }; refreshToken: string | null } | null {
   try {
-    const raw = localStorage.getItem('knowcarp.auth')
+    const raw = localStorage.getItem(AUTH_STORAGE_KEY)
     if (raw) {
       const parsed = JSON.parse(raw)
       if (parsed.user) return parsed
@@ -92,18 +96,18 @@ export async function apiFetch<T>(
 
   if (!response.ok) {
     if (response.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/admin/login')) {
-      const newToken = await tryRefreshToken(baseUrl)
-      if (newToken) {
+      const tokens = await tryRefreshToken(baseUrl)
+      if (tokens) {
         const stored = loadAuthStateForRefresh()
         if (stored?.user) {
-          login(newToken, stored.refreshToken ?? '', stored.user)
+          login(tokens.access_token, tokens.refresh_token, stored.user)
         }
         // Retry the original request with the new token
         const retryResponse = await fetch(url, withRequestHeaders({
           ...init,
           headers: {
             ...(init?.headers as Record<string, string> ?? {}),
-            Authorization: `Bearer ${newToken}`,
+            Authorization: `Bearer ${tokens.access_token}`,
           },
         }))
         if (retryResponse.ok) {

@@ -10,22 +10,9 @@ import type {
   ReviewCandidateListResponse,
 } from '../features/admin/types'
 import { ApiError, apiFetch } from './client'
+import type { RawAuthResponse } from './authApi'
 import type { User } from '../features/auth/authStore'
 import { getToken } from '../features/auth/authStore'
-
-interface RawAdminLoginResponse {
-  access_token: string
-  token_type: string
-  refresh_token: string
-  user: {
-    id: number
-    username: string
-    display_name: string
-    avatar: string
-    role: 'user' | 'admin'
-    created_at: string
-  }
-}
 
 export interface AdminLoginResponse {
   access_token: string
@@ -40,7 +27,7 @@ export async function adminLoginApi(
   username: string,
   password: string,
 ): Promise<AdminLoginResponse> {
-  const raw = await apiFetch<RawAdminLoginResponse>(baseUrl, '/admin/login', {
+  const raw = await apiFetch<RawAuthResponse>(baseUrl, '/admin/login', {
     method: 'POST',
     body: JSON.stringify({ username, password }),
   })

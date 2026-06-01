@@ -419,10 +419,11 @@ class AuthResponse(BaseModel):
 
 
 class LoginResponse(BaseModel):
-    """Backward-compatible login response (existing admin login flow)."""
+    """Token response used by /auth/refresh — includes refreshed access + refresh tokens."""
 
     access_token: str
     token_type: str = "bearer"
+    refresh_token: str | None = None
 
 
 class UserInfoResponse(BaseModel):

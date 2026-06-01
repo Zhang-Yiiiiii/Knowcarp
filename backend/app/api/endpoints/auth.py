@@ -135,7 +135,10 @@ class RefreshRequest(BaseModel):
 
 @router.post("/auth/refresh", response_model=LoginResponse)
 def refresh_token(data: RefreshRequest) -> LoginResponse:
-    """Exchange a refresh token for a new access token."""
+    """Exchange a refresh token for new access + refresh tokens (rotation).
+
+    Each refresh call invalidates the old refresh token by issuing a new one.
+    """
     try:
         payload = decode_token(data.refresh_token)
     except Exception:
@@ -149,8 +152,9 @@ def refresh_token(data: RefreshRequest) -> LoginResponse:
     if user is None or user.status != "active":
         raise HTTPException(status_code=401, detail="用户不存在或已被禁用")
 
-    token = create_access_token(user.id, user.username, user.role)
-    return LoginResponse(access_token=token)
+    access_token = create_access_token(user.id, user.username, user.role)
+    new_refresh_token = create_refresh_token(user.id)
+    return LoginResponse(access_token=access_token, refresh_token=new_refresh_token)
 
 
 # Re-export for routes.py

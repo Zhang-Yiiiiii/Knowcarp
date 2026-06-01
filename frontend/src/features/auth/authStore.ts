@@ -1,7 +1,7 @@
 // 认证状态管理：JWT + 完整用户对象，useSyncExternalStore 响应式。
 // Ref: LobeChat LobeUser 数据结构 + Auth Slice 接口
 
-const AUTH_STORAGE_KEY = 'knowcarp.auth'
+export const AUTH_STORAGE_KEY = 'knowcarp.auth'
 
 // ---- 类型 (对齐 LobeChat LobeUser) ----
 
@@ -90,7 +90,7 @@ export function getToken(): string | null {
 }
 
 export function getRefreshToken(): string | null {
-  return ensureLoaded().refreshToken
+  return ensureLoaded().refreshToken ?? null
 }
 
 export function resetAuthStore(): void {

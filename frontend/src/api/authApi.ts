@@ -7,7 +7,7 @@ import type { User } from '../features/auth/authStore'
 // 后端 UserPublic 用 snake_case（display_name / created_at），前端 User 用 camelCase。
 // apiFetch 不做字段转换，必须在此显式映射，否则 displayName / createdAt 为 undefined。
 
-interface RawUser {
+export interface RawUser {
   id: number
   username: string
   display_name: string
@@ -16,7 +16,7 @@ interface RawUser {
   created_at: string
 }
 
-interface RawAuthResponse {
+export interface RawAuthResponse {
   access_token: string
   token_type: string
   refresh_token: string

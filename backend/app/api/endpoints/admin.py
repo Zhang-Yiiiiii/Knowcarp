@@ -65,14 +65,19 @@ def admin_login(request: LoginRequest, http_request: Request):
 
     user = user_store.get_by_username(request.username)
 
-    if user is None or not verify_password(request.password, user.password):
-        if user is None:
-            fake_verify()
+    if user is None:
+        fake_verify()
+        fake_verify()  # second call to match timing of branches below (2 bcrypt)
+        remaining = login_limiter.record_failure(client_ip)
+        raise HTTPException(status_code=401, detail=f"管理员凭据错误（剩余尝试次数：{remaining}）")
+
+    if not verify_password(request.password, user.password):
+        fake_verify()  # compensate for verify_password's bcrypt — keeps timing uniform
         remaining = login_limiter.record_failure(client_ip)
         raise HTTPException(status_code=401, detail=f"管理员凭据错误（剩余尝试次数：{remaining}）")
 
     if user.role != "admin":
-        fake_verify()
+        fake_verify()  # verify_password already ran 1 bcrypt; fake_verify = 2 bcrypt total
         remaining = login_limiter.record_failure(client_ip)
         raise HTTPException(status_code=401, detail=f"管理员凭据错误（剩余尝试次数：{remaining}）")
 
