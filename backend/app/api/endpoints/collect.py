@@ -77,7 +77,7 @@ def _try_notify_collect(
     """收藏成功后创建通知（失败不影响主互动）。"""
     try:
         author_uid = post_store.get_post_author_user_id(post_id)
-        if author_uid is None:
+        if author_uid is None or author_uid == sender.id:
             return
         post = post_store.get_post(post_id, user_id=str(sender.id))
         if post is None:

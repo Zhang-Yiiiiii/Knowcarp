@@ -285,7 +285,7 @@ def _try_notify_like(store: PostStore, sender: UserRow, post_id: str) -> None:
     """点赞成功后创建通知（失败不影响主互动）。"""
     try:
         author_uid = store.get_post_author_user_id(post_id)
-        if author_uid is None:
+        if author_uid is None or author_uid == sender.id:
             return
         post = store.get_post(post_id, user_id=str(sender.id))
         if post is None:
@@ -319,7 +319,7 @@ def _try_notify_comment(
             parent_author_uid = store.get_comment_author_user_id(
                 payload.parent_comment_id
             )
-            if parent_author_uid:
+            if parent_author_uid and parent_author_uid != sender.id:
                 notification_store.create(
                     recipient_user_id=parent_author_uid,
                     sender_user_id=sender.id,
@@ -332,7 +332,7 @@ def _try_notify_comment(
         else:
             # 主评论通知：通知帖子作者
             author_uid = store.get_post_author_user_id(post_id)
-            if author_uid:
+            if author_uid and author_uid != sender.id:
                 notification_store.create(
                     recipient_user_id=author_uid,
                     sender_user_id=sender.id,

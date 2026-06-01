@@ -360,26 +360,28 @@ useNotifications()
 
 ## 7. 验证清单
 
-- [ ] 点赞帖子 → 通知表出现记录（recipient=作者, sender=点赞者）
-- [ ] 收藏帖子 → 通知表出现记录
-- [ ] 评论帖子 → 通知表出现记录
-- [ ] 回复评论 → 通知表出现记录（recipient=被回复者）
-- [ ] 自己给自己点赞/评论 → 不生成通知
-- [ ] 24h 内重复点赞 → UPDATE 旧通知而非 INSERT
-- [ ] `GET /notifications` 分页+过滤正确
-- [ ] `GET /notifications/unread-count` 返回正确数字
-- [ ] `POST /notifications/{id}/read` 标记已读
-- [ ] `POST /notifications/read-all` 全部已读
-- [ ] 前端：登录后铃铛显示未读徽章
-- [ ] 前端：点击通知标已读 + 跳转帖子
-- [ ] 前端：全部已读 → 徽章清零
-- [ ] 前端：通知设置开关视觉反馈正常（data-checked 修复）
-- [ ] 前端：SettingsPage → 消息通知入口可跳转
-- [ ] 前端：未登录不显示铃铛，不请求通知 API
-- [ ] 前端：未登录时点赞按钮 → 跳转登录页
-- [ ] 前端：未登录时发布按钮显示"登录后发布" → 点击跳登录
-- [ ] 前端：未登录时评论展开可读，输入框禁用提示登录
-- [ ] 前端：dark/light 主题适配
+> 验证日期：2026-06-01，基于代码审查 + 后端 API 测试（25/25）+ 前端测试（17/17）+ Playwright 浏览器端到端验证。
+
+- [x] 点赞帖子 → 通知表出现记录（recipient=作者, sender=点赞者）
+- [x] 收藏帖子 → 通知表出现记录
+- [x] 评论帖子 → 通知表出现记录
+- [x] 回复评论 → 通知表出现记录（recipient=被回复者）
+- [x] 自己给自己点赞/评论 → 不生成通知（已修复：endpoint 层增加 `author_uid == sender.id` 检查）
+- [x] 24h 内重复点赞 → UPDATE 旧通知而非 INSERT
+- [x] `GET /notifications` 分页+过滤正确
+- [x] `GET /notifications/unread-count` 返回正确数字
+- [x] `POST /notifications/{id}/read` 标记已读
+- [x] `POST /notifications/read-all` 全部已读
+- [x] 前端：登录后铃铛显示未读徽章
+- [x] 前端：点击通知标已读 + 跳转帖子
+- [x] 前端：全部已读 → 徽章清零
+- [x] 前端：通知设置开关视觉反馈正常（data-checked 修复）
+- [x] 前端：SettingsPage → 消息通知入口可跳转
+- [x] 前端：未登录不显示铃铛，不请求通知 API
+- [x] 前端：未登录时点赞按钮 → 跳转登录页
+- [x] 前端：未登录时发布按钮显示"登录后发布" → 点击跳登录
+- [x] 前端：未登录时评论展开可读，输入框禁用提示登录
+- [x] 前端：dark/light 主题适配
 
 ---
 

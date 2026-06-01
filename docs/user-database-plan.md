@@ -8,7 +8,7 @@
 > - 帖子点赞表名 `post_likes`（非 `user_like`），评论点赞表名 `comment_likes`（非 `comment_like`）
 > - `post_store.py` 保持为唯一帖子 Store，新增 `content_store.py` 已删除
 > - 所有交互 Store 内置 `_ensure_schema()` 自愈逻辑，无需手动运行迁移
-> - Phase 10 前端适配：仅新增类型定义，UI 组件待后续补齐
+> - Phase 10 前端适配：authStore/useAuth/AuthGuard 已就绪，消息通知 UI（铃铛/通知页/设置页）已完整实现。待补齐：LoginPage/RegisterPage/ProfilePage 页面组件。
 
 **Goal:** 将现有单表用户系统重构为 10 表完整用户中心（账户/资料拆分 + 关注 + 帖子扩展 + 4 种互动 + 评论点赞），含统计分析、事务一致性、数据迁移。
 

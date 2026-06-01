@@ -357,11 +357,13 @@ data: {"detail":"错误信息"}
 }
 ```
 
-### 3.9 帖子详情与互动接口
+### 3.10 帖子详情与互动接口
+
+以下写操作端点需要 JWT Bearer Token 认证（`Authorization: Bearer <token>`），读操作和埋点端点继续支持可选的 `?user_id=` 查询参数。
 
 `POST /posts`（需认证：`Authorization: Bearer <token>`）
 
-发布一条当前用户的新帖子。`user_id` 必填，长度为 `1` 到 `100`；服务端会把它保存为作者用户标识 `author_user_id`，并派生展示名 `author_name`。
+发布一条当前用户的新帖子。服务端从 JWT 提取当前用户 ID 作为 `author_user_id`，从 `users` 表解析展示名 `author_name`。
 
 请求体：
 
@@ -387,7 +389,7 @@ data: {"detail":"错误信息"}
 
 `DELETE /posts/{post_id}`（需认证：`Authorization: Bearer <token>`）
 
-删除当前用户自己发布的帖子。`user_id` 必填；只有 `author_user_id` 与当前 `user_id` 一致时允许删除。成功返回 `204 No Content`；帖子不存在返回 `404`；非作者删除返回 `403`。删除采用物理删除，相关点赞、评论和行为事件由 SQLite 外键级联清理。
+删除当前用户自己发布的帖子。只有 `author_user_id` 与当前登录用户 ID 一致时允许删除。成功返回 `204 No Content`；帖子不存在返回 `404`；非作者删除返回 `403`。删除采用物理删除，相关点赞、评论和行为事件由 SQLite 外键级联清理。
 
 `POST /posts/{post_id}/like`（需认证：`Authorization: Bearer <token>`）
 
@@ -421,11 +423,11 @@ data: {"detail":"错误信息"}
 
 为当前用户点赞评论或回复。重复点赞保持幂等，不重复增加点赞数。
 
-`DELETE /posts/{post_id}/comments/{comment_id}/like?user_id=frontend-demo-user`
+`DELETE /posts/{post_id}/comments/{comment_id}/like`（需认证：`Authorization: Bearer <token>`）
 
 取消当前用户对评论或回复的点赞。未点赞时保持幂等。
 
-### 3.8 通知
+### 3.11 通知
 
 需要认证（`Authorization: Bearer <token>`），操作范围仅限当前用户自己的通知。
 
@@ -594,7 +596,7 @@ data: {"detail":"错误信息"}
 
 说明：发表评论或回复时返回的评论对象会带 `post_comment_count`，表示该帖最新评论总数；评论列表中的已有评论该字段为 `null`。
 
-### 3.10 排行榜接口（"问的最多"）
+### 3.12 排行榜接口（"问的最多"）
 
 `GET /reco/leaderboard?window=daily&limit=10`
 
@@ -644,7 +646,7 @@ data: {"detail":"错误信息"}
 - `count`：同人去重后的热度计数（同一用户重复问只计一次）。
 - `sample_question`：点击条目后填入聊天输入框的样例问题。
 
-### 3.12 认证 — 注册
+### 3.13 认证 — 注册
 
 `POST /auth/register`
 
@@ -679,7 +681,7 @@ data: {"detail":"错误信息"}
 
 ---
 
-### 3.13 认证 — 登录
+### 3.14 认证 — 登录
 
 `POST /auth/login`
 
@@ -703,7 +705,7 @@ data: {"detail":"错误信息"}
 
 ---
 
-### 3.14 认证 — 当前用户
+### 3.15 认证 — 当前用户
 
 `GET /auth/me`
 
@@ -725,7 +727,7 @@ data: {"detail":"错误信息"}
 
 ---
 
-### 3.15 认证 — 刷新令牌
+### 3.16 认证 — 刷新令牌
 
 `POST /auth/refresh`
 
@@ -743,7 +745,7 @@ data: {"detail":"错误信息"}
 
 ---
 
-### 3.16 用户 — 个人资料
+### 3.17 用户 — 个人资料
 
 `GET /users/me`
 
@@ -781,7 +783,7 @@ data: {"detail":"错误信息"}
 
 ---
 
-### 3.17 用户 — 公开资料
+### 3.18 用户 — 公开资料
 
 `GET /users/{user_id}/public`
 
@@ -789,7 +791,7 @@ data: {"detail":"错误信息"}
 
 ---
 
-### 3.18 管理员 — 用户管理
+### 3.19 管理员 — 用户管理
 
 所有端点需要 `Authorization: Bearer <admin_token>`，非管理员返回 `403`。
 
@@ -1079,6 +1081,8 @@ data: {"detail":"错误信息"}
 ```
 
 `GET /collect/{post_id}/status` — 检查收藏状态（需认证）
+
+响应: `{"is_collected": true}`
 
 ### 5.3 浏览
 
