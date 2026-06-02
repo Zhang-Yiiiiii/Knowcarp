@@ -22,6 +22,7 @@ from app.api.endpoints.share import router as share_router
 from app.api.endpoints.system import router as system_router
 from app.api.endpoints.users import router as users_router
 from app.api.endpoints.view import router as view_router
+from app.api.endpoints.voice import router as voice_router
 
 router = APIRouter()
 
@@ -38,6 +39,7 @@ router.include_router(admin_users_router)
 router.include_router(system_router)
 router.include_router(knowledge_router)
 router.include_router(chat_router)
+router.include_router(voice_router)
 router.include_router(analytics_router)
 router.include_router(notifications_router)
 router.include_router(recommendations_router)

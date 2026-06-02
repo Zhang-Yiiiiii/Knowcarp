@@ -9,7 +9,7 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 | **后端**（FastAPI） | [backend/app/](backend/app/) | 文档导入 → 索引构建 → 会话式聊天 API（同步 + SSE 流式）→ 来源片段返回 → 热点统计 → 排行榜 → 最小帖子库与互动接口 |
 | **推荐系统** | [backend/app/reco/](backend/app/reco/) | 三段式流水线（召回 → 排序 → 重排过滤）；在线接口接入最小帖子库，支持本地 bge 向量召回并可降级到热度 / 新鲜度兜底；含「问的最多」排行榜（LLM 打标聚类 → PII 过滤 → 同人去重 / 时间衰减 → LLM 生成标题，后台预计算写快照）、合成数据生成器、双塔实验代码与离线评估 |
 | **爬虫系统** | [crawler/](crawler/) | 模板方法模式的校园数据采集框架（SCUT 官网 / 教务处 / 微信公众号），支持增量采集、线程级停止、定时调度；管理员后台面板可查看状态/来源/日志/运行历史并触发单源重爬 |
-| **前端**（React + Vite） | [frontend/](frontend/) | 聊天 / 帖子 / 设置 三板块 + 登录/注册 + 个人资料 + 管理员后台；聊天页右侧「问的最多」排行榜（日 / 周 / 月，点击回填）；多主题（明暗 × 5 配色），完整对接后端契约 |
+| **前端**（React + Vite） | [frontend/](frontend/) | 聊天 / 帖子 / 设置 三板块 + 登录/注册 + 个人资料 + 管理员后台；聊天页右侧「问的最多」排行榜（日 / 周 / 月，点击回填）、语音输入与回答朗读（本地浏览器 / 离线本机 / 云端 API 三链路，设置页切换）；多主题（明暗 × 5 配色），完整对接后端契约 |
 
 后端双模式：配置在线大模型走 `rag+llm`（生成式回答），未配置则降级 `retrieval-only`（仅返回相关片段）。
 
@@ -17,6 +17,7 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 
 - [docs/project-guide.md](docs/project-guide.md) — 后端整体设计与开发指引
 - [docs/api-contract.md](docs/api-contract.md) — 冻结的对外接口契约（前后端联调以此为准）
+- [docs/multimodal.md](docs/multimodal.md) — 多模态聊天说明（上传、存储、回放、限制）
 - [docs/post.md](docs/post.md) — 帖子 Post 模块实现说明（后端接口、SQLite、推荐适配、前端调用）
 - [docs/recommendation-design.md](docs/recommendation-design.md) — 推荐系统方案设计稿
 - [docs/reco-integration-contract.md](docs/reco-integration-contract.md) — 推荐与帖子后端 / 前端的集成契约
@@ -34,7 +35,10 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 - 内置中文系统提示词，明确 agent 身份为华南理工大学校园生活百事通。
 - 支持会话式聊天请求，使用 `conversation_id` 承载服务端线程状态。
 - 支持会话列表与历史消息查询，便于前端还原聊天侧边栏和会话详情。
+- 在 `rag+llm` 模式下支持多模态聊天输入（图片 / TXT / Markdown / PDF / DOCX）、历史回放、图片预览与会话删除时的物理文件清理。
+- 多模态附件上传与消息持久化具备一致性保护：批量上传失败会整批回滚，聊天落库与附件绑定在同一事务内完成。
 - 支持同步聊天响应与 SSE 流式输出。
+- 支持对话语音能力：语音输入（输入框麦克风，实时流式 / 整段转文字，3 秒静默或手动停止）与回答朗读（每条回答下方喇叭，聊天页右上角总开关控制是否自动朗读，默认关）。提供三条可切换链路：**本地浏览器**（Web Speech API，零配置）、**云端 API**（后端代理 OpenAI 兼容 audio，需配 `VOICE_*`）、**离线本机**（whisper.cpp + piper，断网可用，跑 `scripts/setup_voice.ps1` 下模型）。详见下方「语音能力配置」。
 - 支持在线推荐帖子流、帖子发布、作者删除、帖子详情、帖子点赞、评论、回复和评论点赞，供前端 `/posts` 板块联调。
 - 帖子信息流支持推荐、热门和最新三种排序；热门按点赞、阅读全文和评论的加权热度返回。
 - 支持两种回答模式：
@@ -55,7 +59,7 @@ KnowCarp 是「校园生活百事通」项目，面向华南理工大学学生�
 - [backend/app/config.py](backend/app/config.py)：环境变量与路径配置。
 - [backend/app/agent/campus_agent.py](backend/app/agent/campus_agent.py)：聊天入口编排，负责会话 ID、消息 ID、同步响应、流式事件以及 retrieval-only 回退路径。
 - [backend/app/api/routes.py](backend/app/api/routes.py)：HTTP 路由聚合入口。
-- [backend/app/api/endpoints](backend/app/api/endpoints)：按 system、auth、knowledge、admin、chat、posts、analytics、recommendations、leaderboard 划分的 HTTP 端点模块。
+- [backend/app/api/endpoints](backend/app/api/endpoints)：按 system、auth、knowledge、admin、chat、voice、posts、analytics、recommendations、leaderboard 划分的 HTTP 端点模块。
 - [backend/app/agent/runtime/agent_runtime_factory.py](backend/app/agent/runtime/agent_runtime_factory.py)：LangChain agent 运行时装配。
 - [backend/app/agent/tools/knowledge_retrieval_tool.py](backend/app/agent/tools/knowledge_retrieval_tool.py)：将现有 LlamaIndex 检索器包装为 agent 可调用工具。
 - [backend/app/persistence/conversation_store.py](backend/app/persistence/conversation_store.py)：会话与消息历史的 SQLite 持久化层。
@@ -160,6 +164,25 @@ JWT_EXPIRE_MINUTES=480
 
 当前推荐统一使用 `LLM_*` 变量名。历史变量 `API_KEY`、`MODEL`、`API_BASE`
 仍保留兼容，但不建议继续作为主配置写法。
+
+### 语音能力配置（可选）
+
+对话语音有三条可在前端「设置 > 语音」切换的链路（输入 / 输出可分别选择、自由组合）。
+默认组合：**语音输入 = 本地浏览器**（真流式、最跟手）、**语音输出 = 云端 API**（音质最佳），
+经实测对比后选定；新环境若未配 `VOICE_*` 凭据，可改用本地浏览器或离线朗读。
+
+- **本地浏览器**：浏览器原生 Web Speech API，零配置开箱即用（识别实际走浏览器厂商云）。
+- **云端 API**：经后端代理 OpenAI 兼容 audio 服务，音质最好。需在 `.env` 配 `VOICE_API_KEY`/`VOICE_BASE_URL`
+  （缺省回退 `LLM_*`）；注意 **DeepSeek 无 audio 接口**，需用支持 `audio.transcriptions`/`audio.speech` 的服务。
+- **离线本机**：真离线 whisper.cpp（转写）+ piper-tts（合成），断网可用、跨平台。一键准备：
+  - Windows：`pwsh scripts/setup_voice.ps1`
+  - Linux/macOS：`bash scripts/setup_voice.sh`
+  - （二者都调用跨平台的 `python scripts/setup_voice.py`，可加 `--whisper-model small` 等参数）
+
+  脚本会下载 whisper.cpp 二进制（Linux 无预编译则自动源码 cmake 编译，需 `git`/`cmake`/`build-essential`）+
+  ggml 模型、安装 `piper-tts` pip 包 + 下载中文语音模型、准备 `ffmpeg`（PATH 没有则下载静态构建），
+  并自动回填 `WHISPER_CPP_*`/`PIPER_MODEL`/`FFMPEG_BIN` 到 `.env`。下载物落在 `models/voice/`（已 .gitignore 忽略）。
+  piper 合成用 pip 包而非预编译二进制——后者 onnxruntime 在部分环境会崩、各平台不同，pip 包跨平台一致便于部署。
 
 系统提示词内置在 [backend/app/config.py](backend/app/config.py) 中，默认使用中文角色设定“华南理工大学校园生活百事通”，并要求在回答校内事实型问题、模型不确定的问题或依赖外部知识的问题时优先调用知识库检索工具。该提示词不再通过 [/.env](.env) 配置。
 

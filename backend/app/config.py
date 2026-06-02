@@ -66,6 +66,22 @@ class Settings(BaseSettings):
         default=ROOT_DIR / "data" / "state" / "knowcarp.sqlite3",
         validation_alias="APP_SQLITE_PATH",
     )
+    attachments_dir: Path = Field(
+        default=ROOT_DIR / "data" / "attachments",
+        validation_alias="ATTACHMENTS_DIR",
+    )
+    attachment_max_file_size_mb: int = Field(
+        default=20,
+        validation_alias="ATTACHMENT_MAX_FILE_SIZE_MB",
+    )
+    attachment_max_files_per_message: int = Field(
+        default=5,
+        validation_alias="ATTACHMENT_MAX_FILES_PER_MESSAGE",
+    )
+    attachment_unlinked_ttl_hours: int = Field(
+        default=24,
+        validation_alias="ATTACHMENT_UNLINKED_TTL_HOURS",
+    )
 
     llm_provider: str = Field(default="openai", validation_alias="LLM_PROVIDER")
     llm_api_key: str | None = Field(
@@ -80,6 +96,54 @@ class Settings(BaseSettings):
         default=None,
         validation_alias=AliasChoices("LLM_BASE_URL", "API_BASE"),
     )
+    voice_api_key: str | None = Field(
+        default=None,
+        validation_alias="VOICE_API_KEY",
+    )
+    voice_base_url: str | None = Field(
+        default=None,
+        validation_alias="VOICE_BASE_URL",
+    )
+    voice_stt_model: str = Field(
+        default="whisper-1",
+        validation_alias="VOICE_STT_MODEL",
+    )
+    voice_tts_model: str = Field(
+        default="tts-1",
+        validation_alias="VOICE_TTS_MODEL",
+    )
+    voice_tts_voice: str = Field(
+        default="alloy",
+        validation_alias="VOICE_TTS_VOICE",
+    )
+
+    # 离线本地语音引擎（whisper.cpp 转写 + piper 合成，子进程调二进制）
+    whisper_cpp_bin: str | None = Field(
+        default=None,
+        validation_alias="WHISPER_CPP_BIN",
+    )
+    whisper_cpp_model: str | None = Field(
+        default=None,
+        validation_alias="WHISPER_CPP_MODEL",
+    )
+    whisper_cpp_language: str = Field(
+        default="zh",
+        validation_alias="WHISPER_CPP_LANGUAGE",
+    )
+    # 已弃用：piper 合成改用 piper-tts Python 包，不再需要二进制。保留字段仅为兼容旧 .env。
+    piper_bin: str | None = Field(
+        default=None,
+        validation_alias="PIPER_BIN",
+    )
+    piper_model: str | None = Field(
+        default=None,
+        validation_alias="PIPER_MODEL",
+    )
+    ffmpeg_bin: str = Field(
+        default="ffmpeg",
+        validation_alias="FFMPEG_BIN",
+    )
+
     embedding_model: str = Field(
         default="BAAI/bge-small-zh-v1.5",
         validation_alias="EMBEDDING_MODEL",
@@ -138,6 +202,18 @@ class Settings(BaseSettings):
         return self.llm_base_url
 
     @property
+    def voice_effective_api_key(self) -> str | None:
+        """语音 API key：优先 VOICE_API_KEY，回退 LLM_API_KEY。"""
+
+        return self.voice_api_key or self.llm_api_key
+
+    @property
+    def voice_effective_base_url(self) -> str | None:
+        """语音 API base_url：优先 VOICE_BASE_URL，回退 LLM_BASE_URL。"""
+
+        return self.voice_base_url or self.llm_base_url
+
+    @property
     def cors_origins(self) -> list[str]:
         """Return the configured frontend origins allowed for CORS."""
 
@@ -163,6 +239,12 @@ class Settings(BaseSettings):
                 model_path = ROOT_DIR / model_path
             return str(model_path)
         return self.embedding_model
+
+    @property
+    def attachment_max_file_size_bytes(self) -> int:
+        """Return the maximum single attachment size in bytes."""
+
+        return self.attachment_max_file_size_mb * 1024 * 1024
 
 
 settings = Settings()

@@ -1,6 +1,6 @@
 # 用户认证与账户管理系统 — 技术交接文档
 
-> **版本**：v1.1　|　**分支**：`feature/user-database-v2`（已合并自 `feature/user-auth-system`）　|　**最后更新**：2026-06-01
+> **版本**：v2.1　|　**分支**：`feature/user-database-v2` + `fix/user-login`　|　**最后更新**：2026-06-02
 >
 > 本文档面向接手本系统后续维护或二次开发的工程师，完整描述用户认证与账户管理子系统的架构设计、技术选型、数据模型、API 契约、前端组件树、安全策略、测试方案与运维操作。
 >
@@ -181,26 +181,36 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username);
 
 #### `POST /auth/login` — 用户登录
 
-登录查找顺序：
-1. **users 表** — bcrypt 验证密码 → 成功则返回 JWT
-2. **`.env` admin 兼容** — 明文比对 `ADMIN_USERNAME` / `ADMIN_PASSWORD` → 调用 `ensure_admin()` 确保 DB 中有记录 → 返回 JWT
+登录流程（v2 统一认证）：
+1. **users 表** — bcrypt 验证密码 → 成功则返回 JWT (access + refresh)
+2. **管理员也可通过此端点登录** — 管理员只是 `role='admin'` 的普通用户，不再被拦截
 3. **均不匹配** — 执行假 bcrypt hash（防用户枚举）→ 返回 401
+
+> **v2 变更**：移除了 `.env` 明文比对兼容路径。`.env` 中的 `ADMIN_USERNAME`/`ADMIN_PASSWORD` 仅在服务器启动时（`ensure_admin()`）用于引导创建或同步管理员账户到数据库，运行时所有登录请求均通过数据库 bcrypt 校验。
 
 安全特性：
 - 用户不存在时对固定假密码执行完整 bcrypt 比对，使响应时间与失败登录一致
 - 登录失败调用 `login_limiter.record_failure(ip)`，5 次后返回 `429`
 - 错误消息包含剩余尝试次数
+- 两条登录路径（`/auth/login` 和 `/admin/login`）均按 IP 限流
 
-#### `POST /auth/refresh` — 刷新令牌
+#### `POST /admin/login` — 管理员登录
+
+- 独立的管理员登录入口，仅放行 `role='admin'` 的用户
+- 通过数据库 bcrypt 校验（不再读 `.env`）
+- 非管理员用户凭据正确也返回 401（防角色枚举）
+- 返回完整的 `AuthResponse`（access_token + refresh_token + user）
+
+#### `POST /auth/refresh` — 刷新令牌（v2 轮转）
 
 ```
 请求：{ "refresh_token": "eyJ..." }
-响应 200：{ "access_token": "eyJ...", "token_type": "bearer" }
+响应 200：{ "access_token": "eyJ...", "token_type": "bearer", "refresh_token": "eyJ..." }
 ```
 
 - 校验 `payload["type"] == "refresh"`
 - 校验用户仍存在且 status='active'
-- 返回新 access token（不返回新 refresh token，当前为简单轮换）
+- 每次调用签发新 access token 和新 refresh token（令牌轮转），前端应替换存储的旧 refresh token
 
 ### 4.2 用户端点
 
@@ -450,10 +460,10 @@ cd frontend && npx vitest run
 
 ### 9.1 首次部署检查清单
 
-- [ ] `.env` 中设置 `ADMIN_USERNAME` 和 `ADMIN_PASSWORD`
+- [ ] `.env` 中设置 `ADMIN_USERNAME` 和 `ADMIN_PASSWORD`（仅启动时引导用，运行时走 DB bcrypt 校验）
 - [ ] `.env` 中设置 `JWT_SECRET`（生产环境务必更换默认值）
 - [ ] 启动后端，确认日志无 `admin account sync failed`
-- [ ] 访问 `/login`，用管理员凭据登录
+- [ ] 访问 `/login` 或 `/admin/login`，用管理员凭据登录（两条路径均可）
 - [ ] 确认头部出现 AdminIcon，可进入 `/admin`
 
 ### 9.2 添加新管理员
@@ -469,7 +479,13 @@ UPDATE users SET role = 'admin', updated_at = datetime('now') WHERE username = '
 
 ### 9.3 重置管理员密码
 
-修改 `.env` 中 `ADMIN_PASSWORD`，重启服务。`ensure_admin()` 在 lifespan 中自动更新密码。
+**方式一（推荐）：管理后台操作**
+管理员进入 `/admin` → 用户管理 → 找到 admin 用户 → 通过编辑功能修改密码（密码会自动 bcrypt 哈希化）。
+
+**方式二：修改 `.env` 并重启**
+修改 `.env` 中 `ADMIN_PASSWORD`，重启服务。`ensure_admin()` 在 lifespan 中自动将新密码 bcrypt 哈希化后同步到数据库。
+
+> **v2 说明**：`.env` 密码仅用于启动引导。运行时不读取 `.env` —— 管理员登录、普通登录均通过数据库 bcrypt 校验。运行时修改管理员密码应通过管理后台或直接操作数据库。
 
 ### 9.4 清理测试数据
 

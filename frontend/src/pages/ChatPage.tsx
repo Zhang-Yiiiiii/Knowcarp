@@ -12,6 +12,9 @@ import type { ChatMessage, ContributionSuggestion } from '../features/chat/types
 import { ContributionCard } from '../features/contribution/ContributionCard'
 import { LeaderboardPanel } from '../features/leaderboard/LeaderboardPanel'
 import { useSettings } from '../features/settings/useSettings'
+import { useTextToSpeech } from '../features/chat/voice/useTextToSpeech'
+import { stripMarkdownForSpeech } from '../features/chat/voice/useTextToSpeech'
+import { SpeakerIcon, SpeakerOffIcon } from '../components/icons'
 
 interface ContributionContext {
   assistantId: string
@@ -38,7 +41,7 @@ export function ChatPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [isSidebarOpen, setIsSidebarOpen] = useState(true)
   const draft = searchParams.get('draft') ?? ''
-  const { settings } = useSettings()
+  const { settings, updateSettings } = useSettings()
   const {
     messages,
     isSending,
@@ -64,6 +67,18 @@ export function ChatPage() {
     setSearchParams,
   })
   const bodyRef = useRef<HTMLDivElement>(null)
+  const tts = useTextToSpeech(settings.voiceTtsProvider, settings.apiBaseUrl)
+  // 已自动朗读过的消息 id，避免重复朗读同一条。
+  const autoSpokenIdRef = useRef<string | null>(null)
+  const speakMessage = (id: string, content: string) => {
+    tts.speak(id, stripMarkdownForSpeech(content))
+  }
+  const toggleAutoSpeak = () => {
+    if (settings.voiceAutoSpeak) {
+      tts.stop()
+    }
+    updateSettings({ voiceAutoSpeak: !settings.voiceAutoSpeak })
+  }
   const error = chatError ?? conversationLoadError
   const lastMessage = messages[messages.length - 1]
   const lastMessageKey = lastMessage
@@ -93,6 +108,26 @@ export function ChatPage() {
       body.scrollTop = body.scrollHeight
     }
   }, [isSending, lastMessageKey])
+
+  // 喇叭开关开启时，最新一条 assistant 回答完成后自动朗读（每条只读一次）。
+  useEffect(() => {
+    if (!settings.voiceAutoSpeak || isSending) {
+      return
+    }
+    const last = messages[messages.length - 1]
+    if (
+      last &&
+      last.role === 'assistant' &&
+      last.status === 'sent' &&
+      last.content &&
+      autoSpokenIdRef.current !== last.id
+    ) {
+      autoSpokenIdRef.current = last.id
+      tts.speak(last.id, stripMarkdownForSpeech(last.content))
+    }
+    // tts 引用稳定，故意不入依赖避免重复触发。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings.voiceAutoSpeak, isSending, lastMessageKey])
 
   const handleLeaderboardClick = (sampleQuestion: string) => {
     setPrefill((prev) => ({
@@ -144,6 +179,26 @@ export function ChatPage() {
             <h1 className="page-title">聊天</h1>
             <p className="page-subtitle">校园生活智能问答</p>
           </div>
+          {tts.supported && (
+            <button
+              type="button"
+              className={`chat-tts-toggle${settings.voiceAutoSpeak ? ' chat-tts-toggle--on' : ''}`}
+              aria-label={settings.voiceAutoSpeak ? '关闭自动朗读' : '开启自动朗读'}
+              aria-pressed={settings.voiceAutoSpeak}
+              title={
+                settings.voiceAutoSpeak
+                  ? '自动朗读已开启，点击关闭'
+                  : '自动朗读已关闭，点击开启'
+              }
+              onClick={toggleAutoSpeak}
+            >
+              {settings.voiceAutoSpeak ? (
+                <SpeakerIcon width={18} height={18} />
+              ) : (
+                <SpeakerOffIcon width={18} height={18} />
+              )}
+            </button>
+          )}
         </header>
 
         <div className="chat-body" ref={bodyRef}>
@@ -154,6 +209,10 @@ export function ChatPage() {
               messages={messages}
               isSending={isSending}
               onSuggestionClick={send}
+              ttsSupported={tts.supported}
+              speakingId={tts.speakingId}
+              onSpeak={speakMessage}
+              onStopSpeak={tts.stop}
             />
           )}
           {contribution &&
@@ -178,6 +237,8 @@ export function ChatPage() {
           disabled={isSending || isLoadingConversation}
           onSend={send}
           prefill={prefill}
+          sttProvider={settings.voiceSttProvider}
+          apiBaseUrl={settings.apiBaseUrl}
         />
       </section>
 

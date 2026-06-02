@@ -6,15 +6,19 @@ import sys
 
 from langchain_core.documents import Document
 from langchain_core.messages import AIMessageChunk
+import pytest
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR / "backend"))
 
 from app.agent.conversation_title import ConversationTitleResult
 from app.agent.campus_agent import CampusAgent
+from app.attachments.base import PreparedAttachment
 from app.config import Settings
 from app.llm.llm_client import FakeLLMClient
 from app.models.schemas import (
+    ChatAttachment,
+    ChatAttachmentRef,
     ChatRequest,
     ChatRequestMessage,
     ConversationListResponse,
@@ -22,6 +26,13 @@ from app.models.schemas import (
     ConversationMessagesResponse,
     ConversationSummary,
     RetrievedAnswer,
+)
+from app.persistence.attachment_store import AttachmentStore
+from app.persistence.conversation_store import ConversationStore
+from app.services.attachment_service import (
+    AttachmentService,
+    StoredAttachmentFile,
+    UploadAttachmentInput,
 )
 
 
@@ -152,12 +163,97 @@ class _FakeConversationSearchService:
         return self._result
 
 
+class _FakeAttachmentService:
+    """Minimal fake attachment service used by chat tests."""
+
+    def __init__(
+        self,
+        prepared: list[PreparedAttachment] | None = None,
+        message_attachments: dict[str, list[ChatAttachment]] | None = None,
+        conversation_attachment_files: (
+            dict[str, list[StoredAttachmentFile]] | None
+        ) = None,
+    ) -> None:
+        self._prepared = prepared or []
+        self._message_attachments = message_attachments or {}
+        self._conversation_attachment_files = conversation_attachment_files or {}
+        self.resolve_calls: list[tuple[str | None, list[str]]] = []
+        self.link_calls: list[tuple[str, str, str | None, list[str]]] = []
+        self.conversation_file_calls: list[tuple[str, str | None]] = []
+        self.deleted_attachment_file_calls: list[list[str]] = []
+        self.released_attachment_calls: list[tuple[str | None, list[str]]] = []
+        self.attachment_store = object()
+
+    def resolve_attachments(self, attachment_refs, *, user_id: str | None):
+        attachment_ids = [ref.attachment_id for ref in attachment_refs]
+        self.resolve_calls.append((user_id, attachment_ids))
+        return list(self._prepared)
+
+    def link_attachments(
+        self,
+        attachment_refs,
+        *,
+        conversation_id: str,
+        message_id: str,
+        user_id: str | None,
+    ):
+        attachment_ids = [ref.attachment_id for ref in attachment_refs]
+        self.link_calls.append((conversation_id, message_id, user_id, attachment_ids))
+        return []
+
+    def list_message_attachments(self, message_id: str):
+        return list(self._message_attachments.get(message_id, []))
+
+    def list_conversation_attachment_files(
+        self,
+        conversation_id: str,
+        *,
+        user_id: str | None,
+    ):
+        self.conversation_file_calls.append((conversation_id, user_id))
+        return list(self._conversation_attachment_files.get(conversation_id, []))
+
+    def delete_attachment_files(self, attachment_files):
+        self.deleted_attachment_file_calls.append(
+            [item.attachment.attachment_id for item in attachment_files]
+        )
+
+    def release_unlinked_attachments(self, attachment_refs, *, user_id: str | None):
+        attachment_ids = [ref.attachment_id for ref in attachment_refs]
+        self.released_attachment_calls.append((user_id, attachment_ids))
+
+
 class _ExplodingLLMClient:
     """Title client double that always fails."""
 
     def invoke_json(self, *, prompt: str, schema):
         del prompt, schema
         raise RuntimeError("llm unavailable")
+
+
+class _ExplodingQueryLogService(_FakeQueryLogService):
+    """Query-log double that simulates disk or filesystem failures."""
+
+    def record_question(self, question: str, user_id: str | None, mode: str) -> None:
+        del question, user_id, mode
+        raise OSError("disk full")
+
+
+class _FailingLinkAttachmentStore(AttachmentStore):
+    """Attachment store double that fails during the transactional link step."""
+
+    def link_attachments_in_connection(
+        self,
+        connection,
+        attachment_ids: list[str],
+        *,
+        conversation_id: str,
+        message_id: str,
+        user_id: str | None,
+        linked_at: datetime,
+    ) -> list[ChatAttachment]:
+        del connection, attachment_ids, conversation_id, message_id, user_id, linked_at
+        raise RuntimeError("附件绑定失败")
 
 
 def test_campus_agent_uses_agent_runtime_when_llm_is_configured(
@@ -288,6 +384,116 @@ def test_campus_agent_falls_back_to_legacy_answer_without_llm(
     ]
 
 
+def test_campus_agent_releases_unlinked_attachments_when_chat_fails(
+    monkeypatch,
+) -> None:
+    """Best-effort cleanup should run when one send fails before linking."""
+
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    config = Settings(_env_file=None)
+    attachment_service = _FakeAttachmentService(
+        prepared=[
+            PreparedAttachment(
+                attachment_id="att-1",
+                kind="text",
+                mime_type="text/plain",
+                file_name="guide.txt",
+                file_size=12,
+                created_at=datetime(2026, 5, 30, tzinfo=timezone.utc),
+                summary="附件摘要",
+                extracted_text="附件正文",
+            )
+        ]
+    )
+
+    def _legacy_answerer(_: str) -> RetrievedAnswer:
+        raise RuntimeError("回答失败")
+
+    agent = CampusAgent(
+        config=config,
+        legacy_answerer=_legacy_answerer,
+        attachment_service_=attachment_service,
+    )
+
+    with pytest.raises(RuntimeError, match="回答失败"):
+        agent.chat(
+            ChatRequest(
+                user_id="user-1",
+                message=ChatRequestMessage(
+                    attachments=[ChatAttachmentRef(attachment_id="att-1")]
+                ),
+            )
+        )
+
+    assert attachment_service.released_attachment_calls == [("user-1", ["att-1"])]
+
+
+def test_campus_agent_does_not_leave_history_when_attachment_link_fails(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    """A failed attachment bind must not leave a persisted conversation turn."""
+
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    config = Settings(
+        _env_file=None,
+        APP_SQLITE_PATH=tmp_path / "state" / "knowcarp.sqlite3",
+        ATTACHMENTS_DIR=tmp_path / "attachments",
+    )
+    conversation_store = ConversationStore(config)
+    attachment_store = _FailingLinkAttachmentStore(config)
+    attachment_service = AttachmentService(
+        config=config,
+        attachment_store_=attachment_store,
+    )
+    uploaded = attachment_service.upload_files(
+        [
+            UploadAttachmentInput(
+                file_name="guide.txt",
+                mime_type="text/plain",
+                content=b"hello world",
+            )
+        ],
+        user_id="user-1",
+    )
+    attachment_id = uploaded[0].attachment_id
+    agent = CampusAgent(
+        config=config,
+        conversation_store_=conversation_store,
+        attachment_service_=attachment_service,
+        legacy_answerer=lambda _: RetrievedAnswer(
+            answer="我已阅读附件。",
+            mode="retrieval-only",
+            sources=[],
+        ),
+    )
+
+    with pytest.raises(RuntimeError, match="附件绑定失败"):
+        agent.chat(
+            ChatRequest(
+                conversation_id="conv-rollback-1",
+                user_id="user-1",
+                message=ChatRequestMessage(
+                    message_id="msg-user-1",
+                    content="请阅读附件",
+                    attachments=[ChatAttachmentRef(attachment_id=attachment_id)],
+                ),
+            )
+        )
+
+    assert (
+        conversation_store.get_conversation_messages(
+            "conv-rollback-1",
+            user_id="user-1",
+        )
+        is None
+    )
+    assert (
+        attachment_store.get_attachment_records([attachment_id], user_id="user-1") == []
+    )
+    assert not any(path.is_file() for path in config.attachments_dir.rglob("*"))
+
+
 def test_campus_agent_records_distinct_turn_timestamps(monkeypatch) -> None:
     """Persist separate user and assistant timestamps for one chat turn."""
 
@@ -341,6 +547,96 @@ def test_campus_agent_records_distinct_turn_timestamps(monkeypatch) -> None:
         tzinfo=timezone.utc,
     )
     assert response.message.created_at == saved_turn["assistant_created_at"]
+
+
+def test_campus_agent_ignores_query_log_failures_after_turn_is_saved(
+    monkeypatch,
+) -> None:
+    """Analytics failures should not turn one successful chat into an error."""
+
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    config = Settings(_env_file=None)
+    conversation_store = _FakeConversationStore()
+    agent = CampusAgent(
+        config=config,
+        query_log_service_=_ExplodingQueryLogService(),
+        legacy_answerer=lambda _: RetrievedAnswer(
+            answer="当前未配置在线大模型。",
+            mode="retrieval-only",
+            sources=[],
+        ),
+        conversation_store_=conversation_store,
+    )
+
+    response = agent.chat(
+        ChatRequest(message=ChatRequestMessage(content="宿舍门禁时间是什么时候？"))
+    )
+
+    assert response.mode == "retrieval-only"
+    assert (
+        conversation_store.saved_turns[0]["conversation_id"] == response.conversation_id
+    )
+
+
+def test_campus_agent_includes_uploaded_attachments_in_agent_input(monkeypatch) -> None:
+    """Uploaded attachments should be converted into multimodal agent input."""
+
+    monkeypatch.setenv("LLM_API_KEY", "test-key")
+    config = Settings(_env_file=None)
+    runtime = _FakeRuntime(
+        {
+            "messages": [
+                _FakeMessage(message_type="ai", content="我已经阅读了附件内容。")
+            ]
+        }
+    )
+    prepared_attachment = PreparedAttachment(
+        attachment_id="att-1",
+        kind="text",
+        mime_type="text/plain",
+        file_name="guide.txt",
+        file_size=12,
+        created_at=datetime(2026, 5, 20, tzinfo=timezone.utc),
+        summary="测试附件内容",
+        extracted_text="测试附件内容",
+        content_block={
+            "type": "text",
+            "text": "用户上传的文本文件《guide.txt》内容如下：\n测试附件内容",
+        },
+    )
+    attachment_service = _FakeAttachmentService(prepared=[prepared_attachment])
+    conversation_store = _FakeConversationStore()
+    agent = CampusAgent(
+        config=config,
+        agent_runtime=runtime,
+        retrieval_tool=_FakeRetrievalTool([]),
+        conversation_store_=conversation_store,
+        attachment_service_=attachment_service,
+        legacy_answerer=lambda _: (_ for _ in ()).throw(AssertionError("no legacy")),
+    )
+
+    response = agent.chat(
+        ChatRequest(
+            user_id="user-1",
+            message=ChatRequestMessage(
+                content="请总结附件内容",
+                attachments=[ChatAttachmentRef(attachment_id="att-1")],
+            ),
+        )
+    )
+
+    request_content = runtime.invocations[0][0]["messages"][0]["content"]
+    assert isinstance(request_content, list)
+    assert request_content[0]["type"] == "text"
+    assert request_content[1]["type"] == "text"
+    assert "guide.txt" in request_content[1]["text"]
+    assert attachment_service.resolve_calls == [("user-1", ["att-1"])]
+    assert conversation_store.saved_turns[0]["attachment_ids"] == ["att-1"]
+    assert (
+        conversation_store.saved_turns[0]["attachment_store_"]
+        is attachment_service.attachment_store
+    )
+    assert "guide.txt" in conversation_store.saved_turns[0]["user_content"]
 
 
 def test_campus_agent_generates_llm_title_for_new_conversation(monkeypatch) -> None:
@@ -662,6 +958,119 @@ def test_campus_agent_stream_emits_error_event_on_non_runtime_error(
     assert events[-1].data["detail"] == "检索服务不可用"
 
 
+def test_campus_agent_stream_releases_unlinked_attachments_on_error(
+    monkeypatch,
+) -> None:
+    """Streaming failures should also release still-unlinked attachments."""
+
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    config = Settings(_env_file=None)
+    attachment_service = _FakeAttachmentService(
+        prepared=[
+            PreparedAttachment(
+                attachment_id="att-1",
+                kind="text",
+                mime_type="text/plain",
+                file_name="guide.txt",
+                file_size=12,
+                created_at=datetime(2026, 5, 30, tzinfo=timezone.utc),
+                summary="附件摘要",
+                extracted_text="附件正文",
+            )
+        ]
+    )
+
+    def _legacy_answerer(_: str) -> RetrievedAnswer:
+        raise ValueError("检索服务不可用")
+
+    agent = CampusAgent(
+        config=config,
+        legacy_answerer=_legacy_answerer,
+        attachment_service_=attachment_service,
+    )
+
+    events = list(
+        agent.stream_chat(
+            ChatRequest(
+                user_id="user-1",
+                message=ChatRequestMessage(
+                    attachments=[ChatAttachmentRef(attachment_id="att-1")]
+                ),
+                stream=True,
+            )
+        )
+    )
+
+    assert events[-1].event == "error"
+    assert attachment_service.released_attachment_calls == [("user-1", ["att-1"])]
+
+
+def test_campus_agent_stream_does_not_emit_completed_when_persist_fails(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    """Streaming should end with error only when transactional persistence fails."""
+
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    config = Settings(
+        _env_file=None,
+        APP_SQLITE_PATH=tmp_path / "state" / "knowcarp.sqlite3",
+        ATTACHMENTS_DIR=tmp_path / "attachments",
+    )
+    conversation_store = ConversationStore(config)
+    attachment_store = _FailingLinkAttachmentStore(config)
+    attachment_service = AttachmentService(
+        config=config,
+        attachment_store_=attachment_store,
+    )
+    uploaded = attachment_service.upload_files(
+        [
+            UploadAttachmentInput(
+                file_name="guide.txt",
+                mime_type="text/plain",
+                content=b"hello world",
+            )
+        ],
+        user_id="user-1",
+    )
+    attachment_id = uploaded[0].attachment_id
+    agent = CampusAgent(
+        config=config,
+        conversation_store_=conversation_store,
+        attachment_service_=attachment_service,
+        legacy_answerer=lambda _: RetrievedAnswer(
+            answer="当前未配置在线大模型。",
+            mode="retrieval-only",
+            sources=[],
+        ),
+    )
+
+    events = list(
+        agent.stream_chat(
+            ChatRequest(
+                conversation_id="conv-stream-rollback",
+                user_id="user-1",
+                message=ChatRequestMessage(
+                    message_id="msg-user-stream",
+                    content="请阅读附件",
+                    attachments=[ChatAttachmentRef(attachment_id=attachment_id)],
+                ),
+                stream=True,
+            )
+        )
+    )
+
+    assert all(event.event != "message.completed" for event in events)
+    assert events[-1].event == "error"
+    assert (
+        conversation_store.get_conversation_messages(
+            "conv-stream-rollback",
+            user_id="user-1",
+        )
+        is None
+    )
+
+
 def test_campus_agent_lists_persisted_conversations() -> None:
     """Expose persisted conversations for frontend list views."""
 
@@ -693,6 +1102,16 @@ def test_campus_agent_returns_persisted_conversation_messages() -> None:
     """Expose persisted conversation history for frontend detail views."""
 
     conversation_store = _FakeConversationStore()
+    attachment = ChatAttachment(
+        attachment_id="att-1",
+        kind="text",
+        mime_type="text/plain",
+        file_name="guide.txt",
+        file_size=12,
+        summary="测试附件",
+        extracted_text="测试附件正文",
+        created_at="2026-05-20T00:00:00Z",
+    )
     conversation_store.messages["conv-1"] = ConversationMessagesResponse(
         conversation_id="conv-1",
         user_id="user-1",
@@ -718,11 +1137,17 @@ def test_campus_agent_returns_persisted_conversation_messages() -> None:
             ),
         ],
     )
-    agent = CampusAgent(conversation_store_=conversation_store)
+    agent = CampusAgent(
+        conversation_store_=conversation_store,
+        attachment_service_=_FakeAttachmentService(
+            message_attachments={"msg-user-1": [attachment]}
+        ),
+    )
 
     response = agent.get_conversation_messages("conv-1", user_id="user-1")
 
     assert response.messages[0].role == "user"
+    assert response.messages[0].attachments[0].attachment_id == "att-1"
     assert response.messages[1].role == "assistant"
     assert conversation_store.message_calls == [("conv-1", "user-1")]
 
@@ -740,8 +1165,32 @@ def test_campus_agent_deletes_persisted_conversation() -> None:
         updated_at="2026-05-20T00:01:00Z",
         messages=[],
     )
-    agent = CampusAgent(conversation_store_=conversation_store)
+    attachment_service = _FakeAttachmentService(
+        conversation_attachment_files={
+            "conv-1": [
+                StoredAttachmentFile(
+                    attachment=ChatAttachment(
+                        attachment_id="att-1",
+                        kind="text",
+                        mime_type="text/plain",
+                        file_name="guide.txt",
+                        file_size=12,
+                        summary="测试附件",
+                        extracted_text="测试附件正文",
+                        created_at="2026-05-20T00:00:00Z",
+                    ),
+                    stored_path=Path("data/attachments/att-1/guide.txt"),
+                )
+            ]
+        }
+    )
+    agent = CampusAgent(
+        conversation_store_=conversation_store,
+        attachment_service_=attachment_service,
+    )
 
     agent.delete_conversation("conv-1", user_id="user-1")
 
     assert conversation_store.delete_calls == [("conv-1", "user-1")]
+    assert attachment_service.conversation_file_calls == [("conv-1", "user-1")]
+    assert attachment_service.deleted_attachment_file_calls == [["att-1"]]

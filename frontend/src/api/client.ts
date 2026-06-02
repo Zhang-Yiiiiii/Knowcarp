@@ -1,6 +1,50 @@
 // 统一的后端请求封装：拼接地址、设置 JSON 头、解析错误体。
 
-import { getToken, logout } from '../features/auth/authStore'
+import { getToken, getRefreshToken, login, logout, AUTH_STORAGE_KEY } from '../features/auth/authStore'
+
+interface TokenPair { access_token: string; refresh_token: string }
+let refreshPromise: Promise<TokenPair | null> | null = null
+
+async function tryRefreshToken(baseUrl: string): Promise<TokenPair | null> {
+  const currentRefreshToken = getRefreshToken()
+  if (!currentRefreshToken) return null
+
+  // Dedup concurrent refresh attempts
+  if (refreshPromise) return refreshPromise
+
+  refreshPromise = (async () => {
+    try {
+      const res = await fetch(`${baseUrl}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: currentRefreshToken }),
+      })
+      if (!res.ok) return null
+      const body = await res.json() as { access_token: string; refresh_token?: string | null }
+      return {
+        access_token: body.access_token,
+        refresh_token: body.refresh_token ?? currentRefreshToken,
+      }
+    } catch {
+      return null
+    } finally {
+      refreshPromise = null
+    }
+  })()
+
+  return refreshPromise
+}
+
+function loadAuthStateForRefresh(): { user: { id: number; username: string; displayName: string; avatar: string; role: string; createdAt: string }; refreshToken: string | null } | null {
+  try {
+    const raw = localStorage.getItem(AUTH_STORAGE_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (parsed.user) return parsed
+    }
+  } catch { /* ignore */ }
+  return null
+}
 
 /** 认证失效时清掉 token，AuthGuard 会自动把用户踢回 /login。
  *  - 401：token 过期/无效，认证层失效，一律登出。
@@ -45,12 +89,35 @@ export async function apiFetch<T>(
 
   let response: Response
   try {
-    response = await fetch(url, withJsonHeaders(init))
+    response = await fetch(url, withRequestHeaders(init))
   } catch {
     throw new ApiError(0, '无法连接后端服务，请检查网络或设置中的后端地址。')
   }
 
   if (!response.ok) {
+    if (response.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/admin/login')) {
+      const tokens = await tryRefreshToken(baseUrl)
+      if (tokens) {
+        const stored = loadAuthStateForRefresh()
+        if (stored?.user) {
+          login(tokens.access_token, tokens.refresh_token, stored.user)
+        }
+        // Retry the original request with the new token
+        const retryResponse = await fetch(url, withRequestHeaders({
+          ...init,
+          headers: {
+            ...(init?.headers as Record<string, string> ?? {}),
+            Authorization: `Bearer ${tokens.access_token}`,
+          },
+        }))
+        if (retryResponse.ok) {
+          if (retryResponse.status === 204) {
+            return undefined as T
+          }
+          return (await retryResponse.json()) as T
+        }
+      }
+    }
     handleAuthFailure(path, response.status)
     throw new ApiError(response.status, await extractErrorDetail(response))
   }
@@ -64,6 +131,61 @@ export async function apiFetch<T>(
   } catch {
     throw new ApiError(response.status, '后端响应格式异常，无法解析。')
   }
+}
+
+/** 上传 multipart 表单（如音频片段）并返回解析后的 JSON 响应体。 */
+export async function postForm<T>(
+  baseUrl: string,
+  path: string,
+  form: FormData,
+): Promise<T> {
+  const url = buildApiUrl(baseUrl, path)
+
+  let response: Response
+  try {
+    // 不手动设 Content-Type：浏览器会带上正确的 multipart boundary。
+    response = await fetch(url, { method: 'POST', body: form })
+  } catch {
+    throw new ApiError(0, '无法连接后端服务，请检查网络或设置中的后端地址。')
+  }
+
+  if (!response.ok) {
+    handleAuthFailure(path, response.status)
+    throw new ApiError(response.status, await extractErrorDetail(response))
+  }
+
+  try {
+    return (await response.json()) as T
+  } catch {
+    throw new ApiError(response.status, '后端响应格式异常，无法解析。')
+  }
+}
+
+/** 发起 JSON 请求并把响应体当作二进制音频取回为 Blob（用于 TTS 播放）。 */
+export async function postForAudioBlob(
+  baseUrl: string,
+  path: string,
+  payload: unknown,
+): Promise<Blob> {
+  const url = buildApiUrl(baseUrl, path)
+
+  let response: Response
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+  } catch {
+    throw new ApiError(0, '无法连接后端服务，请检查网络或设置中的后端地址。')
+  }
+
+  if (!response.ok) {
+    handleAuthFailure(path, response.status)
+    throw new ApiError(response.status, await extractErrorDetail(response))
+  }
+
+  return response.blob()
 }
 
 export interface ServerSentEventMessage {
@@ -82,7 +204,7 @@ export async function streamApiFetch(
 
   let response: Response
   try {
-    response = await fetch(url, withJsonHeaders(init))
+    response = await fetch(url, withRequestHeaders(init))
   } catch {
     throw new ApiError(0, '无法连接后端服务，请检查网络或设置中的后端地址。')
   }
@@ -99,17 +221,22 @@ export async function streamApiFetch(
   await consumeEventStream(response.body, onEvent)
 }
 
-function buildApiUrl(baseUrl: string, path: string): string {
+export function buildApiUrl(baseUrl: string, path: string): string {
   return `${baseUrl.replace(/\/+$/, '')}${path}`
 }
 
-function withJsonHeaders(init?: RequestInit): RequestInit {
+function withRequestHeaders(init?: RequestInit): RequestInit {
+  const headers = new Headers(init?.headers ?? {})
+  const isFormData =
+    typeof FormData !== 'undefined' && init?.body instanceof FormData
+
+  if (!isFormData && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json')
+  }
+
   return {
     ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {}),
-    },
+    headers,
   }
 }
 

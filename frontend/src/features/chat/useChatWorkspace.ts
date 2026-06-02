@@ -21,7 +21,7 @@ export interface UseChatWorkspaceResult {
   messages: ChatMessage[]
   isSending: boolean
   chatError: string | null
-  send: (content: string) => Promise<void>
+  send: (content: string, files?: File[]) => Promise<void>
   startNewConversation: () => void
   activeConversationId: string | null
   isLoadingConversation: boolean
@@ -120,7 +120,10 @@ export function useChatWorkspace({
         hydratedConversationIdRef.current = response.conversation_id
         hydrateConversation(
           response.conversation_id,
-          mapConversationMessages(response.messages),
+          mapConversationMessages(response.messages, {
+            apiBaseUrl,
+            userId,
+          }),
         )
       } catch (err) {
         if (cancelled) {
@@ -152,8 +155,8 @@ export function useChatWorkspace({
   }, [activeConversationId, conversationId, updateConversationParam])
 
   const send = useCallback(
-    async (content: string) => {
-      await sendChat(content)
+    async (content: string, files: File[] = []) => {
+      await sendChat(content, files)
       await history.reload()
     },
     [history, sendChat],
