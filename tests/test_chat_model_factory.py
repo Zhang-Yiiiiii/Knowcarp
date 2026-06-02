@@ -45,21 +45,3 @@ def test_chat_model_factory_accepts_legacy_env_aliases(monkeypatch) -> None:
     assert hasattr(model, "stream")
     assert config.llm_model_name == "gpt-5-nano"
     assert config.llm_api_key == "test-key"
-
-
-def test_chat_model_factory_builds_rag_profile(monkeypatch) -> None:
-    """Build the dedicated RAG judge model from RAG-specific settings."""
-
-    monkeypatch.setenv("LLM_MODEL", "main-model")
-    monkeypatch.setenv("LLM_API_KEY", "main-key")
-    monkeypatch.setenv("RAG_LLM_PROVIDER", "openai")
-    monkeypatch.setenv("RAG_LLM_MODEL", "rag-model")
-    monkeypatch.setenv("RAG_LLM_API_KEY", "rag-key")
-    monkeypatch.setenv("RAG_LLM_BASE_URL", "https://rag.example.com/v1")
-
-    config = Settings(_env_file=None)
-    model = ChatModelFactory.for_rag(config).build()
-
-    assert model is not None
-    assert hasattr(model, "invoke")
-    assert hasattr(model, "stream")

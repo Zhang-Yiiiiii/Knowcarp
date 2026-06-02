@@ -93,7 +93,9 @@ class GroundingEvaluator:
 
         try:
             found, draft = self._judge_with_llm(question, documents)
-        except Exception:  # noqa: BLE001 - judging is best-effort; stay quiet on failure.
+        except (
+            Exception
+        ):  # noqa: BLE001 - judging is best-effort; stay quiet on failure.
             return GroundingInfo(answer_found=True, top_score=top_score)
 
         if found:
@@ -218,5 +220,5 @@ class GroundingEvaluator:
         """Build and cache the chat model used for judging."""
 
         if self._chat_model is None:
-            self._chat_model = ChatModelFactory.for_rag(self._config).build()
+            self._chat_model = ChatModelFactory(self._config).build()
         return self._chat_model

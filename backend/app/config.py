@@ -96,22 +96,6 @@ class Settings(BaseSettings):
         default=None,
         validation_alias=AliasChoices("LLM_BASE_URL", "API_BASE"),
     )
-    rag_llm_provider: str = Field(
-        default="openai",
-        validation_alias="RAG_LLM_PROVIDER",
-    )
-    rag_llm_api_key: str | None = Field(
-        default=None,
-        validation_alias="RAG_LLM_API_KEY",
-    )
-    rag_llm_model_name: str = Field(
-        default="gpt-5-nano",
-        validation_alias="RAG_LLM_MODEL",
-    )
-    rag_llm_base_url: str | None = Field(
-        default=None,
-        validation_alias="RAG_LLM_BASE_URL",
-    )
     voice_api_key: str | None = Field(
         default=None,
         validation_alias="VOICE_API_KEY",
