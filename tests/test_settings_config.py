@@ -51,6 +51,24 @@ def test_settings_parse_cors_origins_into_list(monkeypatch) -> None:
     ]
 
 
+def test_settings_read_dedicated_rag_llm_fields(monkeypatch) -> None:
+    """Keep the dedicated RAG judge model settings separate from main LLM."""
+
+    monkeypatch.setenv("LLM_MODEL", "main-model")
+    monkeypatch.setenv("LLM_API_KEY", "main-key")
+    monkeypatch.setenv("RAG_LLM_MODEL", "rag-model")
+    monkeypatch.setenv("RAG_LLM_API_KEY", "rag-key")
+    monkeypatch.setenv("RAG_LLM_BASE_URL", "https://rag.example.com/v1")
+
+    config = Settings(_env_file=None)
+
+    assert config.llm_model_name == "main-model"
+    assert config.llm_api_key == "main-key"
+    assert config.rag_llm_model_name == "rag-model"
+    assert config.rag_llm_api_key == "rag-key"
+    assert config.rag_llm_base_url == "https://rag.example.com/v1"
+
+
 def test_settings_provide_default_cors_origins() -> None:
     """Expose the local Vite dev server origins as the CORS default."""
 

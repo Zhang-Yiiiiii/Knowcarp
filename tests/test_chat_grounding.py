@@ -2,8 +2,10 @@
 
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 
 from langchain_core.documents import Document
+import app.rag.grounding as grounding
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR / "backend"))
@@ -128,6 +130,32 @@ def test_llm_failure_defaults_to_found() -> None:
 
     assert result.answer_found is True
     assert result.contribution_suggestion is None
+
+
+def test_grounding_evaluator_builds_rag_model_profile(monkeypatch) -> None:
+    """Grounding uses the dedicated RAG model profile instead of main LLM."""
+
+    captured: dict[str, object] = {}
+
+    class _FakeFactory:
+        @classmethod
+        def for_rag(cls, config):
+            captured["config"] = config
+            return cls()
+
+        def build(self):
+            captured["built"] = True
+            return _RecordingChatModel(
+                '{"answer_found": true, "post_draft": null}'
+            )
+
+    monkeypatch.setattr(grounding, "ChatModelFactory", _FakeFactory)
+    evaluator = GroundingEvaluator(config=Settings(_env_file=None))
+
+    result = evaluator.evaluate("图书馆几点关门", [_doc(0.7)])
+
+    assert result.answer_found is True
+    assert captured == {"config": evaluator._config, "built": True}
 
 
 class _FakeGroundingEvaluator:

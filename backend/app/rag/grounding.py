@@ -218,5 +218,5 @@ class GroundingEvaluator:
         """Build and cache the chat model used for judging."""
 
         if self._chat_model is None:
-            self._chat_model = ChatModelFactory(self._config).build()
+            self._chat_model = ChatModelFactory.for_rag(self._config).build()
         return self._chat_model
