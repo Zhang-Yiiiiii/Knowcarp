@@ -39,7 +39,9 @@ class _FakeIndex:
         return self._vector_retriever
 
 
-def _node(text: str, *, source_path: str, file_name: str, published_at: str) -> TextNode:
+def _node(
+    text: str, *, source_path: str, file_name: str, published_at: str
+) -> TextNode:
     return TextNode(
         text=text,
         metadata={
@@ -90,7 +92,7 @@ def test_hybrid_retriever_prefers_recent_doc_when_relevance_ties() -> None:
         published_at="2026年2月1日",
     )
     older_doc = _node(
-        "选课时间安排会在教务系统中公布。",
+        "教务系统会发布选课时间安排通知。",
         source_path="old.md",
         file_name="old.md",
         published_at="2021年2月1日",

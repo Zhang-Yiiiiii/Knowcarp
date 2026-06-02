@@ -67,7 +67,7 @@ def test_knowledge_retrieval_tool_returns_content_and_artifact() -> None:
                     "document_kind": "guide",
                 },
                 score=0.87,
-            )
+            ),
         ]
     )
     tool_adapter = KnowledgeRetrievalTool(retriever_builder=lambda: retriever)

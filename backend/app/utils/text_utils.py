@@ -104,7 +104,4 @@ def _group_documents_by_source(
             entry["metadata"]["score"] = score
         entry["snippets"].append(document.page_content)
 
-    return [
-        (entry["metadata"], entry["snippets"])
-        for entry in grouped.values()
-    ]
+    return [(entry["metadata"], entry["snippets"]) for entry in grouped.values()]

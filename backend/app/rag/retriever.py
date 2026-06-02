@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
-import heapq
-import math
 import re
 from typing import Any
 
+import jieba
+
 from llama_index.core.schema import NodeWithScore
+from llama_index.core.schema import TextNode
+from llama_index.retrievers.bm25 import BM25Retriever
 
 from app.config import settings
 from app.rag.source_nodes import get_source_node
@@ -26,23 +27,19 @@ VECTOR_WEIGHT = 0.55
 BM25_WEIGHT = 0.30
 RECENCY_WEIGHT = 0.15
 
-BM25_K1 = 1.5
-BM25_B = 0.75
 RECENCY_HALF_LIFE_DAYS = 365.0
 DEFAULT_RECENCY_SCORE = 0.5
 
-_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9]+|[\u4e00-\u9fff]+")
+_ASCII_PATTERN = re.compile(r"[A-Za-z0-9]+")
 _DATE_DIGIT_PATTERN = re.compile(r"\d+")
 
 
 @dataclass(slots=True)
 class _PreparedNode:
-    """Precomputed lexical and time metadata for one indexed node."""
+    """Precomputed metadata for one indexed node used in reranking."""
 
     node: Any
     node_id: str
-    token_freq: Counter[str]
-    length: int
     published_at: datetime | None
 
 
@@ -55,34 +52,29 @@ class HybridKnowledgeRetriever:
             self._similarity_top_k * VECTOR_CANDIDATE_MULTIPLIER,
             MIN_CANDIDATE_COUNT,
         )
+        bm25_top_k = max(
+            self._similarity_top_k * BM25_CANDIDATE_MULTIPLIER,
+            MIN_CANDIDATE_COUNT,
+        )
         self._vector_retriever = index.as_retriever(similarity_top_k=vector_top_k)
         self._prepared_nodes = self._prepare_nodes(index)
+        bm25_top_k = min(bm25_top_k, max(len(self._prepared_nodes), 1))
+        self._bm25_retriever = BM25Retriever.from_defaults(
+            nodes=[self._to_bm25_node(prepared) for prepared in self._prepared_nodes],
+            similarity_top_k=bm25_top_k,
+            skip_stemming=True,
+        )
         self._prepared_nodes_by_id = {
             prepared.node_id: prepared for prepared in self._prepared_nodes
         }
-        self._document_frequency = Counter[str]()
-        total_length = 0
-        for prepared in self._prepared_nodes:
-            self._document_frequency.update(prepared.token_freq.keys())
-            total_length += prepared.length
-        self._document_count = len(self._prepared_nodes)
-        self._avg_doc_length = (
-            total_length / self._document_count if self._document_count else 1.0
-        )
 
     def retrieve(self, question: str) -> list[NodeWithScore]:
         """Return the top hybrid-ranked nodes for one natural-language question."""
 
         vector_nodes = list(self._vector_retriever.retrieve(question))
-        vector_scores = self._normalize_scores(
-            {
-                node_id: float(getattr(source_node, "score", 0) or 0)
-                for source_node in vector_nodes
-                if (node_id := self._resolve_node_id(source_node))
-                in self._prepared_nodes_by_id
-            }
-        )
-        bm25_scores = self._normalize_scores(self._score_bm25(question))
+        bm25_nodes = list(self._bm25_retriever.retrieve(_tokenize_for_bm25(question)))
+        vector_scores = self._normalize_scores(self._collect_scores(vector_nodes))
+        bm25_scores = self._normalize_scores(self._collect_scores(bm25_nodes))
         candidate_ids = set(vector_scores) | set(bm25_scores)
         if not candidate_ids:
             return []
@@ -96,13 +88,15 @@ class HybridKnowledgeRetriever:
                 + BM25_WEIGHT * bm25_scores.get(node_id, 0.0)
                 + RECENCY_WEIGHT * self._recency_score(prepared.published_at, now)
             )
-            ranked.append((final_score, NodeWithScore(node=prepared.node, score=final_score)))
+            ranked.append(
+                (final_score, NodeWithScore(node=prepared.node, score=final_score))
+            )
 
         ranked.sort(key=lambda item: item[0], reverse=True)
         return [node for _, node in ranked[: self._similarity_top_k]]
 
     def _prepare_nodes(self, index: Any) -> list[_PreparedNode]:
-        """Extract the stored nodes and precompute lexical statistics."""
+        """Extract the stored nodes and precompute recency metadata."""
 
         docstore = getattr(getattr(index, "storage_context", None), "docstore", None)
         docs = getattr(docstore, "docs", {}) or {}
@@ -110,58 +104,34 @@ class HybridKnowledgeRetriever:
 
         for node in docs.values():
             metadata = get_source_node_metadata(node)
-            tokens = _tokenize(get_source_node_text(node))
             prepared_nodes.append(
                 _PreparedNode(
                     node=node,
                     node_id=self._node_id(node),
-                    token_freq=Counter(tokens),
-                    length=max(len(tokens), 1),
                     published_at=_parse_metadata_datetime(metadata),
                 )
             )
 
         return prepared_nodes
 
-    def _score_bm25(self, question: str) -> dict[str, float]:
-        """Score the full corpus lexically and keep only the best candidates."""
+    def _collect_scores(self, source_nodes: list[Any]) -> dict[str, float]:
+        """Collect scored results from one retriever keyed by stable node id."""
 
-        query_tokens = _tokenize(question)
-        if not query_tokens or not self._prepared_nodes:
-            return {}
+        return {
+            node_id: float(getattr(source_node, "score", 0) or 0)
+            for source_node in source_nodes
+            if (node_id := self._resolve_node_id(source_node))
+            in self._prepared_nodes_by_id
+        }
 
-        scores: list[tuple[float, str]] = []
-        unique_query_tokens = set(query_tokens)
-        for prepared in self._prepared_nodes:
-            score = 0.0
-            for token in unique_query_tokens:
-                term_frequency = prepared.token_freq.get(token, 0)
-                if term_frequency <= 0:
-                    continue
-                document_frequency = self._document_frequency.get(token, 0)
-                if document_frequency <= 0:
-                    continue
-                idf = math.log1p(
-                    (self._document_count - document_frequency + 0.5)
-                    / (document_frequency + 0.5)
-                )
-                denominator = term_frequency + BM25_K1 * (
-                    1 - BM25_B + BM25_B * prepared.length / self._avg_doc_length
-                )
-                score += idf * (term_frequency * (BM25_K1 + 1)) / denominator
+    def _to_bm25_node(self, prepared: _PreparedNode) -> TextNode:
+        """Build a pre-tokenized TextNode for the official BM25 retriever."""
 
-            if score > 0:
-                scores.append((score, prepared.node_id))
-
-        if not scores:
-            return {}
-
-        candidate_count = max(
-            self._similarity_top_k * BM25_CANDIDATE_MULTIPLIER,
-            MIN_CANDIDATE_COUNT,
+        return TextNode(
+            id_=prepared.node_id,
+            text=_tokenize_for_bm25(get_source_node_text(prepared.node)),
+            metadata={},
         )
-        top_scores = heapq.nlargest(candidate_count, scores, key=lambda item: item[0])
-        return {node_id: score for score, node_id in top_scores}
 
     def _normalize_scores(self, raw_scores: dict[str, float]) -> dict[str, float]:
         """Normalize scores into a comparable [0, 1] range."""
@@ -256,23 +226,35 @@ def _parse_datetime(value: object) -> datetime | None:
 
 
 def _tokenize(text: str) -> list[str]:
-    """Tokenize mixed Chinese and Latin text into BM25-friendly units."""
+    """Tokenize mixed Chinese and Latin text via jieba for BM25 indexing."""
 
     tokens: list[str] = []
-    for match in _TOKEN_PATTERN.finditer(text.lower()):
-        part = match.group(0)
-        if part.isascii():
-            tokens.append(part)
+    for part in jieba.lcut(text.lower()):
+        stripped = part.strip()
+        if not stripped or stripped.isspace():
             continue
-        if len(part) == 1:
-            tokens.append(part)
+        if _ASCII_PATTERN.fullmatch(stripped):
+            tokens.append(stripped)
             continue
-        tokens.extend(part[index : index + 2] for index in range(len(part) - 1))
+        tokens.append(stripped)
     return tokens
+
+
+def _tokenize_for_bm25(text: str) -> str:
+    """Convert text into a whitespace-tokenized string for official BM25."""
+
+    return " ".join(_tokenize(text))
+
+
+_retriever_cache: HybridKnowledgeRetriever | None = None
+_retriever_docstore_mtime: float = 0.0
 
 
 def build_retriever() -> Any:
     """Build a retriever backed by the persisted local index.
+
+    The retriever is cached and only rebuilt when the underlying index
+    changes on disk (detected via docstore.json modification time).
 
     Returns:
         A configured hybrid retriever over the persisted local index.
@@ -281,5 +263,20 @@ def build_retriever() -> Any:
         RuntimeError: Raised when the persisted index is not available.
     """
 
+    global _retriever_cache, _retriever_docstore_mtime
+
+    docstore_path = settings.index_dir / "docstore.json"
+    try:
+        current_mtime = docstore_path.stat().st_mtime
+    except FileNotFoundError:
+        current_mtime = 0.0
+
+    if _retriever_cache is not None and current_mtime == _retriever_docstore_mtime:
+        return _retriever_cache
+
     index = index_service.load_index()
-    return HybridKnowledgeRetriever(index, similarity_top_k=settings.similarity_top_k)
+    _retriever_cache = HybridKnowledgeRetriever(
+        index, similarity_top_k=settings.similarity_top_k
+    )
+    _retriever_docstore_mtime = current_mtime
+    return _retriever_cache
