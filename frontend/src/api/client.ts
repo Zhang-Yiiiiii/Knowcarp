@@ -1,6 +1,50 @@
 // 统一的后端请求封装：拼接地址、设置 JSON 头、解析错误体。
 
-import { getToken, logout } from '../features/auth/authStore'
+import { getToken, getRefreshToken, login, logout, AUTH_STORAGE_KEY } from '../features/auth/authStore'
+
+interface TokenPair { access_token: string; refresh_token: string }
+let refreshPromise: Promise<TokenPair | null> | null = null
+
+async function tryRefreshToken(baseUrl: string): Promise<TokenPair | null> {
+  const currentRefreshToken = getRefreshToken()
+  if (!currentRefreshToken) return null
+
+  // Dedup concurrent refresh attempts
+  if (refreshPromise) return refreshPromise
+
+  refreshPromise = (async () => {
+    try {
+      const res = await fetch(`${baseUrl}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh_token: currentRefreshToken }),
+      })
+      if (!res.ok) return null
+      const body = await res.json() as { access_token: string; refresh_token?: string | null }
+      return {
+        access_token: body.access_token,
+        refresh_token: body.refresh_token ?? currentRefreshToken,
+      }
+    } catch {
+      return null
+    } finally {
+      refreshPromise = null
+    }
+  })()
+
+  return refreshPromise
+}
+
+function loadAuthStateForRefresh(): { user: { id: number; username: string; displayName: string; avatar: string; role: string; createdAt: string }; refreshToken: string | null } | null {
+  try {
+    const raw = localStorage.getItem(AUTH_STORAGE_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (parsed.user) return parsed
+    }
+  } catch { /* ignore */ }
+  return null
+}
 
 /** 认证失效时清掉 token，AuthGuard 会自动把用户踢回 /login。
  *  - 401：token 过期/无效，认证层失效，一律登出。
@@ -51,6 +95,29 @@ export async function apiFetch<T>(
   }
 
   if (!response.ok) {
+    if (response.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/admin/login')) {
+      const tokens = await tryRefreshToken(baseUrl)
+      if (tokens) {
+        const stored = loadAuthStateForRefresh()
+        if (stored?.user) {
+          login(tokens.access_token, tokens.refresh_token, stored.user)
+        }
+        // Retry the original request with the new token
+        const retryResponse = await fetch(url, withRequestHeaders({
+          ...init,
+          headers: {
+            ...(init?.headers as Record<string, string> ?? {}),
+            Authorization: `Bearer ${tokens.access_token}`,
+          },
+        }))
+        if (retryResponse.ok) {
+          if (retryResponse.status === 204) {
+            return undefined as T
+          }
+          return (await retryResponse.json()) as T
+        }
+      }
+    }
     handleAuthFailure(path, response.status)
     throw new ApiError(response.status, await extractErrorDetail(response))
   }

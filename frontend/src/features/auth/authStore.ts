@@ -1,7 +1,7 @@
 // 认证状态管理：JWT + 完整用户对象，useSyncExternalStore 响应式。
 // Ref: LobeChat LobeUser 数据结构 + Auth Slice 接口
 
-const AUTH_STORAGE_KEY = 'knowcarp.auth'
+export const AUTH_STORAGE_KEY = 'knowcarp.auth'
 
 // ---- 类型 (对齐 LobeChat LobeUser) ----
 
@@ -16,6 +16,7 @@ export interface User {
 
 export interface AuthState {
   token: string | null
+  refreshToken: string | null
   user: User | null
 }
 
@@ -29,7 +30,7 @@ function loadState(): AuthState {
       if (parsed.token && parsed.user) return parsed
     }
   } catch { /* ignore corrupt data */ }
-  return { token: null, user: null }
+  return { token: null, refreshToken: null, user: null }
 }
 
 function saveState(state: AuthState): void {
@@ -59,15 +60,15 @@ export function subscribeAuth(listener: () => void): () => void {
 
 // ---- 公开操作 (对齐 LobeChat Auth Slice: login / logout / updateUser) ----
 
-export function login(token: string, user: User): void {
-  const state: AuthState = { token, user }
+export function login(token: string, refreshToken: string, user: User): void {
+  const state: AuthState = { token, refreshToken, user }
   currentState = state
   saveState(state)
   for (const fn of listeners) fn()
 }
 
 export function logout(): void {
-  const state: AuthState = { token: null, user: null }
+  const state: AuthState = { token: null, refreshToken: null, user: null }
   currentState = state
   saveState(state)
   for (const fn of listeners) fn()
@@ -86,6 +87,10 @@ export function updateUser(partial: Partial<User>): void {
 
 export function getToken(): string | null {
   return ensureLoaded().token
+}
+
+export function getRefreshToken(): string | null {
+  return ensureLoaded().refreshToken ?? null
 }
 
 export function resetAuthStore(): void {

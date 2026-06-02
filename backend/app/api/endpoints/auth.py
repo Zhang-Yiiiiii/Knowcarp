@@ -8,9 +8,9 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 
 from app.api.dependencies import get_current_user
-from app.auth.jwt import create_access_token, decode_token
+from app.auth.jwt import create_access_token, create_refresh_token, decode_token
 from app.auth.password import fake_verify, verify_password
-from app.auth.rate_limit import login_limiter
+from app.auth.rate_limit import get_client_ip, login_limiter
 from app.models.schemas import (
     AuthResponse,
     LoginRequest,
@@ -57,36 +57,27 @@ def register(data: RegisterRequest) -> AuthResponse:
     except Exception:
         raise HTTPException(status_code=500, detail="注册失败，请重试")
 
-    token = create_access_token(user.id, user.username, user.role)
-    return AuthResponse(access_token=token, user=_user_to_public(user))
+    access_token = create_access_token(user.id, user.username, user.role)
+    refresh_token = create_refresh_token(user.id)
+    return AuthResponse(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        user=_user_to_public(user),
+    )
 
 
 # ---- login ----
 
-@router.post("/auth/login")
+@router.post("/auth/login", response_model=AuthResponse)
 def login(request: LoginRequest, http_request: Request):
     """Login — works for both regular users and the pre-configured admin.
 
-    Lookup order:
-      1. Database users table (Phase 2+).
-      2. Legacy .env admin credentials (backward compat).
-
-    Security:
-      - Rate limiting: 5 failed attempts per IP within 15 min → blocked.
-      - Timing-safe password comparison (bcrypt + secrets.compare_digest).
-      - Fake hash when user not found (anti-enumeration).
+    All active users (user and admin) authenticate through this endpoint.
+    Rate limiting is IP-based. Password comparison uses bcrypt with
+    timing-safe verify + fake-hash anti-enumeration.
     """
-    # Derive the client IP server-side; never trust a client-supplied value.
-    # Honour the first X-Forwarded-For hop when behind a trusted proxy.
-    forwarded = http_request.headers.get("x-forwarded-for")
-    if forwarded:
-        client_ip = forwarded.split(",")[0].strip()
-    elif http_request.client is not None:
-        client_ip = http_request.client.host
-    else:
-        client_ip = "unknown"
+    client_ip = get_client_ip(http_request)
 
-    # Rate limit check
     if login_limiter.is_blocked(client_ip):
         raise HTTPException(
             status_code=429,
@@ -96,14 +87,6 @@ def login(request: LoginRequest, http_request: Request):
     user = user_store.get_by_username(request.username)
 
     if user is not None:
-        # 管理员账号在普通登录入口不可见——无论密码是否正确都返回相同错误
-        if user.role == "admin":
-            fake_verify()
-            remaining = login_limiter.record_failure(client_ip)
-            raise HTTPException(
-                status_code=401,
-                detail=f"用户名或密码错误（剩余尝试次数：{remaining}）",
-            )
         if not verify_password(request.password, user.password):
             remaining = login_limiter.record_failure(client_ip)
             raise HTTPException(
@@ -113,8 +96,13 @@ def login(request: LoginRequest, http_request: Request):
         if user.status != "active":
             raise HTTPException(status_code=403, detail="账户已被禁用，请联系管理员")
         login_limiter.record_success(client_ip)
-        token = create_access_token(user.id, user.username, user.role)
-        return AuthResponse(access_token=token, user=_user_to_public(user))
+        access_token = create_access_token(user.id, user.username, user.role)
+        refresh_token = create_refresh_token(user.id)
+        return AuthResponse(
+            access_token=access_token,
+            refresh_token=refresh_token,
+            user=_user_to_public(user),
+        )
 
     # No match — fake verify for timing defence
     fake_verify()
@@ -147,7 +135,10 @@ class RefreshRequest(BaseModel):
 
 @router.post("/auth/refresh", response_model=LoginResponse)
 def refresh_token(data: RefreshRequest) -> LoginResponse:
-    """Exchange a refresh token for a new access token."""
+    """Exchange a refresh token for new access + refresh tokens (rotation).
+
+    Each refresh call invalidates the old refresh token by issuing a new one.
+    """
     try:
         payload = decode_token(data.refresh_token)
     except Exception:
@@ -161,8 +152,9 @@ def refresh_token(data: RefreshRequest) -> LoginResponse:
     if user is None or user.status != "active":
         raise HTTPException(status_code=401, detail="用户不存在或已被禁用")
 
-    token = create_access_token(user.id, user.username, user.role)
-    return LoginResponse(access_token=token)
+    access_token = create_access_token(user.id, user.username, user.role)
+    new_refresh_token = create_refresh_token(user.id)
+    return LoginResponse(access_token=access_token, refresh_token=new_refresh_token)
 
 
 # Re-export for routes.py

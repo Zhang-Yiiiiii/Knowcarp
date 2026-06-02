@@ -13,7 +13,7 @@ function failingFetch(status: number) {
 }
 
 function loginAsUser() {
-  login('tok', {
+  login('tok', 'refresh_tok', {
     id: 1,
     username: 'stu',
     displayName: '学生',

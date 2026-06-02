@@ -754,6 +754,7 @@ data: {"detail":"错误信息"}
 {
   "access_token": "jwt...",
   "token_type": "bearer",
+  "refresh_token": "jwt...",
   "user": {
     "id": 1,
     "username": "newuser",
@@ -782,7 +783,9 @@ data: {"detail":"错误信息"}
 }
 ```
 
-响应 `200`：同注册，返回 `{ access_token, token_type, user }`。
+响应 `200`：同注册，返回 `{ access_token, token_type, refresh_token, user }`。
+
+本端点同时接受普通用户和管理员账户。管理员不再被拦截——管理员只是 `role='admin'` 的普通用户。
 
 错误：`401` 用户名或密码错误（含剩余尝试次数），`403` 账户已禁用，`429` 登录频率过高。
 
@@ -790,6 +793,29 @@ data: {"detail":"错误信息"}
 - 登录失败 5 次后同一 IP 锁定 15 分钟
 - 恒定时间密码比对（防时序攻击）
 - 用户不存在时执行假 hash（防用户名枚举）
+
+---
+
+### 3.13a 认证 — 管理员登录
+
+`POST /admin/login`
+
+请求体：
+
+```json
+{
+  "username": "string",
+  "password": "string"
+}
+```
+
+响应 `200`：同 `/auth/login`，返回 `{ access_token, token_type, refresh_token, user }`。
+
+仅 `role='admin'` 的用户可通过此端点。普通用户凭据正确也会返回 `401`（防角色枚举）。
+
+管理员凭据从数据库（bcrypt）校验，`.env` 中的 `ADMIN_USERNAME`/`ADMIN_PASSWORD` 仅用于首次启动时引导创建管理员账户。
+
+错误：`401` 凭据错误或非管理员，`403` 账户已禁用，`429` 登录频率过高。
 
 ---
 
@@ -827,7 +853,9 @@ data: {"detail":"错误信息"}
 }
 ```
 
-响应 `200`：`{ "access_token": "...", "token_type": "bearer" }`
+响应 `200`：`{ "access_token": "...", "token_type": "bearer", "refresh_token": "..." }`
+
+每次刷新都会签发一个新的 `refresh_token`（令牌轮转），旧 refresh token 应立即丢弃。前端应使用新返回的 `refresh_token` 覆盖存储中的旧值。
 
 错误：`401` 刷新令牌无效或已过期。
 

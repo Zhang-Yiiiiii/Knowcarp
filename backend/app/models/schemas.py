@@ -406,18 +406,24 @@ class UserPublic(BaseModel):
 
 
 class AuthResponse(BaseModel):
-    """Returned on successful login or registration (Phase 2+)."""
+    """Returned on successful login or registration.
+
+    Includes both access and refresh tokens so the client can rotate
+    credentials without forcing a full re-login.
+    """
 
     access_token: str
     token_type: str = "bearer"
+    refresh_token: str
     user: UserPublic
 
 
 class LoginResponse(BaseModel):
-    """Backward-compatible login response (existing admin login flow)."""
+    """Token response used by /auth/refresh — includes refreshed access + refresh tokens."""
 
     access_token: str
     token_type: str = "bearer"
+    refresh_token: str | None = None
 
 
 class UserInfoResponse(BaseModel):

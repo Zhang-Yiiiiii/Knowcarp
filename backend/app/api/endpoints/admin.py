@@ -9,7 +9,7 @@ approve / 新增 approved 条目时经 KnowledgeIngestor 真正写入 RAG 检索
 
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.api.dependencies import (
     PaginationParams,
@@ -20,14 +20,15 @@ from app.api.dependencies import (
     get_post_review_store,
     get_post_store,
 )
-from app.auth.admin import verify_admin
-from app.auth.jwt import create_access_token
-from app.auth.rate_limit import login_limiter
+from app.auth.jwt import create_access_token, create_refresh_token
+from app.auth.rate_limit import get_client_ip, login_limiter
+from app.auth.password import fake_verify, verify_password
 from app.config import settings
-from app.persistence.user_store import UserRow
+from app.persistence.user_store import UserRow, user_store
 from app.models.schemas import (
     LoginRequest,
-    LoginResponse,
+    UserPublic,
+    AuthResponse,
     ApproveAction,
     CandidateComment,
     CommentFeatureAction,
@@ -49,28 +50,58 @@ router = APIRouter(prefix="/admin")
 
 # ---- admin-only login (decoupled from user /auth/login) ----
 
-@router.post("/login", response_model=LoginResponse)
-def admin_login(request: LoginRequest) -> LoginResponse:
-    """Dedicated admin login — only checks .env admin credentials.
+@router.post("/login", response_model=AuthResponse)
+def admin_login(request: LoginRequest, http_request: Request):
+    """Dedicated admin login — IP-rate-limited, DB + bcrypt, role-gated.
 
-    Completely decoupled from the users table and regular /auth/login.
-    Issues a JWT linked to the real admin user record in the database.
+    Only users with role='admin' may pass. Credentials are verified
+    against the users table — .env is only used at bootstrap time
+    (ensure_admin).
     """
-    if login_limiter.is_blocked(request.username):
+    client_ip = get_client_ip(http_request)
+
+    if login_limiter.is_blocked(client_ip):
         raise HTTPException(status_code=429, detail="登录尝试过于频繁，请 15 分钟后再试")
 
-    if not verify_admin(request.username, request.password):
-        login_limiter.record_failure(request.username)
-        raise HTTPException(status_code=401, detail="管理员凭据错误")
+    user = user_store.get_by_username(request.username)
 
-    login_limiter.record_success(request.username)
+    if user is None:
+        fake_verify()
+        fake_verify()  # second call to match timing of branches below (2 bcrypt)
+        remaining = login_limiter.record_failure(client_ip)
+        raise HTTPException(status_code=401, detail=f"管理员凭据错误（剩余尝试次数：{remaining}）")
 
-    from app.persistence.user_store import user_store as us
-    us.ensure_admin()
-    admin = us.get_by_username(request.username)
-    user_id = admin.id if admin else 0
-    token = create_access_token(user_id=user_id, username=request.username, role="admin")
-    return LoginResponse(access_token=token)
+    if not verify_password(request.password, user.password):
+        fake_verify()  # compensate for verify_password's bcrypt — keeps timing uniform
+        remaining = login_limiter.record_failure(client_ip)
+        raise HTTPException(status_code=401, detail=f"管理员凭据错误（剩余尝试次数：{remaining}）")
+
+    if user.role != "admin":
+        fake_verify()  # verify_password already ran 1 bcrypt; fake_verify = 2 bcrypt total
+        remaining = login_limiter.record_failure(client_ip)
+        raise HTTPException(status_code=401, detail=f"管理员凭据错误（剩余尝试次数：{remaining}）")
+
+    if user.status != "active":
+        raise HTTPException(status_code=403, detail="账户已被禁用，请联系管理员")
+
+    login_limiter.record_success(client_ip)
+    access_token = create_access_token(user.id, user.username, user.role)
+    refresh_token = create_refresh_token(user.id)
+
+    user_public = UserPublic(
+        id=user.id,
+        username=user.username,
+        display_name=user.display_name,
+        avatar=user.avatar,
+        role=user.role,
+        created_at=user.created_at,
+    )
+
+    return AuthResponse(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        user=user_public,
+    )
 
 
 def _to_item(entry) -> KnowledgeEntryItem:

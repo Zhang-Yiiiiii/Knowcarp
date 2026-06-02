@@ -1,7 +1,5 @@
-"""Admin credential verification."""
+"""Admin module — credential verification removed in favour of DB + bcrypt.
 
-from app.config import settings
-
-
-def verify_admin(username: str, password: str) -> bool:
-    return username == settings.admin_username and password == settings.admin_password
+Admin login is now handled by endpoints/admin.py which queries the users
+table via user_store + verify_password.
+"""
