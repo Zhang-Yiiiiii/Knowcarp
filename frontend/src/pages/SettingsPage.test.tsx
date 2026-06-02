@@ -1,8 +1,14 @@
+import type { ReactNode } from 'react'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { SettingsPage } from './SettingsPage'
 import { SETTINGS_STORAGE_KEY } from '../features/settings/settingsStore'
+
+function Wrapper({ children }: { children: ReactNode }) {
+  return <MemoryRouter>{children}</MemoryRouter>
+}
 
 beforeEach(() => {
   localStorage.clear()
@@ -17,7 +23,7 @@ afterEach(() => {
 describe('SettingsPage', () => {
   it('切换聊天流式输出开关会写入本地存储', async () => {
     const user = userEvent.setup()
-    render(<SettingsPage />)
+    render(<SettingsPage />, { wrapper: Wrapper })
 
     const streamSwitch = screen.getByRole('switch', { name: '聊天流式输出' })
     expect(streamSwitch).toHaveAttribute('aria-checked', 'false')
@@ -32,7 +38,7 @@ describe('SettingsPage', () => {
 
   it('切换深色模式开关会更新主题', async () => {
     const user = userEvent.setup()
-    render(<SettingsPage />)
+    render(<SettingsPage />, { wrapper: Wrapper })
 
     const themeSwitch = screen.getByRole('switch', { name: '深色模式' })
     expect(themeSwitch).toHaveAttribute('aria-checked', 'false')
@@ -45,7 +51,7 @@ describe('SettingsPage', () => {
 
   it('修改并保存后端地址后写入本地存储', async () => {
     const user = userEvent.setup()
-    render(<SettingsPage />)
+    render(<SettingsPage />, { wrapper: Wrapper })
 
     const input = screen.getByLabelText('后端服务地址')
     await user.clear(input)
@@ -60,7 +66,7 @@ describe('SettingsPage', () => {
 
   it('拒绝把前端开发服务器地址保存为后端地址', async () => {
     const user = userEvent.setup()
-    render(<SettingsPage />)
+    render(<SettingsPage />, { wrapper: Wrapper })
 
     const input = screen.getByLabelText('后端服务地址')
     await user.clear(input)
@@ -75,7 +81,7 @@ describe('SettingsPage', () => {
 
   it('选择主题色后更新文档的 data-accent', async () => {
     const user = userEvent.setup()
-    render(<SettingsPage />)
+    render(<SettingsPage />, { wrapper: Wrapper })
 
     await user.click(screen.getByRole('button', { name: '沧海' }))
 
@@ -92,7 +98,7 @@ describe('SettingsPage', () => {
       }),
     )
     const user = userEvent.setup()
-    render(<SettingsPage />)
+    render(<SettingsPage />, { wrapper: Wrapper })
 
     await user.click(screen.getByRole('button', { name: '测试连接' }))
 

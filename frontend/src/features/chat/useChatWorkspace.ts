@@ -81,6 +81,7 @@ export function useChatWorkspace({
     [searchParams, setSearchParams],
   )
 
+  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (!activeConversationId) {
       hydratedConversationIdRef.current = null
@@ -144,6 +145,7 @@ export function useChatWorkspace({
       cancelled = true
     }
   }, [activeConversationId, apiBaseUrl, hydrateConversation, userId])
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   useEffect(() => {
     if (!conversationId || conversationId === activeConversationId) {

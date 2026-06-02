@@ -196,7 +196,9 @@ export interface RecommendationItem {
   author_user_id?: string | null
   like_count?: number
   comment_count?: number
+  collect_count?: number
   liked_by_me?: boolean
+  collected_by_me?: boolean
   created_at?: string | null
   /** 该帖是否有审核入库的知识条目（前端给特殊样式 + 文案）。 */
   ingested?: boolean
@@ -207,12 +209,14 @@ export interface RecommendationResponse {
   items: RecommendationItem[]
 }
 
-/** 点赞 / 取消点赞后的最新互动状态。 */
+/** 点赞 / 取消点赞或收藏 / 取消收藏后的最新互动状态。 */
 export interface PostInteractionResponse {
   post_id: string
   like_count: number
   comment_count: number
+  collect_count: number
   liked_by_me: boolean
+  collected_by_me: boolean
 }
 
 /** POST /posts 的请求体。 */
@@ -233,7 +237,9 @@ export interface PostDetailResponse {
   created_at: string
   like_count: number
   comment_count: number
+  collect_count: number
   liked_by_me: boolean
+  collected_by_me: boolean
   /** 该帖是否已审核入库（来自审核流水线）。 */
   ingested?: boolean
 }
@@ -277,4 +283,31 @@ export interface PostCommentInteractionResponse {
   post_id: string
   like_count: number
   liked_by_me: boolean
+}
+
+// ---- 通知 ----
+
+/** 单条通知。 */
+export interface NotificationItem {
+  id: number
+  type: 'like' | 'collect' | 'comment' | 'system'
+  title: string
+  content: string
+  is_read: boolean
+  created_at: string
+  post_id: string | null
+  sender_user_id: number
+  sender_name: string | null
+}
+
+/** 通知列表分页响应。 */
+export interface NotificationListResponse {
+  items: NotificationItem[]
+  page: number
+  page_size: number
+}
+
+/** 未读通知数量响应。 */
+export interface UnreadCountResponse {
+  unread_count: number
 }

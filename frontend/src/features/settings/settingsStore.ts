@@ -51,6 +51,9 @@ export function createDefaultSettings(): AppSettings {
     chatStreamEnabled: false,
     theme: 'light',
     accent: 'koi',
+    notifyLikeEnabled: true,
+    notifyCollectEnabled: true,
+    notifyCommentEnabled: true,
     // 经实测对比：STT 浏览器原生最跟手（真流式），TTS 云端音质最佳，故默认这一组合。
     voiceSttProvider: 'local',
     voiceTtsProvider: 'api',
@@ -96,6 +99,10 @@ export function loadSettings(): AppSettings {
       chatStreamEnabled: parsed.chatStreamEnabled === true,
       theme: parsed.theme === 'dark' ? 'dark' : 'light',
       accent: isAccentTheme(parsed.accent) ? parsed.accent : defaults.accent,
+      // 通知偏好：旧数据缺失 key 时回填 true（只有明确 false 才关闭）
+      notifyLikeEnabled: parsed.notifyLikeEnabled !== false,
+      notifyCollectEnabled: parsed.notifyCollectEnabled !== false,
+      notifyCommentEnabled: parsed.notifyCommentEnabled !== false,
       // 兼容旧版单一 voiceProvider：缺新键时用旧值给两档兜底。
       voiceSttProvider: normalizeVoiceProvider(
         parsed.voiceSttProvider,

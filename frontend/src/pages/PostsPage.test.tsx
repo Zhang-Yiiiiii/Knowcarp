@@ -9,21 +9,21 @@ import { SETTINGS_STORAGE_KEY, resetSettingsStore } from '../features/settings/s
 import { PostsPage } from './PostsPage'
 import * as clipboard from '../utils/clipboard'
 
-// Mock useAuth — not authenticated, fall back to settings.userId
+// Mock useAuth — authenticated user for write operation tests
 vi.mock('../features/auth/useAuth', () => ({
   useAuth: () => ({
-    userId: null,
-    isAuthenticated: false,
+    userId: 1,
+    isAuthenticated: true,
     isAdmin: false,
-    user: null,
-    token: null,
-    username: null,
-    displayName: '游客',
+    user: { id: 1, username: 'test', displayName: '测试用户', avatar: '', role: 'user' as const, createdAt: '2026-01-01' },
+    token: 'test-token',
+    username: 'test',
+    displayName: '测试用户',
     avatar: '',
     login: vi.fn(),
     register: vi.fn(),
     logout: vi.fn(),
-    getToken: () => null,
+    getToken: () => 'test-token',
   }),
 }))
 type FakePathResponse =
@@ -248,7 +248,9 @@ describe('PostsPage', () => {
             author_user_id: null,
             like_count: 3,
             comment_count: 1,
+            collect_count: 0,
             liked_by_me: false,
+            collected_by_me: false,
           },
         ],
       },
@@ -262,7 +264,9 @@ describe('PostsPage', () => {
         created_at: '2026-05-24T20:00:00+08:00',
         like_count: 0,
         comment_count: 0,
+        collect_count: 0,
         liked_by_me: false,
+        collected_by_me: false,
       },
       'POST /posts/events': { accepted_count: 1 },
     })
@@ -287,7 +291,7 @@ describe('PostsPage', () => {
       fetchMock.mock.calls.some(([url, init]) => {
         const requestInit = init as RequestInit | undefined
         return (
-          requestUrl(url as string | URL | Request).endsWith('/posts?user_id=frontend-demo-user') &&
+          requestUrl(url as string | URL | Request).endsWith('/posts') &&
           requestInit?.method === 'POST' &&
           typeof requestInit.body === 'string' &&
           requestInit.body.includes('"board":"library"')
@@ -322,8 +326,8 @@ describe('PostsPage', () => {
               reco_score: 0.9,
               reason: null,
               content: '我的内容',
-              author_name: 'frontend-demo-user',
-              author_user_id: 'frontend-demo-user',
+              author_name: '测试用户',
+              author_user_id: '1',
               like_count: 0,
               comment_count: 0,
               liked_by_me: false,
@@ -640,25 +644,23 @@ describe('PostsPage', () => {
     if (!baseActionBlock) {
       throw new Error('帖子操作栏缺少基础样式。')
     }
-    expect(baseActionBlock).toContain('--post-action-standard-gap: clamp(34px, 10vw, 82px)')
     expect(baseActionBlock).toContain('border-radius: var(--r-md)')
     expect(baseActionBlock).toContain('border-bottom')
-    expect(baseActionBlock).toContain('grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr)')
+    expect(baseActionBlock).toContain('grid-template-columns: 1fr 1fr 1fr 1fr')
     expect(baseActionBlock).not.toContain('position: sticky')
-    expect(css).toContain('.post-action-button--comment')
-    expect(css).toContain('grid-column: 2')
     expect(css).toContain('.post-action-button--like')
-    expect(css).toContain('margin-right: var(--post-action-standard-gap)')
+    expect(css).toContain('.post-action-button--collect')
+    expect(css).toContain('.post-action-button--comment')
     expect(css).toContain('.post-action-button--share')
-    expect(css).toContain('margin-left: var(--post-action-standard-gap)')
-    expect(css).toContain('.post-actions-right')
-    expect(css).toContain('display: grid')
-    expect(css).toContain('grid-column: 3')
-    expect(css).toContain('grid-template-columns: auto minmax(0, 1fr) auto')
-    expect(css).toContain('justify-self: stretch')
-    expect(css).toContain('grid-column: 3')
     expect(css).toContain('.post-action-button--collapse')
-    expect(css).toContain('justify-self: end')
+    expect(css).toContain('display: grid')
+    expect(css).toContain('grid-column: 1')
+    expect(css).toContain('grid-column: 2')
+    expect(css).toContain('grid-column: 3')
+    expect(css).toContain('grid-column: 4')
+    expect(css).toContain('justify-self: center')
+    expect(css).toContain('position: absolute')
+    expect(css).toContain('.post-action-button--collapse')
     expect(css).not.toContain('.post-action-button--collapse {\n  grid-column: 3')
   })
 
@@ -736,7 +738,9 @@ describe('PostsPage', () => {
     expect(screen.getByRole('button', { name: '赞评论，当前 5 个赞' })).toHaveTextContent('♡ 5')
     expect(screen.getByRole('button', { name: '赞评论，当前 2 个赞' })).toHaveTextContent('♡ 2')
     expect(screen.getAllByRole('button', { name: '回复 林同学' })).toHaveLength(2)
-    expect(screen.getAllByRole('button', { name: '回复 林同学' })[0]).toHaveTextContent('💬 林同学')
+    expect(screen.getAllByRole('button', { name: '回复 林同学' })[0]).toHaveTextContent('回复')
+    // 验证折叠切换按钮存在（顶级评论有 1 条回复）
+    expect(screen.getByRole('button', { name: '折叠 1 条回复' })).toHaveTextContent('💬 1')
 
     await user.click(screen.getByRole('button', { name: '收起评论' }))
     expect(screen.queryByLabelText('评论区：评论占位帖子')).not.toBeInTheDocument()
@@ -860,8 +864,88 @@ describe('PostsPage', () => {
     expect(reply).toHaveTextContent('回复内容')
     expect(reply.querySelector('.post-comment-avatar')).not.toBeNull()
     expect(within(reply).getByRole('button', { name: '赞评论，当前 0 个赞' })).toHaveTextContent('♡ 0')
-    expect(within(reply).getByRole('button', { name: '回复 林同学' })).toHaveTextContent('💬 林同学')
+    expect(within(reply).getByRole('button', { name: '回复 林同学' })).toHaveTextContent('回复')
     expect(screen.queryByText('frontend-demo-user：回复内容')).not.toBeInTheDocument()
+  })
+
+  it('点击💬按钮折叠和展开回复，回复按钮打开回复表单', async () => {
+    const fetchMock = fakeFetchByPath({
+      '/reco/recommendations': {
+        items: [
+          {
+            post_id: 'post-toggle',
+            title: '折叠回复帖子',
+            board: 'dorm',
+            reco_score: 0.9,
+            reason: null,
+            content: '帖子内容',
+            author_name: '宿舍互助员',
+            like_count: 3,
+            comment_count: 1,
+            liked_by_me: false,
+          },
+        ],
+      },
+      '/posts/post-toggle/comments': {
+        post_id: 'post-toggle',
+        sort: 'default',
+        items: [
+          {
+            comment_id: 'comment-toggle',
+            post_id: 'post-toggle',
+            parent_comment_id: null,
+            author_name: '林同学',
+            content: '主评论内容',
+            created_at: '2026-05-23T00:00:00Z',
+            like_count: 1,
+            liked_by_me: false,
+            reply_count: 1,
+            replies: [
+              {
+                comment_id: 'reply-toggle',
+                post_id: 'post-toggle',
+                parent_comment_id: 'comment-toggle',
+                author_name: '陈同学',
+                content: '这是一条回复',
+                created_at: '2026-05-23T00:01:00Z',
+                like_count: 0,
+                liked_by_me: false,
+                reply_count: 0,
+                replies: [],
+              },
+            ],
+          },
+        ],
+      },
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+
+    renderPostsPage()
+
+    // 展开评论区
+    await user.click(await screen.findByRole('button', { name: '💬 1' }))
+    await screen.findByLabelText('评论区：折叠回复帖子')
+
+    // 初始状态：回复可见，折叠按钮存在
+    expect(screen.getByText('这是一条回复')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '折叠 1 条回复' })).toBeInTheDocument()
+
+    // 点击 💬 切换按钮折叠回复
+    await user.click(screen.getByRole('button', { name: '折叠 1 条回复' }))
+    expect(screen.queryByText('这是一条回复')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '展开 1 条回复' })).toBeInTheDocument()
+
+    // 再次点击展开回复
+    await user.click(screen.getByRole('button', { name: '展开 1 条回复' }))
+    expect(screen.getByText('这是一条回复')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '折叠 1 条回复' })).toBeInTheDocument()
+
+    // "回复" 文字按钮打开回复表单（顶级评论和回复各有一个，点击顶级评论的）
+    const replyButtons = screen.getAllByRole('button', { name: '回复 林同学' })
+    expect(replyButtons).toHaveLength(2)
+    await user.click(replyButtons[0])
+    expect(screen.getByLabelText('回复林同学')).toBeInTheDocument()
   })
 
   it('切换评论排序会按最新参数重新加载', async () => {
@@ -1029,6 +1113,53 @@ describe('PostsPage', () => {
 
     await user.click(screen.getByRole('button', { name: '♥ 8' }))
     expect(await screen.findByRole('button', { name: '♡ 7' })).toBeInTheDocument()
+  })
+
+  it('点击收藏按钮切换收藏状态并更新计数', async () => {
+    const fetchMock = fakeFetchByPath({
+      '/reco/recommendations': {
+        items: [
+          {
+            post_id: 'post-collect',
+            title: '收藏帖子',
+            board: 'dorm',
+            reco_score: 0.9,
+            reason: null,
+            content: '帖子内容',
+            author_name: '宿舍互助员',
+            like_count: 0,
+            comment_count: 0,
+            collect_count: 3,
+            liked_by_me: false,
+            collected_by_me: false,
+          },
+        ],
+      },
+      'POST /collect/post-collect': {
+        ok: true,
+        collect_count: 4,
+        collected_by_me: true,
+      },
+      'DELETE /collect/post-collect': {
+        ok: true,
+        collect_count: 3,
+        collected_by_me: false,
+      },
+      'POST /posts/events': { accepted_count: 1 },
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+
+    renderPostsPage()
+
+    // 初始状态：未收藏，显示 ☆ 3
+    await user.click(await screen.findByRole('button', { name: '☆ 3' }))
+    // 收藏后：显示 ★ 4
+    expect(await screen.findByRole('button', { name: '★ 4' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '★ 4' }))
+    // 取消收藏：显示 ☆ 3
+    expect(await screen.findByRole('button', { name: '☆ 3' })).toBeInTheDocument()
   })
 
   it('点击转发复制帖子列表链接', async () => {

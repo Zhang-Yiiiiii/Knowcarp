@@ -474,7 +474,7 @@ data: {"detail":"错误信息"}
 - `disable_consumed_filter`：可选，默认 `false`；仅用于本地调试推荐效果，设为 `true` 时 `read`、`comment_open`、`like` 不再从 `recommended` 结果中过滤已消费帖子
 
 当前接口走在线推荐流水线：优先使用本地可用的 bge 向量召回（由 `RECO_BGE_MODEL_PATH` 指向本地模型目录），不可用时自动降级到热度 / 新鲜度兜底。帖子数据来自 SQLite 最小帖子库；后端会按 `post_id` 补齐内置校园示例帖子，并在同一 `post_id` 的标题、正文、作者、发布时间、板块或计数字段变化时用种子文件刷新帖子基础数据。帖子字段刷新不会重灌已有评论或点赞等互动数据。向量召回会在每次推荐时读取当前 `user_id` 最近 20 条搜索日志，因此聊天页新问题写入 `logs/query_log.jsonl` 后，下一次推荐请求即可使用新兴趣，不需要重启后端。
-当 `sort=hot` 时，接口直接读取帖子库并按 `like_count * 3 + read_count * 2 + comment_count * 4` 返回全局热门帖子，推荐理由统一为“热门互动”。其中 `read_count` 来自 `POST /posts/events` 记录的 `read` 行为，`comment_count` 使用评论表实时派生；`disable_consumed_filter` 不影响热门排序。
+当 `sort=hot` 时，接口直接读取帖子库并按 `like_count * 3 + read_count * 2 + comment_count * 4 + collect_count * 5` 返回全局热门帖子，推荐理由统一为”热门互动”。其中 `read_count` 来自 `POST /posts/events` 记录的 `read` 行为，`comment_count` 使用评论表实时派生；`disable_consumed_filter` 不影响热门排序。
 当 `sort=latest` 时，接口直接读取帖子库并按 `created_at DESC, like_count DESC, post_id ASC` 返回，推荐理由统一为“最新发布”。
 `comment_count` 使用评论表实时派生，口径为主评论 + 一层回复总数，必须与展开评论区可见条目数量一致。
 推荐会消费帖子行为埋点：`read`、`comment_open`、`like` 默认会作为已消费帖子过滤，并在向量召回可用时把对应帖子文本并入用户兴趣；`impression` 只记录曝光，不过滤。`disable_consumed_filter=true` 只关闭已消费结果过滤，不关闭去重、板块配额或用户兴趣画像。
@@ -496,18 +496,22 @@ data: {"detail":"错误信息"}
       "author_user_id": null,
       "like_count": 105,
       "comment_count": 9,
+      "collect_count": 12,
       "liked_by_me": false,
+      "collected_by_me": false,
       "created_at": "2026-05-23T08:00:00+00:00"
     }
   ]
 }
 ```
 
-### 3.9 帖子详情与互动接口
+### 3.10 帖子详情与互动接口
 
-`POST /posts?user_id=frontend-demo-user`
+以下写操作端点需要 JWT Bearer Token 认证（`Authorization: Bearer <token>`），读操作和埋点端点继续支持可选的 `?user_id=` 查询参数。
 
-发布一条当前用户的新帖子。`user_id` 必填，长度为 `1` 到 `100`；服务端会把它保存为作者用户标识 `author_user_id`，并派生展示名 `author_name`。
+`POST /posts`（需认证：`Authorization: Bearer <token>`）
+
+发布一条当前用户的新帖子。服务端从 JWT 提取当前用户 ID 作为 `author_user_id`，从 `users` 表解析展示名 `author_name`。
 
 请求体：
 
@@ -531,15 +535,15 @@ data: {"detail":"错误信息"}
 
 返回单帖详情。`user_id` 可选，传入后返回当前用户是否已点赞。
 
-`DELETE /posts/{post_id}?user_id=frontend-demo-user`
+`DELETE /posts/{post_id}`（需认证：`Authorization: Bearer <token>`）
 
-删除当前用户自己发布的帖子。`user_id` 必填；只有 `author_user_id` 与当前 `user_id` 一致时允许删除。成功返回 `204 No Content`；帖子不存在返回 `404`；非作者删除返回 `403`。删除采用物理删除，相关点赞、评论和行为事件由 SQLite 外键级联清理。
+删除当前用户自己发布的帖子。只有 `author_user_id` 与当前登录用户 ID 一致时允许删除。成功返回 `204 No Content`；帖子不存在返回 `404`；非作者删除返回 `403`。删除采用物理删除，相关点赞、评论和行为事件由 SQLite 外键级联清理。
 
-`POST /posts/{post_id}/like?user_id=frontend-demo-user`
+`POST /posts/{post_id}/like`（需认证：`Authorization: Bearer <token>`）
 
 为当前用户点赞帖子。重复点赞保持幂等，不重复增加点赞数。
 
-`DELETE /posts/{post_id}/like?user_id=frontend-demo-user`
+`DELETE /posts/{post_id}/like`（需认证：`Authorization: Bearer <token>`）
 
 取消当前用户点赞。未点赞时保持幂等。
 
@@ -550,7 +554,7 @@ data: {"detail":"错误信息"}
 - `default`：默认排序，按点赞数优先，再按发布时间倒序。
 - `latest`：按发布时间倒序。
 
-`POST /posts/{post_id}/comments?user_id=frontend-demo-user`
+`POST /posts/{post_id}/comments`（需认证：`Authorization: Bearer <token>`）
 
 发表主评论或回复主评论。请求体：
 
@@ -563,13 +567,69 @@ data: {"detail":"错误信息"}
 
 `parent_comment_id` 为空时发表主评论；传主评论 ID 时发表一层回复。当前不支持回复一条回复形成三级嵌套。
 
-`POST /posts/{post_id}/comments/{comment_id}/like?user_id=frontend-demo-user`
+`POST /posts/{post_id}/comments/{comment_id}/like`（需认证：`Authorization: Bearer <token>`）
 
 为当前用户点赞评论或回复。重复点赞保持幂等，不重复增加点赞数。
 
-`DELETE /posts/{post_id}/comments/{comment_id}/like?user_id=frontend-demo-user`
+`DELETE /posts/{post_id}/comments/{comment_id}/like`（需认证：`Authorization: Bearer <token>`）
 
 取消当前用户对评论或回复的点赞。未点赞时保持幂等。
+
+### 3.11 通知
+
+需要认证（`Authorization: Bearer <token>`），操作范围仅限当前用户自己的通知。
+
+`GET /notifications?type=like&page=1&page_size=20`
+
+查询当前用户的通知列表，支持按类型过滤和分页。
+
+响应体：
+
+```json
+{
+  "items": [
+    {
+      "id": 1,
+      "type": "like",
+      "title": "张三 赞了你的帖子",
+      "content": "\"图书馆开放时间\"",
+      "is_read": false,
+      "created_at": "2026-05-31T20:00:00",
+      "post_id": "post-abc123",
+      "sender_user_id": 2,
+      "sender_name": "张三"
+    }
+  ],
+  "page": 1,
+  "page_size": 20
+}
+```
+
+`GET /notifications/unread-count`
+
+响应体：
+
+```json
+{"unread_count": 5}
+```
+
+`POST /notifications/{id}/read`
+
+标记单条已读。无权或不存在返回 404。响应体：
+
+```json
+{"ok": true}
+```
+
+`POST /notifications/read-all`
+
+全部已读。可选查询参数 `type`（`like|collect|comment|system`）仅标记指定类型已读。响应体：
+
+```json
+{"ok": true}
+```
+
+---
 
 `POST /posts/events?user_id=frontend-demo-user`
 
@@ -684,7 +744,7 @@ data: {"detail":"错误信息"}
 
 说明：发表评论或回复时返回的评论对象会带 `post_comment_count`，表示该帖最新评论总数；评论列表中的已有评论该字段为 `null`。
 
-### 3.10 排行榜接口（"问的最多"）
+### 3.12 排行榜接口（"问的最多"）
 
 `GET /reco/leaderboard?window=daily&limit=10`
 
@@ -734,7 +794,7 @@ data: {"detail":"错误信息"}
 - `count`：同人去重后的热度计数（同一用户重复问只计一次）。
 - `sample_question`：点击条目后填入聊天输入框的样例问题。
 
-### 3.12 认证 — 注册
+### 3.13 认证 — 注册
 
 `POST /auth/register`
 
@@ -770,7 +830,7 @@ data: {"detail":"错误信息"}
 
 ---
 
-### 3.13 认证 — 登录
+### 3.14 认证 — 登录
 
 `POST /auth/login`
 
@@ -841,7 +901,7 @@ data: {"detail":"错误信息"}
 
 ---
 
-### 3.15 认证 — 刷新令牌
+### 3.16 认证 — 刷新令牌
 
 `POST /auth/refresh`
 
@@ -861,7 +921,7 @@ data: {"detail":"错误信息"}
 
 ---
 
-### 3.16 用户 — 个人资料
+### 3.17 用户 — 个人资料
 
 `GET /users/me`
 
@@ -899,7 +959,7 @@ data: {"detail":"错误信息"}
 
 ---
 
-### 3.17 用户 — 公开资料
+### 3.18 用户 — 公开资料
 
 `GET /users/{user_id}/public`
 
@@ -907,7 +967,7 @@ data: {"detail":"错误信息"}
 
 ---
 
-### 3.18 管理员 — 用户管理
+### 3.19 管理员 — 用户管理
 
 所有端点需要 `Authorization: Bearer <admin_token>`，非管理员返回 `403`。
 
@@ -1085,7 +1145,9 @@ data: {"detail":"错误信息"}
       "author_name": "string | null",
       "like_count": "integer",
       "comment_count": "integer",
-      "liked_by_me": "boolean"
+      "collect_count": "integer",
+      "liked_by_me": "boolean",
+      "collected_by_me": "boolean"
     }
   ]
 }
@@ -1144,7 +1206,92 @@ data: {"detail":"错误信息"}
   "created_at": "datetime",
   "like_count": "integer",
   "comment_count": "integer",
-  "liked_by_me": "boolean"
+  "collect_count": "integer",
+  "liked_by_me": "boolean",
+  "collected_by_me": "boolean"
+}
+```
+
+## 5. 社交互动接口（v2 新增）
+
+### 5.1 关注
+
+`POST /social/follow/{target_user_id}` — 关注用户（需认证）
+
+响应: `{"ok": true}`
+
+`DELETE /social/follow/{target_user_id}` — 取消关注（需认证）
+
+响应: `{"ok": true}`
+
+`GET /social/following` — 我关注的人（需认证，分页）
+
+响应:
+```json
+{
+  "items": [{"user_id": 1, "username": "alice", "nickname": "Alice", "avatar": "", "created_at": "datetime"}],
+  "page": 1, "page_size": 20
+}
+```
+
+`GET /social/followers` — 我的粉丝（需认证，分页）
+
+`GET /social/following/{user_id}/status` — 检查关注状态（需认证）
+
+响应: `{"is_following": true}`
+
+`GET /social/user/{user_id}/following` — 某用户的关注列表（公开）
+
+`GET /social/user/{user_id}/followers` — 某用户的粉丝列表（公开）
+
+### 5.2 收藏
+
+`POST /collect/{post_id}` — 收藏帖子（需认证）
+
+响应: `{"ok": true, "collect_count": <int>, "collected_by_me": true}`
+
+`DELETE /collect/{post_id}` — 取消收藏（需认证）
+
+响应: `{"ok": true, "collect_count": <int>, "collected_by_me": false}`
+
+`GET /collect/collections` — 我的收藏（需认证，分页）
+
+响应:
+```json
+{
+  "items": [{"post_id": "post-xxx", "title": "标题", "board": "chat", "author_user_id": 1, "collected_at": "datetime"}],
+  "page": 1, "page_size": 20
+}
+```
+
+`GET /collect/{post_id}/status` — 检查收藏状态（需认证）
+
+响应: `{"is_collected": true}`
+
+### 5.3 浏览
+
+`POST /view/{post_id}` — 记录浏览（需认证）
+
+`GET /view/history` — 浏览历史（需认证，limit 参数）
+
+响应:
+```json
+{
+  "items": [{"post_id": "post-xxx", "title": "标题", "board": "chat", "viewed_at": "datetime"}]
+}
+```
+
+### 5.4 转发
+
+`POST /share/{post_id}` — 转发帖子（需认证）
+
+`GET /share/shares` — 我的转发（需认证，分页）
+
+响应:
+```json
+{
+  "items": [{"post_id": "post-xxx", "title": "标题", "board": "chat", "shared_at": "datetime"}],
+  "page": 1, "page_size": 20
 }
 ```
 
@@ -1155,3 +1302,4 @@ data: {"detail":"错误信息"}
 - 若前端使用流式接口，应在本地累计 `message.delta`，并以 `message.completed` 为最终落盘结果。
 - 若前端需要对 `mode` 做展示，建议将 `rag+llm` 显示为“智能回答”，`retrieval-only` 显示为“检索结果”。
 - 当前版本只有一个知识库，若未传 `knowledge_base_id`，默认使用 `campus_knowledge`。
+- 社交互动接口（关注/收藏/浏览/转发）统一通过 JWT Bearer Token 认证，user_id 为 INTEGER 类型。

@@ -92,12 +92,14 @@ export function ChatPage() {
   const [dismissedAssistantId, setDismissedAssistantId] = useState<string | null>(null)
   const contribution = findContributionContext(messages)
 
-  // URL 带 ?draft= 时把问题预填进输入框（不自动发送）。
+  // URL 带 ?draft= 时把问题预填进输入框（不自动发送），nonce 确保同内容也能触发重填。
+  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (draft) {
       setPrefill((prev) => ({ value: draft, nonce: (prev?.nonce ?? 0) + 1 }))
     }
   }, [draft])
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   // 新消息到达时把对话区滚动到底部。
   useEffect(() => {

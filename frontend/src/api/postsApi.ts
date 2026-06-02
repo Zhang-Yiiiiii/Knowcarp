@@ -1,5 +1,7 @@
 // 帖子互动接口封装，供帖子首页卡片、评论区复用。
+// 写操作（点赞/评论/发帖/删帖）使用 JWT Bearer token，读操作和埋点保留 visitor ID。
 
+import { getToken } from '../features/auth/authStore'
 import { apiFetch } from './client'
 import type {
   PostCommentInteractionResponse,
@@ -13,49 +15,76 @@ import type {
   PostInteractionResponse,
 } from './types'
 
-/** 发布一条帖子，后端会把 userId 作为作者身份。 */
+/** 为写操作构造带 Authorization header 的 RequestInit。 */
+function authInit(init?: RequestInit): RequestInit {
+  const token = getToken()
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(init?.headers as Record<string, string> | undefined ?? {}),
+  }
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`
+  }
+  return { ...init, headers }
+}
+
+/** 发布一条帖子（需认证）。 */
 export async function createPost(
   baseUrl: string,
-  userId: string,
   payload: PostCreatePayload,
 ): Promise<PostDetailResponse> {
-  const searchParams = new URLSearchParams({ user_id: userId.trim() })
-  return apiFetch<PostDetailResponse>(baseUrl, `/posts?${searchParams.toString()}`, {
+  return apiFetch<PostDetailResponse>(baseUrl, '/posts', {
     method: 'POST',
-    body: JSON.stringify(payload),
+    ...authInit({ body: JSON.stringify(payload) }),
   })
 }
 
-/** 删除当前用户自己发布的帖子；非作者会由后端拒绝。 */
+/** 删除当前用户自己发布的帖子（需认证）。 */
 export async function deletePost(
   baseUrl: string,
   postId: string,
-  userId: string,
 ): Promise<void> {
-  const searchParams = new URLSearchParams({ user_id: userId.trim() })
   await apiFetch<void>(
     baseUrl,
-    `/posts/${encodeURIComponent(postId)}?${searchParams.toString()}`,
-    { method: 'DELETE' },
+    `/posts/${encodeURIComponent(postId)}`,
+    { method: 'DELETE', ...authInit() },
   )
 }
 
-/** 点赞或取消点赞帖子，后端按 userId 做幂等处理。 */
+/** 点赞或取消点赞帖子，后端按当前用户做幂等处理（需认证）。 */
 export async function setPostLiked(
   baseUrl: string,
   postId: string,
-  userId: string,
   liked: boolean,
 ): Promise<PostInteractionResponse> {
-  const searchParams = new URLSearchParams({ user_id: userId.trim() })
   return apiFetch<PostInteractionResponse>(
     baseUrl,
-    `/posts/${encodeURIComponent(postId)}/like?${searchParams.toString()}`,
-    { method: liked ? 'POST' : 'DELETE' },
+    `/posts/${encodeURIComponent(postId)}/like`,
+    { method: liked ? 'POST' : 'DELETE', ...authInit() },
   )
 }
 
-/** 按需读取帖子评论区，默认按点赞优先排序。 */
+/** 收藏 / 取消收藏后的服务端确认状态。 */
+export interface CollectToggleResponse {
+  ok: boolean
+  collect_count: number
+  collected_by_me: boolean
+}
+
+/** 收藏或取消收藏帖子（需认证）。 */
+export async function setPostCollected(
+  baseUrl: string,
+  postId: string,
+  collected: boolean,
+): Promise<CollectToggleResponse> {
+  return apiFetch<CollectToggleResponse>(
+    baseUrl,
+    `/collect/${encodeURIComponent(postId)}`,
+    { method: collected ? 'POST' : 'DELETE', ...authInit() },
+  )
+}
+
+/** 按需读取帖子评论区（可选认证，用于 liked_by_me 判断）。 */
 export async function fetchPostComments(
   baseUrl: string,
   postId: string,
@@ -77,42 +106,40 @@ export async function fetchPostComments(
   )
 }
 
-/** 发表主评论或回复主评论。 */
+/** 发表主评论或回复主评论（需认证）。 */
 export async function createPostComment(
   baseUrl: string,
   postId: string,
-  userId: string,
   payload: { content: string; parentCommentId?: string | null },
 ): Promise<PostCommentResponse> {
-  const searchParams = new URLSearchParams({ user_id: userId.trim() })
   return apiFetch<PostCommentResponse>(
     baseUrl,
-    `/posts/${encodeURIComponent(postId)}/comments?${searchParams.toString()}`,
+    `/posts/${encodeURIComponent(postId)}/comments`,
     {
       method: 'POST',
-      body: JSON.stringify({
-        content: payload.content,
-        parent_comment_id: payload.parentCommentId ?? null,
+      ...authInit({
+        body: JSON.stringify({
+          content: payload.content,
+          parent_comment_id: payload.parentCommentId ?? null,
+        }),
       }),
     },
   )
 }
 
-/** 点赞或取消点赞评论，后端按 userId 做幂等处理。 */
+/** 点赞或取消点赞评论（需认证）。 */
 export async function setPostCommentLiked(
   baseUrl: string,
   postId: string,
   commentId: string,
-  userId: string,
   liked: boolean,
 ): Promise<PostCommentInteractionResponse> {
-  const searchParams = new URLSearchParams({ user_id: userId.trim() })
   return apiFetch<PostCommentInteractionResponse>(
     baseUrl,
     `/posts/${encodeURIComponent(postId)}/comments/${encodeURIComponent(
       commentId,
-    )}/like?${searchParams.toString()}`,
-    { method: liked ? 'POST' : 'DELETE' },
+    )}/like`,
+    { method: liked ? 'POST' : 'DELETE', ...authInit() },
   )
 }
 
@@ -123,7 +150,8 @@ interface TrackPostEventInput {
   dwellMs?: number | null
 }
 
-/** 批量上报帖子曝光、阅读、评论展开和点赞行为，供后端推荐消费。 */
+/** 批量上报帖子曝光、阅读、评论展开和点赞行为，供后端推荐消费。
+ *  保留 visitor ID 传参，不迁移到 JWT（行为埋点继续支持游客）。 */
 export async function trackPostEvents(
   baseUrl: string,
   userId: string,

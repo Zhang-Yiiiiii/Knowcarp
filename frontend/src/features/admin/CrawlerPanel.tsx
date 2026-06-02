@@ -122,8 +122,8 @@ function StatusCard({
               <span className="cp-pill-dot" />
               {pillLabel}
             </span>
-            {running && status.current_stage && (
-              <span className="cp-stage-hint">{status.current_stage}</span>
+            {running && status?.current_stage && (
+              <span className="cp-stage-hint">{status?.current_stage}</span>
             )}
           </div>
         </div>
@@ -393,7 +393,7 @@ function LogViewer({
     const q = logSearch.trim().toLowerCase()
     const lines = logContent.split('\n')
     const result = lines
-      .map((line, i) => (line.toLowerCase().includes(q) ? line : null))
+      .map((line) => (line.toLowerCase().includes(q) ? line : null))
       .filter((l): l is string => l !== null)
     if (result.length === 0) {
       return (

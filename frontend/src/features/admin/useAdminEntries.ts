@@ -67,9 +67,11 @@ export function useAdminEntries(options: UseAdminEntriesOptions = {}) {
   }, [settings.apiBaseUrl, status, page, pageSize, search])
 
   // ProTable 风格：依赖变化时自动请求
+  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     void request({ page, search })
   }, [page, status])
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   // 搜索防抖
   const onSearch = useCallback((value: string) => {

@@ -2,9 +2,9 @@
 
 ## 文档目的
 
-本文档说明 KnowCarp 当前帖子模块的真实实现状态，主要面向后端、前端和联调开发。事实来源以代码为准，重点覆盖帖子发布、信息流、单帖详情、删除、点赞、评论、回复、评论点赞、推荐适配和前端调用链。
+本文档说明 KnowCarp 当前帖子模块的真实实现状态，主要面向后端、前端和联调开发。事实来源以代码为准，重点覆盖帖子发布、信息流、单帖详情、删除、点赞、评论、回复、评论点赞、推荐适配、消息通知联动和前端调用链。
 
-帖子模块当前仍是 MVP：已有 SQLite 最小帖子库、用户发帖、作者删除、互动接口和推荐行为埋点，可以支撑前端 `/posts` 页面联调；尚未实现管理后台、权限认证和完整个性化行为闭环。
+帖子模块当前仍是 MVP：已有 SQLite 最小帖子库、用户发帖、作者删除、互动接口、推荐行为埋点和完整的消息通知联动，可以支撑前端 `/posts` 页面联调；尚未实现管理后台和完整个性化行为闭环。
 
 ## 代码入口
 
@@ -12,14 +12,23 @@
 | --- | --- |
 | `backend/app/api/endpoints/recommendations.py` | 暴露 `GET /reco/recommendations`，返回帖子信息流。 |
 | `backend/app/api/endpoints/posts.py` | 暴露帖子发布、单帖详情、作者删除、帖子点赞、评论、回复、评论点赞和行为埋点接口。 |
+| `backend/app/api/endpoints/collect.py` | 暴露帖子收藏、取消收藏、收藏列表和收藏状态查询四个认证端点。 |
 | `backend/app/persistence/post_store.py` | SQLite 持久化层，管理帖子、作者用户标识、点赞、评论、行为埋点，并从种子文件读取本地演示数据。 |
+| `backend/app/persistence/collect_store.py` | 收藏持久层：`user_collect` 表管理、收藏状态查询、分页列表和帖子 `collect_count` 计数同步。 |
 | `backend/app/models/schemas.py` | 帖子和推荐接口的 Pydantic 请求 / 响应模型。 |
 | `backend/app/reco/online.py` | 把真实帖子库适配到推荐流水线，提供向量召回和热度兜底。 |
 | `backend/app/reco/pipeline.py` | 推荐流水线：多路召回、加权排序、重排过滤、生成推荐理由。 |
 | `frontend/src/api/chatApi.ts` | `fetchRecommendations` 封装推荐信息流请求。 |
-| `frontend/src/api/postsApi.ts` | 封装帖子发布、删除、点赞、评论读取、评论发布和评论点赞请求。 |
+| `frontend/src/api/postsApi.ts` | 封装帖子发布、删除、点赞、收藏、评论读取、评论发布和评论点赞请求。 |
 | `frontend/src/pages/PostsPage.tsx` | 帖子页主界面，加载推荐流并管理发布子界面、作者删除、正文和评论展开状态。 |
 | `frontend/src/features/posts/` | 帖子操作栏、评论区和占位弹窗组件。 |
+| `backend/app/persistence/notification_store.py` | 通知持久层：建表自愈、创建通知、查询列表、已读标记和 24h 同类型去重。 |
+| `backend/app/api/endpoints/notifications.py` | 暴露通知列表、未读计数、单条已读和全部已读四个认证端点。 |
+| `frontend/src/api/notificationsApi.ts` | 封装通知 API 请求，显式接收 token 参数。 |
+| `frontend/src/components/NotificationBell.tsx` | 顶部导航栏通知铃铛组件，展示未读徽章和下拉列表。 |
+| `frontend/src/pages/NotificationPage.tsx` | 通知列表页，支持类型筛选、标记已读和跳转帖子。 |
+| `frontend/src/pages/NotificationSettingsPage.tsx` | 通知偏好设置页，支持按类型开关控制通知推送。 |
+| `frontend/src/features/notifications/` | 通知状态管理（notificationStore、useNotifications）和类型定义。 |
 | `tests/test_posts_api.py` | 后端帖子接口和持久化行为测试。 |
 | `tests/test_reco_api.py` | 推荐接口契约和在线流水线接入测试。 |
 | `frontend/src/api/postsApi.test.ts` | 前端帖子 API 封装测试。 |
@@ -34,7 +43,7 @@
 - `limit` 默认 `10`，FastAPI 校验范围为 `1` 到 `50`。
 - `scene` 当前只接受 `feed`，端点内部暂时丢弃该参数，保留给后续场景扩展。
 - `sort` 默认 `recommended`；`recommended` 调用 `RecommendationPipeline.recommend()` 得到推荐 ID、标题、板块、分数和理由，再用 `PostStore.get_post()` 补齐正文、作者、点赞数、评论数、当前用户点赞状态和发布时间。
-- `sort=hot` 直接调用 `PostStore.list_hot_posts()`，按 `like_count * 3 + read_count * 2 + comment_count * 4` 返回全局热门帖子，推荐理由为“热门互动”；`read_count` 来自 `post_events` 中的 `read` 行为，`comment_count` 使用评论表实时派生。
+- `sort=hot` 直接调用 `PostStore.list_hot_posts()`，按 `like_count * 3 + read_count * 2 + comment_count * 4 + collect_count * 5` 返回全局热门帖子，推荐理由为”热门互动”；`read_count` 来自 `post_events` 中的 `read` 行为，`comment_count` 使用评论表实时派生。
 - `sort=latest` 直接调用 `PostStore.list_posts()`，按 `created_at DESC, like_count DESC, post_id ASC` 返回真实帖子库中的最新帖子，推荐理由为“最新发布”。
 - `disable_consumed_filter` 默认 `false`；仅用于本地开发调试推荐效果，设为 `true` 时 `recommended` 流不再过滤 `read`、`comment_open`、`like` 标记过的已消费帖子。该参数不影响 `sort=hot` 和 `sort=latest`。
 - 用户发布或删除帖子成功后，后端会清空在线推荐流水线缓存；下一次 `recommended` 请求会重新读取帖子库，因此新帖和删除结果会同步进入推荐流。
@@ -53,7 +62,9 @@
 | `author_user_id` | 作者用户标识；用户发布帖为发布时的 `user_id`，种子帖通常为 `null`。 |
 | `like_count` | 帖子点赞数。 |
 | `comment_count` | 评论总数，口径为主评论 + 一层回复。 |
+| `collect_count` | 帖子收藏数。 |
 | `liked_by_me` | 当前用户是否已点赞。 |
+| `collected_by_me` | 当前用户是否已收藏。 |
 | `created_at` | 帖子发布时间，ISO 8601 字符串。 |
 
 ### 发布帖子
@@ -73,7 +84,7 @@
 
 - `user_id` 可选，传入后返回当前用户点赞状态。
 - 未找到帖子时返回 `404`，错误信息为“帖子不存在。”。
-- 详情响应由 `PostDetailResponse` 定义，包含 `post_id`、`title`、`board`、`content`、`author_name`、`author_user_id`、`created_at`、`like_count`、`comment_count`、`liked_by_me`。
+- 详情响应由 `PostDetailResponse` 定义，包含 `post_id`、`title`、`board`、`content`、`author_name`、`author_user_id`、`created_at`、`like_count`、`comment_count`、`collect_count`、`liked_by_me`、`collected_by_me`。
 
 ### 删除帖子
 
@@ -98,7 +109,32 @@
 - 重复点赞不会重复增加 `like_count`；重复取消点赞不会继续减少计数。
 - 未找到帖子时返回 `404`。
 
-响应由 `PostInteractionResponse` 定义，返回最新 `post_id`、`like_count`、`comment_count`、`liked_by_me`。
+响应由 `PostInteractionResponse` 定义，返回最新 `post_id`、`like_count`、`comment_count`、`collect_count`、`liked_by_me`、`collected_by_me`。
+
+点赞成功后还会触发通知钩子 `_try_notify_like`：向帖子作者发送一条 `type=like` 的通知，标题格式为 `{sender_nickname} 赞了你的帖子`。自己给自己点赞不会生成通知。通知创建失败不影响点赞主流程。
+
+### 帖子收藏
+
+`POST /collect/{post_id}` — 收藏帖子（需 JWT 认证）
+
+`DELETE /collect/{post_id}` — 取消收藏（需 JWT 认证）
+
+- 收藏和取消收藏都按 `(user_id, post_id)` 幂等处理。
+- 重复收藏不会重复增加 `collect_count`；重复取消收藏不会继续减少计数。
+- 收藏成功返回 `{"ok": true, "collect_count": <int>, "collected_by_me": true}`；取消收藏返回 `{"ok": true, "collect_count": <int>, "collected_by_me": false}`。
+- 未找到帖子时不报错，返回 `collect_count=0`。
+
+`GET /collect/{post_id}/status` — 检查收藏状态（需 JWT 认证）
+
+- 响应：`{"is_collected": bool}`。
+
+`GET /collect/collections?page=1&page_size=20` — 我的收藏列表（需 JWT 认证，分页）
+
+- 响应由 `CollectListResponse` 定义，每项包含 `post_id`、`title`、`board`、`author_user_id`、`collected_at`。
+
+收藏成功后还会触发通知钩子 `_try_notify_collect`：向帖子作者发送一条 `type=collect` 的通知，标题格式为 `{sender_nickname} 收藏了你的帖子`。自己收藏自己帖子不会生成通知。通知创建失败不影响收藏主流程。
+
+`collect_count` 也会参与热门排序：`sort=hot` 的热度公式包含 `collect_count * 5`，权重在四个因子中最高，反映收藏行为的强信号价值。
 
 ### 评论列表
 
@@ -144,6 +180,12 @@
 
 发布成功后返回新评论对象，并带 `post_comment_count`，表示该帖当前真实评论总数。评论列表接口返回的已有评论中，该字段通常为 `null`。
 
+评论/回复成功后还会触发通知钩子 `_try_notify_comment`：
+- 主评论（`parent_comment_id=null`）：向帖子作者发送 `type=comment` 通知，标题格式为 `{sender_nickname} 评论了你的帖子`。
+- 回复（`parent_comment_id` 指向主评论）：向被回复评论的作者发送 `type=comment` 通知，标题格式为 `{sender_nickname} 回复了你的评论`。
+- 自己评论自己帖子或自己回复自己评论不会生成通知。
+- 通知创建失败不影响评论主流程。
+
 ### 评论点赞
 
 `POST /posts/{post_id}/comments/{comment_id}/like?user_id=<user_id>`
@@ -173,13 +215,15 @@
 | `author_user_id` | `posts.author_user_id` | 作者用户标识；用户发布帖等于发布时的 `user_id`，种子帖通常为 `null`。 |
 | `created_at` | `posts.created_at` | 帖子发布时间，ISO 8601 字符串。 |
 | `like_count` | `posts.like_count` | 帖子点赞数，帖子点赞 / 取消点赞时同步增减。 |
+| `collect_count` | `posts.collect_count` | 帖子收藏数，收藏 / 取消收藏时同步增减。 |
 | `comment_count` | 实时派生 | 公开接口以评论表实时统计为准，口径为主评论 + 一层回复总数。 |
 | `liked_by_me` | 实时派生 | 当前请求用户是否已点赞；只有请求传入 `user_id` 时才可能为 `true`。 |
+| `collected_by_me` | 实时派生 | 当前请求用户是否已收藏；只有请求传入 `user_id` 时才可能为 `true`。 |
 
 说明：
 
 - `reco_score` 和 `reason` 不是帖子基础字段，而是推荐接口为了展示排序结果补充的字段。
-- `sort=hot` 的热度分数不落库，接口请求时按 `like_count * 3 + read_count * 2 + comment_count * 4` 实时计算。
+- `sort=hot` 的热度分数不落库，接口请求时按 `like_count * 3 + read_count * 2 + comment_count * 4 + collect_count * 5` 实时计算。
 - `read_count` 不在 `posts` 表中保存，来自 `post_events` 中 `event_type='read'` 的行为记录。
 
 `PostStore._ensure_schema()` 首次访问时创建以下表：
@@ -250,7 +294,57 @@
 5. `OnlineBehaviorRepository` 从 `post_events` 读取 `read`、`comment_open`、`like` 帖子集合，推荐时过滤这些已消费帖子；`impression` 仅用于曝光记录，不过滤。
 6. 本地调试可在推荐接口传 `disable_consumed_filter=true`，只关闭已消费帖子过滤，仍保留去重、板块配额和 `top_k` 截断。
 
-`sort=hot` 不走个性化推荐流水线，而是读取帖子库做全局热门排序。热度分数为 `like_count * 3 + read_count * 2 + comment_count * 4`，同分时依次按点赞数、评论数、发布时间和帖子 ID 稳定排序。
+### 热门排序规则详解
+
+`sort=hot` 不走个性化推荐流水线，直接对帖子库做全局加权热度排序，所有用户看到相同的热门列表。
+
+#### 热度分计算公式
+
+```sql
+hot_score = like_count × 3 + read_count × 2 + comment_count × 4 + collect_count × 5
+```
+
+| 因子 | 权重 | 数据来源 | 说明 |
+| --- | --- | --- | --- |
+| `like_count` | `× 3` | `posts.like_count`（落库字段，点赞/取消点赞时实时增减） | 帖子获得的点赞总数 |
+| `read_count` | `× 2` | `SELECT COUNT(*) FROM post_events WHERE post_id=? AND event_type='read'`（每次请求实时子查询） | 用户点击"阅读全文"的行为次数 |
+| `comment_count` | `× 4` | `SELECT COUNT(*) FROM post_comments WHERE post_id=?`（每次请求实时子查询） | 主评论 + 一层回复总数 |
+| `collect_count` | `× 5` | `posts.collect_count`（落库字段，收藏/取消收藏时实时增减） | 帖子被收藏的总次数 |
+
+权重设计意图：
+- 收藏权重最高（×5）：收藏是用户主动保存行为，信号最强，代表内容有长期参考价值。
+- 评论权重次之（×4）：评论是深度参与行为，最能代表帖子的话题价值。
+- 点赞权重第三（×3）：点赞是轻量认同信号，量级通常高于评论。
+- 阅读权重最低（×2）：阅读是浅层曝光行为，但能反映标题吸引力。
+
+#### 排序规则
+
+按以下字段依次降序排列，确保每次请求结果稳定：
+
+```
+ORDER BY hot_score DESC,      -- 热度总分
+         like_count DESC,      -- 点赞数
+         comment_count DESC,   -- 评论数
+         created_at DESC,      -- 发布时间（新帖优先）
+         post_id ASC           -- 帖子 ID
+```
+
+同热度分时，优先展示点赞多的帖子；点赞也相同时，优先评论多的；再相同优先新帖；最终以 post_id 兜底保证确定性。
+
+#### 用户态字段
+
+热门查询仍会关联 `post_likes` 表，按请求 `user_id` 计算 `liked_by_me`，因此同一热门列表对已登录用户能正确展示点赞状态。
+
+#### 与推荐流的区别
+
+| 维度 | `sort=recommended` | `sort=hot` |
+| --- | --- | --- |
+| 个性化 | 是，用户向量 + 行为过滤 | 否，全局统一 |
+| 排序依据 | 多信号加权（vector/popularity/freshness） | 单公式（like×3 + read×2 + comment×4 + collect×5） |
+| 已消费过滤 | 默认过滤 read/comment_open/like 帖子 | 不过滤 |
+| 板块配额 | 每板块最多 3 篇 | 无限制 |
+| 缓存 | 流水线实例级缓存，发帖/删帖后失效 | 无缓存，每次实时查询 |
+| 适用场景 | 登录用户个性化信息流 | 全局热门榜单、匿名用户兜底 |
 
 `RecommendationPipeline` 使用默认权重：
 
@@ -261,6 +355,92 @@
 | `freshness` | `0.1` | `最新发布` |
 
 在线流水线设置 `max_per_board=3`，避免单个板块占满推荐列表。
+
+### 推荐算法规则详解
+
+`sort=recommended` 走完整的三段式推荐流水线：**多路召回 → 加权排序 → 重排过滤**。以下按流水线顺序说明每一步的具体规则。
+
+#### 第一步：多路召回（`pipeline.py:_collect_candidates`）
+
+每一路召回器按 key（信号名）产出有序候选列表，候选在该路的名次转换为信号分：
+
+```
+信号分 = 1.0 - (名次 / recall_top_n)
+```
+
+其中 `recall_top_n=50`，名次从 0 开始。越靠前（名次越小）的候选信号分越高，最高为 1.0。
+
+**向量召回（vector）**——仅当本地 BGE 模型路径存在时启用：
+
+1. 帖子向量：对每篇帖子的 `title + content` 用冻结 BGE 模型编码，L2 归一化。
+2. 用户向量：从 `logs/query_log.jsonl` 读取同一 `user_id` 最近 20 条 `question`，加上该用户 `read`、`comment_open`、`like` 行为对应的帖子文本，全部编码后等权平均，L2 归一化。用户向量在每次推荐请求时按需刷新（通过日志文件 mtime/size 和行为集合的轻量指纹判断是否需要重算）。
+3. 召回：用户向量与全部帖子向量做点积（L2 归一化后点积即余弦相似度），取 top-N。
+4. 若无法加载本地模型，该路自动跳过，不阻塞推荐。
+
+**热度召回（popularity）**——始终启用：
+
+- 按 `PostStore.list_posts()` 的顺序（`created_at DESC, like_count DESC, post_id ASC`）取前 N 个帖子作为热度候选。
+
+**新鲜度信号（freshness）**——不是独立召回路，而是在候选收集阶段为每个候选统一附加：
+
+```
+freshness = post.created_at / max_created_at
+```
+
+其中 `max_created_at` 是全部帖子中最大的 `created_at` 时间戳。帖子越新，新鲜度信号越高，最高为 1.0。
+
+#### 第二步：加权排序（`ranking.py:WeightedScorer`）
+
+每个候选携带多路信号分（如 `vector`、`popularity`、`freshness`），按默认权重线性加权求和：
+
+| 信号 | 权重 | 说明 |
+| --- | --- | --- |
+| `vector` | `1.0` | 向量语义相似度，是个性化推荐的核心信号 |
+| `popularity` | `0.3` | 全局热度排序，提供冷启动和质量兜底 |
+| `freshness` | `0.1` | 发布时间新鲜度，让新帖子有曝光机会 |
+
+```
+最终分 = 1.0 × vector分 + 0.3 × popularity分 + 0.1 × freshness分
+```
+
+若某路召回未启用（如向量召回降级），该信号分为 0，不影响总分。排序按（最终分降序，post_id 升序）稳定排列。
+
+#### 第三步：重排过滤（`rerank.py:rerank`）
+
+按以下顺序依次处理：
+
+1. **去重**：按 `post_id` 去重，保留分数更高的那个。
+2. **过滤已消费**：排除当前用户已 `read`、`comment_open`、`like` 的帖子。`impression` 曝光仅记录，不参与过滤。传 `disable_consumed_filter=true` 可跳过此步。
+3. **板块配额**：每个板块（`board`）最多保留 `max_per_board` 篇（在线流水线设置为 3），保持分数降序。
+4. **截断 top_k**：取前 `top_k` 条（即请求的 `limit`）。
+
+#### 第四步：推荐理由生成（`pipeline.py:_reason`）
+
+对每条最终推荐，计算各信号的加权贡献值 = 信号权重 × 信号分，取贡献最大的信号：
+
+| 贡献最大信号 | 推荐理由 |
+| --- | --- |
+| `vector` | `根据你的搜索与阅读兴趣推荐` |
+| `popularity` | `近期热门` |
+| `freshness` | `最新发布` |
+
+若无任何信号贡献，兜底为 `为你推荐`。
+
+#### 排序模式对比
+
+| 模式 | 排序规则 | 推荐理由 | 已消费过滤 |
+| --- | --- | --- | --- |
+| `recommended` | 三段式流水线（召回→排序→重排） | 按最大贡献信号动态生成 | 默认开启，可关闭 |
+| `hot` | `like_count × 3 + read_count × 2 + comment_count × 4` 降序，同分按点赞数→评论数→发布时间→post_id | `热门互动` | 不适用 |
+| `latest` | `created_at DESC, like_count DESC, post_id ASC` | `最新发布` | 不适用 |
+
+`read_count` 来自 `post_events` 中 `event_type='read'` 的行为计数；`comment_count` 使用评论表实时派生。
+
+#### 缓存与失效
+
+- 在线推荐流水线按 `PostStore` 实例 ID 缓存，用锁避免并发首请求重复构建。
+- 用户发布帖子（`POST /posts`）或删除帖子（`DELETE /posts/{post_id}`）成功后，后端清空流水线缓存；下一次 `recommended` 请求按最新帖子库重建。
+- 用户向量在每次推荐请求时按需刷新（通过日志文件指纹判断），不需要重启后端。
 
 ## 前端调用链
 
@@ -281,6 +461,8 @@
 - 点赞、评论数、`liked_by_me` 等用户态会在前端本地状态中按接口返回值同步更新。
 - “发布提问”打开非全屏发布子界面，发布成功后把新帖插入当前信息流顶部。
 - 右侧推荐关注当前是静态占位。
+- 未登录时：点赞按钮点击跳转登录页；发布按钮显示"登录后发布"并跳转登录；评论区可展开查看但输入框禁用并提示"登录后参与讨论"。
+- 顶部导航栏的 `NotificationBell` 铃铛组件在登录后显示未读通知徽章，点击展示最近通知下拉列表。
 
 前端 API 封装：
 
@@ -293,24 +475,100 @@
 | `setPostCommentLiked()` | `POST / DELETE /posts/{post_id}/comments/{comment_id}/like` |
 | `trackPostEvents()` | `POST /posts/events` |
 
+## 消息通知联动
+
+帖子模块的点赞和评论互动会触发消息通知，形成完整的互动→通知→查看闭环。本节聚焦帖子与通知的联动行为。
+
+### 通知触发点
+
+| 互动 | 触发端点 | 通知接收者 | 通知类型 | 标题格式 |
+| --- | --- | --- | --- | --- |
+| 点赞帖子 | `POST /posts/{post_id}/like` | 帖子作者 | `like` | `{sender} 赞了你的帖子` |
+| 主评论帖子 | `POST /posts/{post_id}/comments`（无 parent） | 帖子作者 | `comment` | `{sender} 评论了你的帖子` |
+| 回复评论 | `POST /posts/{post_id}/comments`（有 parent） | 被回复评论作者 | `comment` | `{sender} 回复了你的评论` |
+
+### 通知去重规则
+
+- `like` 类型：同一 sender 对同一 post 的点赞通知，24h 内重复点赞只更新 `created_at` 时间戳，不产生新通知。
+- `comment` 类型：每条评论/回复独立生成通知，不去重。
+- 通知是只增不改的日志表，取消点赞（unlike）不会删除已生成的通知。
+
+### 通知表结构
+
+通知存储在 `notifications` 表中（`backend/app/persistence/notification_store.py`），位于同一业务库 `data/state/knowcarp.sqlite3`：
+
+| 列 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | INTEGER PK | 通知唯一标识 |
+| `recipient_user_id` | INTEGER | 接收通知的用户 ID |
+| `sender_user_id` | INTEGER | 触发通知的用户 ID（0 = 系统） |
+| `type` | TEXT | `like` / `collect` / `comment` / `system` |
+| `post_id` | TEXT | 关联帖子 ID（like/comment 必填） |
+| `comment_id` | TEXT | 关联评论 ID（comment 类型选填） |
+| `title` | TEXT | 通知标题 |
+| `content` | TEXT | 通知正文摘要 |
+| `is_read` | INTEGER | 0 = 未读，1 = 已读 |
+| `created_at` | TEXT | 创建时间 |
+
+### 通知 API
+
+| 方法 | 路径 | 认证 | 说明 |
+| --- | --- | --- | --- |
+| `GET` | `/notifications` | JWT 必选 | 通知列表，支持 `type` 过滤和 `page`/`page_size` 分页 |
+| `GET` | `/notifications/unread-count` | JWT 必选 | 当前用户未读通知数量 |
+| `POST` | `/notifications/{id}/read` | JWT 必选 | 标记单条已读（只能操作自己的通知） |
+| `POST` | `/notifications/read-all` | JWT 必选 | 标记全部已读，可选 `type` 过滤 |
+
+### 创建通知的容错设计
+
+通知创建在 API 端点层（而非 store 层）完成，遵循以下原则：
+
+- 通知钩子（`_try_notify_like`、`_try_notify_comment`）包裹在 `try/except` 中，任何异常都会被静默吞掉。
+- 通知创建失败不会影响点赞、评论等主互动的成功返回。
+- `sender_user_id == recipient_user_id` 时跳过（自己互动不通知）。
+
+### 前端通知流
+
+```
+useNotifications()                    # 从 useAuth 取 token
+  ├─ 未登录 → 空列表，unreadCount=0  # 铃铛隐藏
+  ├─ 已登录 → GET /notifications     # 带 Authorization header
+  ├─ unreadCount → GET /notifications/unread-count
+  ├─ markAsRead(id) → POST /notifications/{id}/read
+  └─ markAllRead() → POST /notifications/read-all
+```
+
+- 前端每 1 秒轮询 `GET /notifications/unread-count`，未读数变化时自动刷新通知列表。
+- 全部已读操作进行中时跳过轮询，避免乐观更新被后端旧数据覆盖。
+- `NotificationBell` 组件从 `useNotifications` 读取 `unreadCount`，显示未读徽章。
+- 点击铃铛展示最近通知下拉列表；点击通知标记已读并跳转到对应帖子。
+- `NotificationPage` 支持按类型筛选（点赞/收藏/评论/系统），分页加载。
+- `NotificationSettingsPage` 支持按通知类型独立开关推送偏好。
+
 ## 测试覆盖
 
 后端测试重点：
 
-- `tests/test_posts_api.py` 验证详情、种子数据、ID 冲突、帖子点赞幂等、评论列表、评论数口径、排序、发评论、回复层级限制、评论点赞幂等、行为埋点和错误码。
+- `tests/test_posts_api.py` 验证详情、种子数据、ID 冲突、帖子点赞幂等、评论列表、评论数口径、排序、发评论、回复层级限制、评论点赞幂等、行为埋点、通知钩子和错误码。
 - `tests/test_reco_api.py` 验证推荐接口字段契约、匿名用户、`limit` 校验、空库种子注入和在线流水线接入。
 - `tests/test_reco_pipeline.py`、`tests/test_reco_ranking.py`、`tests/test_reco_online.py` 等验证推荐核心与帖子后端解耦后的召回、排序、行为过滤和重排行为。
+- `tests/test_notification_store.py` 验证建表自愈、创建通知、24h 同类型去重、已读标记、全部已读、未读计数和分页。
+- `tests/test_notification_api.py` 验证未认证 401、通知列表/过滤/分页、标记已读（无权 404）、全部已读和未读计数。
 
 前端测试重点：
 
 - `frontend/src/api/postsApi.test.ts` 验证帖子互动和埋点接口使用正确 URL、查询参数、HTTP 方法和请求体。
-- `frontend/src/pages/PostsPage.test.tsx` 验证帖子页渲染、错误状态、互动流程、帖子正文换行展示样式和关键行为埋点。
+- `frontend/src/pages/PostsPage.test.tsx` 验证帖子页渲染、错误状态、互动流程、帖子正文换行展示样式、关键行为埋点和未登录 UX（点赞/发布/评论跳登录）。
+- `frontend/src/features/notifications/notificationStore.test.ts` 验证通知 store 状态管理和 API 切换。
+- `frontend/src/components/NotificationBell.test.tsx` 验证铃铛渲染、未读徽章和下拉交互。
+- `frontend/src/pages/NotificationPage.test.tsx` 验证通知列表页渲染、类型筛选和消息列表。
+- `frontend/src/pages/NotificationSettingsPage.test.tsx` 验证设置页渲染、开关切换和偏好持久化。
 
 推荐验证命令：
 
 ```bash
-pytest tests/test_posts_api.py tests/test_reco_api.py tests/test_reco_pipeline.py
-cd frontend && npm run test -- postsApi PostsPage
+pytest tests/test_posts_api.py tests/test_reco_api.py tests/test_reco_pipeline.py tests/test_notification_store.py tests/test_notification_api.py
+cd frontend && npm run test -- postsApi PostsPage notifications notificationStore
 ```
 
 如果改动接口字段或前端联调行为，还需要同步运行：
@@ -326,7 +584,10 @@ cd frontend && npm run build
 
 - 当前发布入口已接入真实发帖接口，但尚未支持帖子编辑、草稿、图片附件和审核流程。
 - 行为埋点已覆盖曝光、阅读全文、评论展开和点赞成功；尚未记录停留时长、分享、评论发布等更细粒度信号。
-- 没有真实用户资料表，评论作者名临时使用 `user_id` 派生。
+- 帖子互动接口（点赞、评论、发帖、删帖）已迁移到 JWT 认证；读操作和推荐流继续支持游客模式。
+- 评论作者名已通过 `user_id` 查询 `users` 表获取 `display_name` 或 `username`，不再是临时派生字符串。
 - 没有后台审核、删除、编辑、分页加载评论等管理能力。
 - `posts.comment_count` 字段会随写入自增，但公开读取以评论表实时计数为准；维护时应避免只看表字段判断真实评论数。
 - 向量召回只在本地模型路径存在时启用；否则走热度 / 新鲜度兜底，避免运行期联网下载模型。
+- 消息通知已完整实现：点赞和评论互动会触发通知，通知去重（24h 同类型）、已读标记和前端铃铛/列表/设置页均已就绪。
+- 重复点赞：当前后端允许同一用户对同一帖子反复点赞（调用 `POST /posts/{post_id}/like` 不会报错），这是本地开发测试的便利设计。重复点赞不会重复增加 `like_count`（幂等），24h 内同类型通知也会去重（只更新 `created_at`），因此不影响正常使用。后期可考虑移除该宽松行为，改为返回明确的状态码或错误信息。

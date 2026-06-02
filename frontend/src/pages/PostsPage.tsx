@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { fetchRecommendations, type RecommendationSort } from '../api/chatApi'
 import { ApiError } from '../api/client'
 import { createPost, deletePost, trackPostEvents } from '../api/postsApi'
@@ -93,13 +93,22 @@ type RecommendationState =
 export function PostsPage() {
   const { settings } = useSettings()
   const { userId: authUserId, isAuthenticated } = useAuth()
+  const navigate = useNavigate()
   // 已登录用户用真实 ID，未登录访客用本地生成的 visitor ID
   const effectiveUserId = isAuthenticated && authUserId != null
     ? String(authUserId)
     : settings.userId
   const [searchParams] = useSearchParams()
-  // 聊天页贡献卡片发帖后会带 ?highlight=<postId> 新标签页跳来：默认切到「最新」流以便定位刚发的帖。
+  // 聊天页贡献卡片发帖后会带 ?highlight=<postId> 跳来：默认切到「最新」流以便定位。
   const highlightId = searchParams.get('highlight')
+  // 高亮效果仅持续 3 秒，到期后清理 URL 参数
+  useEffect(() => {
+    if (!highlightId) return
+    const timer = setTimeout(() => {
+      navigate('/posts', { replace: true })
+    }, 3000)
+    return () => clearTimeout(timer)
+  }, [highlightId, navigate])
   const [recommendationSort, setRecommendationSort] = useState<RecommendationSort>(
     highlightId ? 'latest' : 'recommended',
   )
@@ -130,7 +139,9 @@ export function PostsPage() {
       author_user_id: post.author_user_id,
       like_count: post.like_count,
       comment_count: post.comment_count,
+      collect_count: post.collect_count,
       liked_by_me: post.liked_by_me,
+      collected_by_me: post.collected_by_me,
       created_at: post.created_at,
     }
     setRecommendations((current) => addRecommendationItem(current, item))
@@ -208,13 +219,23 @@ export function PostsPage() {
           <h1 className="page-title">帖子</h1>
           <p className="page-subtitle">答案就在这鲤</p>
         </div>
-        <button
-          className="primary-button"
-          type="button"
-          onClick={() => setActiveModal({ type: 'publish' })}
-        >
-          发布提问
-        </button>
+        {isAuthenticated ? (
+          <button
+            className="primary-button"
+            type="button"
+            onClick={() => setActiveModal({ type: 'publish' })}
+          >
+            发布提问
+          </button>
+        ) : (
+          <button
+            className="primary-button"
+            type="button"
+            onClick={() => navigate('/login')}
+          >
+            登录后发布
+          </button>
+        )}
       </header>
 
       <div className="posts-grid" aria-label="帖子预览">
@@ -304,6 +325,9 @@ export function PostsPage() {
             onInteractionChange={(next) =>
               setRecommendations((current) => updateRecommendationInteraction(current, next))
             }
+            onCollectChange={(next) =>
+              setRecommendations((current) => updateRecommendationCollect(current, next))
+            }
             openMenuPostId={openMenuPostId}
             onTogglePostMenu={(postId) =>
               setOpenMenuPostId((current) => (current === postId ? null : postId))
@@ -331,7 +355,6 @@ export function PostsPage() {
       {activeModal?.type === 'publish' ? (
         <PublishPostPanel
           apiBaseUrl={settings.apiBaseUrl}
-          userId={effectiveUserId}
           onClose={() => setActiveModal(null)}
           onPublished={(post) => {
             addPublishedPost(post)
@@ -343,7 +366,6 @@ export function PostsPage() {
         <DeletePostDialog
           apiBaseUrl={settings.apiBaseUrl}
           item={deleteTarget}
-          userId={effectiveUserId}
           onClose={() => setDeleteTarget(null)}
           onDeleted={(postId) => {
             removeDeletedPost(postId)
@@ -370,12 +392,13 @@ function RecommendationList({
   onCollapseComments,
   onCommentCountChange,
   onInteractionChange,
+  onCollectChange,
   openMenuPostId,
   onTogglePostMenu,
   onRequestDelete,
 }: {
   apiBaseUrl: string
-  userId: string
+  userId: string  // 仅用于状态比较（检测用户切换），不传给子组件
   sort: RecommendationSort
   state: RecommendationState
   highlightId: string | null
@@ -395,6 +418,11 @@ function RecommendationList({
     likeCount: number
     commentCount: number
     likedByMe: boolean
+  }) => void
+  onCollectChange?: (state: {
+    postId: string
+    collectCount: number
+    collectedByMe: boolean
   }) => void
   openMenuPostId: string | null
   onTogglePostMenu: (postId: string) => void
@@ -511,7 +539,6 @@ function RecommendationList({
                   />
                   <PostActions
                     apiBaseUrl={apiBaseUrl}
-                    userId={userId}
                     post={post}
                     showCollapse={bodyExpanded}
                     onComment={(nextPost) => {
@@ -523,6 +550,7 @@ function RecommendationList({
                     onLikeTracked={(nextPost) => onTrackPostEvent(nextPost.postId, 'like')}
                     onCollapseFullText={bodyExpanded ? onCollapseBody : undefined}
                     onInteractionChange={onInteractionChange}
+                    onCollectChange={onCollectChange}
                   />
                   {post.commentsExpanded ? (
                     <PostComments
@@ -568,12 +596,10 @@ function sendPostEvents(
 
 function PublishPostPanel({
   apiBaseUrl,
-  userId,
   onClose,
   onPublished,
 }: {
   apiBaseUrl: string
-  userId: string
   onClose: () => void
   onPublished: (post: PostDetailResponse) => void
 }) {
@@ -599,7 +625,7 @@ function PublishPostPanel({
     setStatus('submitting')
     setError(null)
     try {
-      const post = await createPost(apiBaseUrl, userId, {
+      const post = await createPost(apiBaseUrl, {
         board,
         title: safeTitle,
         content: safeContent,
@@ -697,13 +723,11 @@ function PublishPostPanel({
 
 function DeletePostDialog({
   apiBaseUrl,
-  userId,
   item,
   onClose,
   onDeleted,
 }: {
   apiBaseUrl: string
-  userId: string
   item: RecommendationDisplayItem
   onClose: () => void
   onDeleted: (postId: string) => void
@@ -715,7 +739,7 @@ function DeletePostDialog({
     setStatus('submitting')
     setError(null)
     try {
-      await deletePost(apiBaseUrl, item.post_id, userId)
+      await deletePost(apiBaseUrl, item.post_id)
       onDeleted(item.post_id)
     } catch (err: unknown) {
       setError(err instanceof ApiError ? err.message : '删除失败，请稍后重试。')
@@ -777,7 +801,9 @@ function toPostViewModel(
     authorName,
     likeCount: Math.max(0, Math.floor(item.like_count ?? 0)),
     commentCount: Math.max(0, Math.floor(item.comment_count ?? 0)),
+    collectCount: Math.max(0, Math.floor(item.collect_count ?? 0)),
     likedByMe: Boolean(item.liked_by_me),
+    collectedByMe: Boolean(item.collected_by_me),
     commentsExpanded,
   }
 }
@@ -817,6 +843,32 @@ function updateRecommendationInteraction(
             like_count: next.likeCount,
             comment_count: next.commentCount,
             liked_by_me: next.likedByMe,
+          }
+        : item,
+    ),
+  }
+}
+
+function updateRecommendationCollect(
+  state: RecommendationState,
+  next: {
+    postId: string
+    collectCount: number
+    collectedByMe: boolean
+  },
+): RecommendationState {
+  if (state.status !== 'success') {
+    return state
+  }
+
+  return {
+    ...state,
+    items: state.items.map((item) =>
+      item.post_id === next.postId
+        ? {
+            ...item,
+            collect_count: next.collectCount,
+            collected_by_me: next.collectedByMe,
           }
         : item,
     ),

@@ -47,6 +47,12 @@ export interface AppSettings {
   theme: ThemeMode
   /** 强调色主题。 */
   accent: AccentTheme
+  /** 点赞通知开关。 */
+  notifyLikeEnabled: boolean
+  /** 收藏通知开关。 */
+  notifyCollectEnabled: boolean
+  /** 评论通知开关。 */
+  notifyCommentEnabled: boolean
   /** 语音输入（转文字）方案：local / offline / api。 */
   voiceSttProvider: VoiceProvider
   /** 语音输出（朗读）方案：local / offline / api。 */

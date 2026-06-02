@@ -1,11 +1,12 @@
 # 用户认证与账户管理系统 — 技术交接文档
 
-> **版本**：v2.0　|　**分支**：`fix/user-login`　|　**最后更新**：2026-06-01
+> **版本**：v2.1　|　**分支**：`feature/user-database-v2` + `fix/user-login`　|　**最后更新**：2026-06-02
 >
 > 本文档面向接手本系统后续维护或二次开发的工程师，完整描述用户认证与账户管理子系统的架构设计、技术选型、数据模型、API 契约、前端组件树、安全策略、测试方案与运维操作。
 >
 > 建议与以下文档配合阅读：
-> - [`api-contract.md`](./api-contract.md) — 完整 HTTP 接口契约（§3.12–§3.18 为认证与用户端点）
+> - [`api-contract.md`](./api-contract.md) — 完整 HTTP 接口契约（§3.13–§3.19 为认证与用户端点，§3.11 为通知端点，§5 为社交端点）
+> - [`usr_db.md`](./usr_db.md) — 最新 10 表数据库设计（`users` + `user_profile` 双表拆分）
 > - [`project-guide.md`](./project-guide.md) — 后端整体架构与各模块职责
 > - [`CLAUDE.md`](../CLAUDE.md) — 项目级开发指引（启动命令、目录结构、环境变量）
 
@@ -97,7 +98,9 @@ def get_current_admin(current_user: UserRow = Depends(get_current_user)) -> User
 
 ## 3. 数据模型
 
-### 3.1 users 表
+> **v1.1 架构变更**：原始单表 `users`（含 display_name/email/avatar/bio）已拆分为 `users`（认证字段：username/password/role/status）+ `user_profile`（展示与统计字段：nickname/avatar/bio/like_num/post_count 等）。详细 schema 见 [usr_db.md](./usr_db.md)。以下保留原始单表结构作为设计参考，实际表结构以 `usr_db.md` 和代码中 `_ensure_schema()` 为准。
+
+### 3.1 users 表（v1.0 原始结构，已演进）
 
 ```sql
 CREATE TABLE IF NOT EXISTS users (
@@ -276,20 +279,23 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username);
 
 ```
 App (ToastProvider)
-├── /login    → LoginPage         (独立，无导航栏)
-├── /register → RegisterPage      (独立，无导航栏)
+├── /login    → [待实现] LoginPage         (独立，无导航栏)
+├── /register → [待实现] RegisterPage      (独立，无导航栏)
 └── MainLayout (顶部导航栏)
     ├── AdminIcon (仅管理员可见，独立按钮，非 UserMenu 内)
+    ├── NotificationBell (已登录可见，未读徽章 + 下拉面板)
     ├── UserMenu  (已登录) / 登录按钮 (未登录)
-    │   ├── 个人资料 → /profile
+    │   ├── 个人资料 → [待实现] /profile
     │   └── 退出登录
     ├── 主题切换按钮
     └── Outlet
-        ├── /chat     → ChatPage
-        ├── /posts    → PostsPage
-        ├── /settings → SettingsPage
-        ├── /profile  → ProfilePage (AuthGuard)
-        └── /admin    → AdminPage   (AuthGuard requireAdmin)
+        ├── /chat                   → ChatPage
+        ├── /posts                  → PostsPage
+        ├── /settings               → SettingsPage
+        ├── /notification           → NotificationPage
+        ├── /settings/notification  → NotificationSettingsPage
+        ├── /profile                → [待实现] ProfilePage (AuthGuard)
+        └── /admin                  → AdminPage   (AuthGuard requireAdmin)
             └── Sidebar: 知识条目 / 审核队列 / 用户管理 / 爬虫管理
 ```
 

@@ -1,0 +1,7 @@
+﻿Merge origin/main into feature/user-database-v2
+
+Resolve 7 merge conflicts: keep both notification (PR#29) and
+voice/auth (PR#28) additions in settings, types, icons, routes,
+and docs.
+
+Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>

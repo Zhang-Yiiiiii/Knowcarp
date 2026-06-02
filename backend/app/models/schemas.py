@@ -242,7 +242,9 @@ class RecoItemModel(BaseModel):
     author_user_id: str | None = None
     like_count: int = 0
     comment_count: int = 0
+    collect_count: int = 0
     liked_by_me: bool = False
+    collected_by_me: bool = False
     created_at: str | None = None
     ingested: bool = False  # 该帖是否有审核入库的知识条目（前端给特殊样式）
 
@@ -286,7 +288,9 @@ class PostDetailResponse(BaseModel):
     created_at: str
     like_count: int = 0
     comment_count: int = 0
+    collect_count: int = 0
     liked_by_me: bool = False
+    collected_by_me: bool = False
     ingested: bool = False  # 该帖是否有审核入库的知识条目（前端给特殊样式 + 文案）
 
 
@@ -314,7 +318,9 @@ class PostInteractionResponse(BaseModel):
     post_id: str
     like_count: int
     comment_count: int
+    collect_count: int
     liked_by_me: bool
+    collected_by_me: bool
 
 
 class PostCommentCreateRequest(BaseModel):
@@ -632,3 +638,102 @@ class ReviewCandidateListResponse(BaseModel):
 
     items: list[ReviewCandidate] = Field(default_factory=list)
     total: int
+
+
+# ---------- social / interaction ----------
+
+class FollowStatusResponse(BaseModel):
+    """关注状态检查响应。"""
+    is_following: bool
+
+
+class FollowItem(BaseModel):
+    """关注/粉丝列表中的单个用户。"""
+    user_id: int
+    username: str
+    nickname: str
+    avatar: str
+    created_at: str
+
+
+class FollowListResponse(BaseModel):
+    """关注/粉丝列表分页响应。"""
+    items: list[FollowItem]
+    page: int
+    page_size: int
+
+
+class CollectItem(BaseModel):
+    """收藏列表中的单个帖子。"""
+    post_id: str
+    title: str
+    board: str
+    author_user_id: int
+    collected_at: str
+
+
+class CollectListResponse(BaseModel):
+    """收藏列表分页响应。"""
+    items: list[CollectItem]
+    page: int
+    page_size: int
+
+
+class ViewItem(BaseModel):
+    """浏览历史中的单个帖子。"""
+    post_id: str
+    title: str
+    board: str
+    viewed_at: str
+
+
+class ViewHistoryResponse(BaseModel):
+    """浏览历史响应。"""
+    items: list[ViewItem]
+
+
+class ShareItem(BaseModel):
+    """转发列表中的单个帖子。"""
+    post_id: str
+    title: str
+    board: str
+    shared_at: str
+
+
+class ShareListResponse(BaseModel):
+    """转发列表分页响应。"""
+    items: list[ShareItem]
+    page: int
+    page_size: int
+
+
+# ---- 通知 ----
+
+class NotificationItem(BaseModel):
+    """单条通知的公开表示。"""
+    id: int
+    type: str  # 'like' | 'collect' | 'comment' | 'system'
+    title: str
+    content: str
+    is_read: bool
+    created_at: str
+    post_id: str | None = None
+    sender_user_id: int
+    sender_name: str | None = None  # 触发用户昵称，端点层填充
+
+
+class NotificationListResponse(BaseModel):
+    """通知列表分页响应。"""
+    items: list[NotificationItem]
+    page: int
+    page_size: int
+
+
+class UnreadCountResponse(BaseModel):
+    """未读通知数量响应。"""
+    unread_count: int
+
+
+class ReadStatusResponse(BaseModel):
+    """标记已读操作响应。"""
+    ok: bool
