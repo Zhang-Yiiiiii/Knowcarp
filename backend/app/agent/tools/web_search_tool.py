@@ -96,10 +96,10 @@ class WebSearchTool:
 
             lines: list[str] = []
             for index, result in enumerate(results, start=1):
-                title = result.get("title", "Untitled")
-                url = result.get("url", "")
+                title = result.get("title") or "Untitled"
+                url = result.get("url") or ""
                 content = truncate_text(
-                    result.get("content", ""), limit=_PER_RESULT_LIMIT
+                    result.get("content") or "", limit=_PER_RESULT_LIMIT
                 )
                 lines.append(f"[{index}] {title}\n{content}\n{url}")
 
@@ -137,11 +137,11 @@ class WebSearchTool:
         for result in response.get("results", []):
             documents.append(
                 Document(
-                    page_content=str(result.get("content", "")),
+                    page_content=str(result.get("content") or ""),
                     metadata={
-                        "source_path": str(result.get("url", "")),
-                        "file_name": str(result.get("title", "Web Search")),
-                        "score": float(result.get("score", 0)),
+                        "source_path": str(result.get("url") or ""),
+                        "file_name": str(result.get("title") or "Web Search"),
+                        "score": float(result.get("score") or 0),
                         "source_type": "web",
                     },
                 )
