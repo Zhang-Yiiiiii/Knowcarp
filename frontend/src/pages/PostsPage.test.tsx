@@ -1293,7 +1293,7 @@ describe('PostsPage', () => {
 
     await screen.findByText('热门互动的帖子')
     const tabs = screen.getAllByRole('tab').map((tab) => tab.textContent)
-    expect(tabs).toEqual(['推荐', '热门', '最新'])
+    expect(tabs).toEqual(['推荐', '热门', '最新', '赞', '收藏'])
 
     await user.click(screen.getByRole('tab', { name: '热门' }))
     await screen.findByText('热门互动的帖子')

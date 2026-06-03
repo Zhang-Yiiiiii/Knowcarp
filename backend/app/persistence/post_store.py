@@ -198,6 +198,80 @@ class PostStore:
             ).fetchall()
         return [(self._row_to_post(row), int(row["hot_score"])) for row in rows]
 
+    def list_liked_posts(
+        self, *, user_id: int, limit: int = 20, offset: int = 0
+    ) -> list[PostRecord]:
+        """返回当前用户点赞过的帖子（按点赞时间倒序）。"""
+
+        self._ensure_schema()
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT posts.post_id, posts.board, posts.title, posts.content,
+                       posts.author_name, posts.author_user_id,
+                       posts.created_at, posts.like_count, posts.collect_count,
+                       (
+                           SELECT COUNT(*)
+                           FROM post_comments AS comments
+                           WHERE comments.post_id = posts.post_id
+                       ) AS comment_count,
+                       1 AS liked_by_me,
+                       CASE
+                           WHEN collects.user_id IS NOT NULL THEN 1
+                           ELSE 0
+                       END AS collected_by_me
+                FROM posts
+                JOIN post_likes AS likes
+                    ON likes.post_id = posts.post_id
+                   AND likes.user_id = ?
+                LEFT JOIN user_collect AS collects
+                    ON collects.post_id = posts.post_id
+                   AND collects.user_id = ?
+                WHERE posts.status = 'published'
+                ORDER BY likes.created_at DESC
+                LIMIT ? OFFSET ?
+                """,
+                (user_id, user_id, limit, offset),
+            ).fetchall()
+        return [self._row_to_post(row) for row in rows]
+
+    def list_collected_posts(
+        self, *, user_id: int, limit: int = 20, offset: int = 0
+    ) -> list[PostRecord]:
+        """返回当前用户收藏过的帖子（按收藏时间倒序）。"""
+
+        self._ensure_schema()
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT posts.post_id, posts.board, posts.title, posts.content,
+                       posts.author_name, posts.author_user_id,
+                       posts.created_at, posts.like_count, posts.collect_count,
+                       (
+                           SELECT COUNT(*)
+                           FROM post_comments AS comments
+                           WHERE comments.post_id = posts.post_id
+                       ) AS comment_count,
+                       CASE
+                           WHEN likes.user_id IS NOT NULL THEN 1
+                           ELSE 0
+                       END AS liked_by_me,
+                       1 AS collected_by_me
+                FROM posts
+                JOIN user_collect AS collects
+                    ON collects.post_id = posts.post_id
+                   AND collects.user_id = ?
+                LEFT JOIN post_likes AS likes
+                    ON likes.post_id = posts.post_id
+                   AND likes.user_id = ?
+                WHERE posts.status = 'published'
+                ORDER BY collects.created_at DESC
+                LIMIT ? OFFSET ?
+                """,
+                (user_id, user_id, limit, offset),
+            ).fetchall()
+        return [self._row_to_post(row) for row in rows]
+
     def get_post(self, post_id: str, *, user_id: str | None = None) -> PostRecord | None:
         """Return one post with per-user liked state, or None when missing."""
 

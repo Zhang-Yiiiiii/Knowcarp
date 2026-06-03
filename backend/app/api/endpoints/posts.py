@@ -18,6 +18,8 @@ from app.models.schemas import (
     PostCreateRequest,
     PostDetailResponse,
     PostInteractionResponse,
+    RecoItemModel,
+    RecommendationResponse,
 )
 from app.persistence.notification_store import notification_store
 from app.persistence.post_store import (
@@ -48,6 +50,44 @@ def create_post(
     )
     invalidate_reco_pipeline()
     return _post_to_response(post)
+
+
+@router.get("/posts/liked", response_model=RecommendationResponse)
+def list_liked_posts(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    current_user: UserRow = Depends(get_current_user),
+    store: PostStore = Depends(get_post_store),
+    review_store=Depends(get_post_review_store),
+) -> RecommendationResponse:
+    """返回当前用户点赞过的帖子列表（需认证，按点赞时间倒序）。"""
+    offset = (page - 1) * page_size
+    posts = store.list_liked_posts(
+        user_id=current_user.id, limit=page_size, offset=offset
+    )
+    ingested = review_store.which_posts_ingested([p.post_id for p in posts])
+    return RecommendationResponse(
+        items=[
+            RecoItemModel(
+                post_id=post.post_id,
+                title=post.title,
+                board=post.board,
+                reco_score=0.0,
+                reason="已赞",
+                content=post.content,
+                author_name=post.author_name,
+                author_user_id=post.author_user_id,
+                like_count=post.like_count,
+                comment_count=post.comment_count,
+                collect_count=post.collect_count,
+                liked_by_me=post.liked_by_me,
+                collected_by_me=post.collected_by_me,
+                created_at=post.created_at,
+                ingested=post.post_id in ingested,
+            )
+            for post in posts
+        ]
+    )
 
 
 @router.get("/posts/{post_id}", response_model=PostDetailResponse)

@@ -4,9 +4,12 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { fetchRecommendations, type RecommendationSort } from '../api/chatApi'
+
+/** 帖子信息流过滤模式：推荐排序 + 已赞/已收藏过滤。 */
+type PostFilterMode = RecommendationSort | 'liked' | 'collected'
 import { ApiError } from '../api/client'
-import { createPost, deletePost, trackPostEvents } from '../api/postsApi'
-import type { PostDetailResponse, RecommendationItem } from '../api/types'
+import { createPost, deletePost, fetchCollectedPosts, fetchLikedPosts, trackPostEvents } from '../api/postsApi'
+import type { PostDetailResponse, RecommendationItem, RecommendationResponse } from '../api/types'
 import { PostActions } from '../features/posts/PostActions'
 import { PostComments } from '../features/posts/PostComments'
 import { PostModal } from '../features/posts/PostModal'
@@ -16,22 +19,28 @@ import { useSettings } from '../features/settings/useSettings'
 
 const RECOMMENDATION_LIMIT = 10
 const RECOMMENDATION_SCENE = 'feed'
-const RECOMMENDATION_SORT_LABELS: Record<RecommendationSort, string> = {
+const POST_FILTER_LABELS: Record<PostFilterMode, string> = {
   recommended: '推荐接口 · 个性化排序',
   hot: '热门互动 · 按点赞、阅读和评论排序',
   latest: '最新发布 · 按发布时间排序',
+  liked: '我赞过的 · 按点赞时间排序',
+  collected: '我收藏过的 · 按收藏时间排序',
 }
 
-const RECOMMENDATION_SORT_EMPTY_TEXT: Record<RecommendationSort, string> = {
+const POST_FILTER_EMPTY_TEXT: Record<PostFilterMode, string> = {
   recommended: '暂无推荐帖子',
   hot: '暂无热门帖子',
   latest: '暂无最新帖子',
+  liked: '暂无已赞帖子',
+  collected: '暂无已收藏帖子',
 }
 
-const RECOMMENDATION_SORT_LOADING_TEXT: Record<RecommendationSort, string> = {
+const POST_FILTER_LOADING_TEXT: Record<PostFilterMode, string> = {
   recommended: '推荐加载中...',
   hot: '热门加载中...',
   latest: '最新加载中...',
+  liked: '已赞加载中...',
+  collected: '已收藏加载中...',
 }
 const POST_TITLE_LIMIT = 40
 const POST_CONTENT_LIMIT = 1500
@@ -69,7 +78,7 @@ type RecommendationState =
       status: 'loading'
       baseUrl: string
       userId: string
-      sort: RecommendationSort
+      sort: PostFilterMode
       items: []
       error: null
     }
@@ -77,7 +86,7 @@ type RecommendationState =
       status: 'success'
       baseUrl: string
       userId: string
-      sort: RecommendationSort
+      sort: PostFilterMode
       items: RecommendationDisplayItem[]
       error: null
     }
@@ -85,7 +94,7 @@ type RecommendationState =
       status: 'error'
       baseUrl: string
       userId: string
-      sort: RecommendationSort
+      sort: PostFilterMode
       items: []
       error: string
     }
@@ -109,7 +118,7 @@ export function PostsPage() {
     }, 3000)
     return () => clearTimeout(timer)
   }, [highlightId, navigate])
-  const [recommendationSort, setRecommendationSort] = useState<RecommendationSort>(
+  const [recommendationSort, setRecommendationSort] = useState<PostFilterMode>(
     highlightId ? 'latest' : 'recommended',
   )
   const [showConsumedPosts, setShowConsumedPosts] = useState(true)
@@ -160,13 +169,21 @@ export function PostsPage() {
     const userId = effectiveUserId
     const sort = recommendationSort
 
-    fetchRecommendations(baseUrl, {
-      userId,
-      limit: RECOMMENDATION_LIMIT,
-      scene: RECOMMENDATION_SCENE,
-      sort,
-      disableConsumedFilter: sort === 'recommended' && showConsumedPosts,
-    })
+    const fetchPromise: Promise<RecommendationResponse> =
+      sort === 'liked'
+        ? fetchLikedPosts(baseUrl)
+        : sort === 'collected'
+          ? fetchCollectedPosts(baseUrl)
+          : fetchRecommendations(baseUrl, {
+              userId,
+              limit: RECOMMENDATION_LIMIT,
+              scene: RECOMMENDATION_SCENE,
+              sort,
+              disableConsumedFilter:
+                sort === 'recommended' && showConsumedPosts,
+            })
+
+    fetchPromise
       .then((response) => {
         if (!ignore) {
           setRecommendations({
@@ -188,7 +205,7 @@ export function PostsPage() {
             sort,
             items: [],
             error:
-              err instanceof ApiError ? err.message : '推荐列表加载失败，请稍后重试。',
+              err instanceof ApiError ? err.message : '帖子列表加载失败，请稍后重试。',
           })
         }
       })
@@ -269,10 +286,32 @@ export function PostsPage() {
               >
                 最新
               </button>
+              {isAuthenticated ? (
+                <>
+                  <button
+                    aria-selected={recommendationSort === 'liked'}
+                    className={`posts-tab${recommendationSort === 'liked' ? ' posts-tab--active' : ''}`}
+                    onClick={() => setRecommendationSort('liked')}
+                    role="tab"
+                    type="button"
+                  >
+                    赞
+                  </button>
+                  <button
+                    aria-selected={recommendationSort === 'collected'}
+                    className={`posts-tab${recommendationSort === 'collected' ? ' posts-tab--active' : ''}`}
+                    onClick={() => setRecommendationSort('collected')}
+                    role="tab"
+                    type="button"
+                  >
+                    收藏
+                  </button>
+                </>
+              ) : null}
             </div>
             <div className="posts-toolbar-actions">
               <span className="posts-toolbar-note">
-                {RECOMMENDATION_SORT_LABELS[recommendationSort]}
+                {POST_FILTER_LABELS[recommendationSort]}
               </span>
               <label
                 className={`posts-filter-toggle${
@@ -399,7 +438,7 @@ function RecommendationList({
 }: {
   apiBaseUrl: string
   userId: string  // 仅用于状态比较（检测用户切换），不传给子组件
-  sort: RecommendationSort
+  sort: PostFilterMode
   state: RecommendationState
   highlightId: string | null
   expandedCommentPostId: string | null
@@ -444,7 +483,7 @@ function RecommendationList({
   ) {
     return (
       <p className="post-status" role="status">
-        {RECOMMENDATION_SORT_LOADING_TEXT[sort]}
+        {POST_FILTER_LOADING_TEXT[sort]}
       </p>
     )
   }
@@ -458,7 +497,7 @@ function RecommendationList({
   }
 
   if (state.items.length === 0) {
-    return <p className="post-status">{RECOMMENDATION_SORT_EMPTY_TEXT[sort]}</p>
+    return <p className="post-status">{POST_FILTER_EMPTY_TEXT[sort]}</p>
   }
 
   return (
