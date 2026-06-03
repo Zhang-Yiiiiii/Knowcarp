@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from langchain.tools import tool
-from langchain_core.documents import Document
 from langchain_core.tools import BaseTool
 from pydantic import BaseModel, Field
 from tavily import TavilyClient
@@ -106,44 +103,3 @@ class WebSearchTool:
             return "\n\n".join(lines)
 
         return web_search
-
-    def search(self, query: str) -> list[Document]:
-        """Run a web search and return LangChain documents for sources.
-
-        Args:
-            query: The search query string.
-
-        Returns:
-            A list of documents with ``source_type="web"`` metadata.
-        """
-
-        if not self._is_available():
-            return []
-
-        try:
-            client = TavilyClient(api_key=self._config.tavily_api_key)
-            response = client.search(
-                query=query,
-                search_depth="basic",
-                max_results=self._config.web_search_max_results,
-                include_answer=False,
-                include_raw_content=False,
-                timeout=self._config.web_search_timeout_seconds,
-            )
-        except Exception:
-            return []
-
-        documents: list[Document] = []
-        for result in response.get("results", []):
-            documents.append(
-                Document(
-                    page_content=str(result.get("content") or ""),
-                    metadata={
-                        "source_path": str(result.get("url") or ""),
-                        "file_name": str(result.get("title") or "Web Search"),
-                        "score": float(result.get("score") or 0),
-                        "source_type": "web",
-                    },
-                )
-            )
-        return documents
