@@ -30,7 +30,9 @@ KnowCarp 是“校园生活百事通”一期原型，目标是把校园常见 F
 - 命令行聊天
 - 会话式 HTTP API
 - SSE 流式输出
-- 来源片段返回
+- 来源片段返回（含 `source_type` 区分知识库/网络来源）
+- 网络搜索工具（Tavily），补充知识库未覆盖的实时与外部信息
+- 上下文窗口自动压缩（SummarizationMiddleware）
 - 问题日志记录
 - 热点问题统计（字面计数）
 - 「问的最多」排行榜（语义聚类 + LLM 生成标题，后台预计算）
@@ -215,6 +217,10 @@ knowledgeBase 原始输出
 
 - [backend/app/agent/tools/knowledge_retrieval_tool.py](backend/app/agent/tools/knowledge_retrieval_tool.py)
   负责把现有 LlamaIndex 检索器包装成 Agent 可调用的知识库工具。
+
+- [backend/app/agent/tools/web_search_tool.py](backend/app/agent/tools/web_search_tool.py)
+  负责把 Tavily 网络搜索 API 包装成 Agent 可调用的工具，用于补充知识库不覆盖
+  的实时信息与外部公开内容。通过 `TAVILY_API_KEY` 配置，未配置时自动禁用。
 
 - [backend/app/services/query_log.py](backend/app/services/query_log.py)
   负责将问题写入 `logs/query_log.jsonl` 并生成热点统计。
@@ -578,8 +584,10 @@ python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8011
 - 由 `CampusAgent` 进入 LangChain agent 路径
 - 以 `conversation_id` 作为服务端线程标识，支持多轮上下文延续
 - Agent 默认以“华南理工大学校园生活百事通”的身份回答
-- 对校内事实型问题或不确定问题优先调用知识库检索工具
-- 基于检索结果生成更自然的回答，并返回来源
+- 对校内事实型问题或不确定问题优先调用知识库检索工具；当知识库覆盖不足
+  且问题涉及实时信息、外部政策或公开新闻时，可调用网络搜索工具补充
+- 基于检索结果生成更自然的回答，并返回来源（网络搜索结果标记为
+  `source_type="web"`）
 
 ### 8.2 retrieval-only
 
@@ -649,7 +657,7 @@ python scripts/build_index.py
 - [backend/app/api/routes.py](backend/app/api/routes.py) 只负责 HTTP 协议层和请求分发。
 - [backend/app/agent/campus_agent.py](backend/app/agent/campus_agent.py) 负责聊天入口编排、选择 Agent 或 `retrieval-only` 路径，并写入日志。
 - [backend/app/agent/runtime](backend/app/agent/runtime) 负责 LangChain agent 的运行时装配与 checkpoint。
-- [backend/app/agent/tools](backend/app/agent/tools) 负责知识库工具适配。
+- [backend/app/agent/tools](backend/app/agent/tools) 负责知识库检索与网络搜索工具适配。
 - [backend/app/rag](backend/app/rag) 负责检索能力与 `retrieval-only` 回退回答。
 - [backend/app/reco](backend/app/reco) 负责推荐算法、离线评估、在线行为过滤和可替换仓储抽象。
 - [backend/app/ingest](backend/app/ingest) 只负责数据导入和索引构建。
