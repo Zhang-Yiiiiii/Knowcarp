@@ -11,6 +11,9 @@ from pydantic import BaseModel, Field
 from tavily import TavilyClient
 
 from app.config import Settings, settings
+from app.utils.text_utils import truncate_text
+
+_PER_RESULT_LIMIT = 800
 
 _SEARCH_DESCRIPTION = (
     "Search the web for information not available in the campus knowledge "
@@ -95,7 +98,9 @@ class WebSearchTool:
             for index, result in enumerate(results, start=1):
                 title = result.get("title", "Untitled")
                 url = result.get("url", "")
-                content = result.get("content", "")
+                content = truncate_text(
+                    result.get("content", ""), limit=_PER_RESULT_LIMIT
+                )
                 lines.append(f"[{index}] {title}\n{content}\n{url}")
 
             return "\n\n".join(lines)
