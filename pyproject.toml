@@ -19,6 +19,7 @@ dependencies = [
     "llama-index-llms-openai>=0.7.0,<0.8.0",
     "python-dotenv>=1.0.1,<2.0.0",
     "python-multipart>=0.0.9,<1.0.0",
+    "tavily-python>=0.5.0,<1.0.0",
     "pypdf>=5.1.0,<7.0.0",
     "docx2txt>=0.9,<1.0.0",
     "pyjwt>=2.8.0,<3.0.0",

@@ -11,7 +11,7 @@ from langchain_core.documents import Document
 
 from app.agent.conversation_title import generate_conversation_title
 from app.agent.runtime import AgentRuntimeFactory, CheckpointFactory
-from app.agent.tools import KnowledgeRetrievalTool
+from app.agent.tools import KnowledgeRetrievalTool, WebSearchTool
 from app.attachments.base import PreparedAttachment
 from app.config import Settings, settings
 from app.llm import ChatModelFactory
@@ -402,9 +402,13 @@ class CampusAgent:
                 model_factory=ChatModelFactory(self._config),
                 checkpoint_factory=CheckpointFactory(self._config),
             )
-            self._agent_runtime = runtime_factory.build(
-                tools=[KnowledgeRetrievalTool().as_tool()]
-            )
+            tools: list[Any] = [
+                KnowledgeRetrievalTool().as_tool(),
+            ]
+            web_tool = WebSearchTool().as_tool()
+            if web_tool is not None:
+                tools.append(web_tool)
+            self._agent_runtime = runtime_factory.build(tools=tools)
         return self._agent_runtime
 
     def _get_retrieval_tool(self) -> KnowledgeRetrievalTool:
@@ -721,6 +725,7 @@ class CampusAgent:
             file_name=str(metadata.get("file_name", "")),
             snippet=truncate_text(document.page_content),
             score=score_value,
+            source_type=str(metadata.get("source_type", "knowledge_base")),
         )
 
     def _documents_to_sources(

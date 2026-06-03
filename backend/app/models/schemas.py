@@ -36,6 +36,7 @@ class SourceSnippet(BaseModel):
     file_name: str = ""
     snippet: str
     score: float | None = None
+    source_type: str = "knowledge_base"
 
 
 class ContributionSuggestion(BaseModel):
