@@ -101,21 +101,29 @@ class JiaowuCrawler(ScutCrawler):
         return all_refs
 
     def _call_api(self, page: int) -> dict | None:
-        self.session.headers.update({
+        headers = {
             "Referer": "https://jw.scut.edu.cn/zhinan/cms/toPosts.do?category=0",
             "X-Requested-With": "XMLHttpRequest",
             "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
-        })
+        }
         data = f"category=0&tag={self.tag}&pageNum={page}&pageSize=15&keyword="
-        try:
-            resp = self.session.post(API_URL, data=data, timeout=15)
-            if resp.status_code == 200 and resp.text.strip():
-                return json.loads(resp.text)
-            if resp.status_code == 403:
-                self._fetch(INDEX_URL)
-                time.sleep(2)
-        except Exception as e:
-            logger.warning("[%s] API error: %s", self.source_name, e)
+        for attempt in range(3):
+            try:
+                resp = self.session.post(API_URL, data=data, headers=headers,
+                                         timeout=15)
+                if resp.status_code == 200 and resp.text.strip():
+                    return json.loads(resp.text)
+                if resp.status_code == 403:
+                    self._fetch(INDEX_URL)
+                    time.sleep(2)
+                else:
+                    logger.warning("[%s] API page %d HTTP %d (attempt %d)",
+                                   self.source_name, page, resp.status_code, attempt + 1)
+            except Exception as e:
+                logger.warning("[%s] API page %d error: %s (attempt %d)",
+                               self.source_name, page, e, attempt + 1)
+            if attempt < 2:
+                time.sleep(2 ** attempt)
         return None
 
     # ── Override: content selector ──────────────────────────────

@@ -52,11 +52,14 @@ KNOWN_TABS = {
 class TiebaCrawler(BaseCrawler):
     """Crawl Baidu Tieba by tab, using Playwright for list pages."""
 
+    source_type = "tieba"
+
     def __init__(self, output_dir: str, tieba_name: str,
                  tabs: dict[str, int] | None = None,
                  pages_per_tab: int = 5, delay: float = 2.0,
-                 cookies: dict | None = None, manifest=None):
-        super().__init__(output_dir, delay, tieba_name, manifest=manifest)
+                 cookies: dict | None = None, manifest=None, stop_event=None):
+        super().__init__(output_dir, delay, tieba_name, manifest=manifest,
+                         stop_event=stop_event)
         self.tieba_name = tieba_name
         self.tabs = tabs or KNOWN_TABS
         self.pages_per_tab = pages_per_tab
@@ -88,7 +91,6 @@ class TiebaCrawler(BaseCrawler):
             {"name": "TIEBA_NEW_PC", "value": "1", "domain": ".tieba.baidu.com", "path": "/"},
         ])
         self._page = ctx.new_page()
-        import playwright_stealth
         playwright_stealth.Stealth().apply_stealth_sync(self._page)
 
     def _close_browser(self):
@@ -193,23 +195,27 @@ class TiebaCrawler(BaseCrawler):
 
     # ── Override run() to save per-tab ────────────────────────────
 
-    def run(self):
+    def run(self, incremental: bool = True):
         self._init_browser()
         _base_dir = self.output_dir  # Keep original
+        total_new = 0
         try:
             tabs = self._discover_tabs()
             if not tabs:
                 tabs = self.tabs
 
             for tab_name, tab_id in tabs.items():
-                # Set per-tab output directory
+                if self.stop_event and self.stop_event.is_set():
+                    logger.info("[%s] Stop requested before tab %s",
+                               self.tieba_name, tab_name)
+                    break
+
                 self.source_name = tab_name
                 self.output_dir = _base_dir / tab_name
 
                 logger.info("[%s] Tab: %s (id=%s)", self.tieba_name, tab_name, tab_id)
                 refs = self._discover_tab(tab_name, tab_id)
 
-                # Dedup within tab
                 seen = set()
                 unique = []
                 for r in refs:
@@ -220,8 +226,13 @@ class TiebaCrawler(BaseCrawler):
 
                 logger.info("[%s] %d new articles", tab_name, len(unique))
 
+                new_urls: list[str] = []
                 count = 0
                 for i, ref in enumerate(unique):
+                    if self.stop_event and self.stop_event.is_set():
+                        logger.info("[%s] Stop requested at %d/%d",
+                                   tab_name, i + 1, len(unique))
+                        break
                     url = ref["url"]
                     self._rate_limit()
                     html = self._fetch(url)
@@ -233,16 +244,21 @@ class TiebaCrawler(BaseCrawler):
                         continue
                     self._save(url, ref.get("title", ""), ref.get("date", ""),
                                title or ref.get("title", ""), content, html)
+                    new_urls.append(url)
                     count += 1
                     if count % 10 == 0:
                         logger.info("[%s] %d/%d", tab_name, count, len(unique))
 
+                if self.manifest and new_urls:
+                    new_id = new_urls[0] if new_urls else ""
+                    self.manifest.update(tab_name, new_urls, new_id, "")
+
+                total_new += count
                 logger.info("[%s] DONE: %d articles", tab_name, count)
         finally:
             self._close_browser()
 
-        total = len(list((self.output_dir.parent).rglob("meta.json")))
-        logger.info("[%s] ALL DONE: %d total articles", self.tieba_name, total)
+        logger.info("[%s] ALL DONE: %d total new articles", self.tieba_name, total_new)
 
     # ── Fetch: use mobile for detail (Playwright not needed) ─────
 
@@ -251,10 +267,16 @@ class TiebaCrawler(BaseCrawler):
             try:
                 resp = self.session.get(url, timeout=20, allow_redirects=True)
                 if resp.status_code == 200:
+                    if resp.apparent_encoding:
+                        resp.encoding = resp.apparent_encoding
+                    elif not resp.encoding or resp.encoding.lower() == "iso-8859-1":
+                        resp.encoding = "utf-8"
                     return resp.text
+                logger.warning("Tieba fetch %d on %s, attempt %d",
+                               resp.status_code, url[:80], attempt + 1)
                 time.sleep(2 ** attempt)
             except requests.RequestException as e:
-                logger.warning("Fetch error: %s", e)
+                logger.warning("Tieba fetch error: %s (attempt %d)", e, attempt + 1)
                 time.sleep(2 ** attempt)
         return None
 

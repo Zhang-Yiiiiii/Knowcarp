@@ -131,6 +131,8 @@ class Validator:
         })
 
     def _write_reject_log(self):
+        if not self.rejects:
+            return
         with open(self.reject_log_path, "w", encoding="utf-8") as f:
             for r in self.rejects:
                 f.write(f"[{r['reason']}] {r['title'][:60]}  |  {r['url'][:100]}\n")

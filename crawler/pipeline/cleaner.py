@@ -13,7 +13,8 @@ logger = logging.getLogger(__name__)
 # HTML entities and tags that survived extraction
 HTML_RE = re.compile(r"&[a-z]+;|<[^>]+>")
 WHITESPACE_RE = re.compile(r"\n{3,}")
-LEADING_WS_RE = re.compile(r"^[ \t]+", re.MULTILINE)
+LEADING_WS_RE = re.compile(r"^[^\S\n]+", re.MULTILINE)
+TRAILING_WS_RE = re.compile(r"[^\S\n]+$", re.MULTILINE)
 
 
 class Cleaner:
@@ -34,10 +35,9 @@ class Cleaner:
     def _clean_text(self, text: str) -> str:
         if not text:
             return ""
-        # Remove HTML entities and tags
         text = HTML_RE.sub("", text)
-        # Normalize whitespace
         text = LEADING_WS_RE.sub("", text)
+        text = TRAILING_WS_RE.sub("", text)
         text = WHITESPACE_RE.sub("\n\n", text)
         return text.strip()
 
