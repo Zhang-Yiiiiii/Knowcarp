@@ -99,6 +99,7 @@ def login(request: LoginRequest, http_request: Request):
             login_limiter.record_failure(client_ip)
             raise HTTPException(status_code=403, detail="账户已被禁用，请联系管理员")
         login_limiter.record_success(client_ip)
+        user_store.record_login(user.id)
         access_token = create_access_token(user.id, user.username, user.role)
         refresh_token = create_refresh_token(user.id)
         return AuthResponse(
