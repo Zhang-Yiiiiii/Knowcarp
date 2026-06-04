@@ -4,7 +4,8 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.api.dependencies import get_index_service, get_knowledge_ingestor
+from app.api.dependencies import get_current_admin, get_index_service, get_knowledge_ingestor
+from app.persistence.user_store import UserRow
 from app.config import settings
 from app.models.schemas import BuildIndexRequest, BuildIndexResponse
 from app.services.index_service import IndexService
@@ -15,6 +16,7 @@ router = APIRouter()
 @router.post("/knowledge/build-index", response_model=BuildIndexResponse)
 def build_index(
     request: BuildIndexRequest,
+    _admin: UserRow = Depends(get_current_admin),
     index_service: IndexService = Depends(get_index_service),
     ingestor=Depends(get_knowledge_ingestor),
 ) -> BuildIndexResponse:
