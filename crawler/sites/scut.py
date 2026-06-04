@@ -30,9 +30,7 @@ logger = logging.getLogger(__name__)
 
 ARTICLE_RE = re.compile(r"/\d{4}/\d{4}/c\d+a\d+/page\.htm")
 PAGE_RE = re.compile(r"/list(\d*)\.htm")
-DATE_RE = re.compile(
-    r"(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})日?|(\d{2})[-/](\d{2})"
-)
+DATE_RE = re.compile(r"(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})日?")
 
 
 class ScutCrawler(BaseCrawler):
