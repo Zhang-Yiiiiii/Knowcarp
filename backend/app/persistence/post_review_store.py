@@ -252,6 +252,7 @@ class PostReviewStore:
         db_path.parent.mkdir(parents=True, exist_ok=True)
         connection = connect(db_path)
         connection.row_factory = Row
+        connection.execute("PRAGMA journal_mode = WAL")
         connection.execute("PRAGMA foreign_keys = ON")
         return connection
 

@@ -87,6 +87,7 @@ class FollowStore:
             raise ValueError("Cannot follow yourself")
         self._ensure_schema()
         with self._get_conn() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             try:
                 conn.execute(
                     "INSERT INTO user_follow (user_id, follow_user_id) VALUES (?, ?)",
@@ -95,19 +96,20 @@ class FollowStore:
                 incr_follow_counts(conn, user_id, follow_user_id)
                 conn.commit()
             except IntegrityError:
-                pass  # 已关注，静默忽略
+                conn.rollback()  # 已关注，静默忽略
 
     def unfollow(self, user_id: int, follow_user_id: int) -> None:
         """取消关注用户（幂等）。"""
         self._ensure_schema()
         with self._get_conn() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             cur = conn.execute(
                 "DELETE FROM user_follow WHERE user_id = ? AND follow_user_id = ?",
                 (user_id, follow_user_id),
             )
             if cur.rowcount > 0:
                 decr_follow_counts(conn, user_id, follow_user_id)
-                conn.commit()
+            conn.commit()
 
     def is_following(self, user_id: int, follow_user_id: int) -> bool:
         """检查是否已关注。"""

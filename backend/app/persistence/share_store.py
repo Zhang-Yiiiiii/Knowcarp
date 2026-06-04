@@ -39,11 +39,13 @@ class ShareStore:
     def share(self, uid, pid):
         self._ensure_schema()
         with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             try:
                 conn.execute("INSERT INTO user_share(user_id,post_id) VALUES(?,?)", (uid, pid))
-                incr_post_share(conn, pid); conn.commit()
+                incr_post_share(conn, pid)
+                conn.commit()
             except IntegrityError:
-                pass
+                conn.rollback()
 
     def get_shares(self, uid, page=1, page_size=20):
         off = (page-1) * page_size

@@ -10,6 +10,7 @@ from sqlite3 import Connection, Row, connect
 from uuid import uuid4
 
 from app.config import Settings, settings
+from app.persistence.stats import incr_post_like, decr_post_like
 
 
 @dataclass(frozen=True)
@@ -338,14 +339,7 @@ class PostStore:
             )
             is_new = cursor.rowcount > 0
             if is_new:
-                connection.execute(
-                    """
-                    UPDATE posts
-                    SET like_count = like_count + 1
-                    WHERE post_id = ?
-                    """,
-                    (post_id,),
-                )
+                incr_post_like(connection, post_id)
             return self._interaction_state(connection, post_id, user_id, is_new_like=is_new)
 
     def unlike_post(self, post_id: str, *, user_id: int) -> PostInteractionState | None:
@@ -363,14 +357,7 @@ class PostStore:
                 (post_id, user_id),
             )
             if cursor.rowcount:
-                connection.execute(
-                    """
-                    UPDATE posts
-                    SET like_count = MAX(0, like_count - 1)
-                    WHERE post_id = ?
-                    """,
-                    (post_id,),
-                )
+                decr_post_like(connection, post_id)
             return self._interaction_state(connection, post_id, user_id)
 
     def list_comments(
