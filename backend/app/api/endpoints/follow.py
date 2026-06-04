@@ -22,6 +22,7 @@ def follow_user(
 ):
     """关注一个用户。"""
     if current_user.id == target_user_id:
+        raise HTTPException(status_code=400, detail="不能关注自己")
     store.follow(current_user.id, target_user_id)
     return {"ok": True}
 
