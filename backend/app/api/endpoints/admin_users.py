@@ -66,8 +66,11 @@ def update_user(
     current_admin: UserRow = Depends(get_current_admin),
 ) -> UserPublic:
     """Edit user role, status, or display name (admin only)."""
-    if user_id == current_admin.id and data.status == "disabled":
-        raise HTTPException(status_code=400, detail="不能禁用自己")
+    if user_id == current_admin.id:
+        if data.status == "disabled":
+            raise HTTPException(status_code=400, detail="不能禁用自己")
+        if data.role == "user":
+            raise HTTPException(status_code=400, detail="不能降级自己的管理员角色")
     updates = data.model_dump(exclude_none=True)
     if not updates:
         raise HTTPException(status_code=400, detail="没有需要更新的字段")
