@@ -11,7 +11,7 @@
 | 位置 | 职责 |
 | --- | --- |
 | `backend/app/api/endpoints/recommendations.py` | 暴露 `GET /reco/recommendations`，返回帖子信息流。 |
-| `backend/app/api/endpoints/posts.py` | 暴露帖子发布、单帖详情、作者删除、帖子点赞、评论、回复、评论点赞和行为埋点接口。 |
+| `backend/app/api/endpoints/posts.py` | 暴露帖子发布、单帖详情、作者删除、已赞帖子列表、帖子点赞、评论、回复、评论点赞和行为埋点接口。 |
 | `backend/app/api/endpoints/collect.py` | 暴露帖子收藏、取消收藏、收藏列表和收藏状态查询四个认证端点。 |
 | `backend/app/persistence/post_store.py` | SQLite 持久化层，管理帖子、作者用户标识、点赞、评论、行为埋点，并从种子文件读取本地演示数据。 |
 | `backend/app/persistence/collect_store.py` | 收藏持久层：`user_collect` 表管理、收藏状态查询、分页列表和帖子 `collect_count` 计数同步。 |
@@ -19,7 +19,7 @@
 | `backend/app/reco/online.py` | 把真实帖子库适配到推荐流水线，提供向量召回和热度兜底。 |
 | `backend/app/reco/pipeline.py` | 推荐流水线：多路召回、加权排序、重排过滤、生成推荐理由。 |
 | `frontend/src/api/chatApi.ts` | `fetchRecommendations` 封装推荐信息流请求。 |
-| `frontend/src/api/postsApi.ts` | 封装帖子发布、删除、点赞、收藏、评论读取、评论发布和评论点赞请求。 |
+| `frontend/src/api/postsApi.ts` | 封装帖子发布、删除、点赞、收藏、已赞/收藏帖子查询、评论读取、评论发布和评论点赞请求。 |
 | `frontend/src/pages/PostsPage.tsx` | 帖子页主界面，加载推荐流并管理发布子界面、作者删除、正文和评论展开状态。 |
 | `frontend/src/features/posts/` | 帖子操作栏、评论区和占位弹窗组件。 |
 | `backend/app/persistence/notification_store.py` | 通知持久层：建表自愈、创建通知、查询列表、已读标记和 24h 同类型去重。 |
@@ -113,6 +113,13 @@
 
 点赞成功后还会触发通知钩子 `_try_notify_like`：向帖子作者发送一条 `type=like` 的通知，标题格式为 `{sender_nickname} 赞了你的帖子`。自己给自己点赞不会生成通知。通知创建失败不影响点赞主流程。
 
+`GET /posts/liked?page=1&page_size=20` — 查看已赞帖子（需 JWT 认证，分页）
+
+- 按 `post_likes.created_at` 倒序返回当前用户点赞过的帖子。
+- 响应体与推荐信息流一致（`RecommendationResponse`），每项 `liked_by_me` 恒为 `true`，`collected_by_me` 通过 LEFT JOIN `user_collect` 实时派生。
+- `reason` 统一为 `"已赞"`，`reco_score` 为 `0.0`。
+- 后端通过 `PostStore.list_liked_posts()` 查询，复用 `_row_to_post()` 行转换逻辑。
+
 ### 帖子收藏
 
 `POST /collect/{post_id}` — 收藏帖子（需 JWT 认证）
@@ -130,7 +137,8 @@
 
 `GET /collect/collections?page=1&page_size=20` — 我的收藏列表（需 JWT 认证，分页）
 
-- 响应由 `CollectListResponse` 定义，每项包含 `post_id`、`title`、`board`、`author_user_id`、`collected_at`。
+- 响应体与推荐信息流一致（`RecommendationResponse`），返回收藏帖子的完整详情（含 `content`、`like_count`、`comment_count`、`collect_count`、`liked_by_me`、`collected_by_me`、`author_name` 等全部字段）。
+- 按 `user_collect.created_at` 倒序排列。后端通过 `PostStore.list_collected_posts()` 查询。
 
 收藏成功后还会触发通知钩子 `_try_notify_collect`：向帖子作者发送一条 `type=collect` 的通知，标题格式为 `{sender_nickname} 收藏了你的帖子`。自己收藏自己帖子不会生成通知。通知创建失败不影响收藏主流程。
 

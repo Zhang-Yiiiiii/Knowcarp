@@ -19,14 +19,6 @@ import { useSettings } from '../features/settings/useSettings'
 
 const RECOMMENDATION_LIMIT = 10
 const RECOMMENDATION_SCENE = 'feed'
-const POST_FILTER_LABELS: Record<PostFilterMode, string> = {
-  recommended: '推荐接口 · 个性化排序',
-  hot: '热门互动 · 按点赞、阅读和评论排序',
-  latest: '最新发布 · 按发布时间排序',
-  liked: '我赞过的 · 按点赞时间排序',
-  collected: '我收藏过的 · 按收藏时间排序',
-}
-
 const POST_FILTER_EMPTY_TEXT: Record<PostFilterMode, string> = {
   recommended: '暂无推荐帖子',
   hot: '暂无热门帖子',
@@ -310,9 +302,6 @@ export function PostsPage() {
               ) : null}
             </div>
             <div className="posts-toolbar-actions">
-              <span className="posts-toolbar-note">
-                {POST_FILTER_LABELS[recommendationSort]}
-              </span>
               <label
                 className={`posts-filter-toggle${
                   recommendationSort !== 'recommended' ? ' posts-filter-toggle--disabled' : ''
@@ -558,7 +547,7 @@ function RecommendationList({
                               role="menuitem"
                               type="button"
                             >
-                              删除这条帖子
+                              删除帖子
                             </button>
                           </span>
                         ) : null}

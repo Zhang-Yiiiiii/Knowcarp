@@ -4,7 +4,7 @@
 
 本文件定义当前版本的对外 HTTP 接口格式，供前端、部署和联调使用。
 
-当前版本：`v2.2`
+当前版本：`v2.3`
 
 当前版本不兼容旧的单轮 `question/answer` 接口，统一切换为“消息 + 会话”
 聊天协议。
@@ -546,6 +546,10 @@ data: {"detail":"错误信息"}
 `DELETE /posts/{post_id}/like`（需认证：`Authorization: Bearer <token>`）
 
 取消当前用户点赞。未点赞时保持幂等。
+
+`GET /posts/liked?page=1&page_size=20`（需认证：`Authorization: Bearer <token>`）
+
+返回当前用户点赞过的帖子列表，按点赞时间倒序。响应体与推荐信息流一致（`RecommendationResponse`），每项 `liked_by_me` 恒为 `true`，`reason` 统一为 `"已赞"`。支持分页参数 `page`（默认 `1`）和 `page_size`（默认 `20`，上限 `100`）。
 
 `GET /posts/{post_id}/comments?user_id=frontend-demo-user&sort=default`
 
@@ -1256,13 +1260,7 @@ data: {"detail":"错误信息"}
 
 `GET /collect/collections` — 我的收藏（需认证，分页）
 
-响应:
-```json
-{
-  "items": [{"post_id": "post-xxx", "title": "标题", "board": "chat", "author_user_id": 1, "collected_at": "datetime"}],
-  "page": 1, "page_size": 20
-}
-```
+返回收藏帖子的完整详情，响应体与推荐信息流一致（`RecommendationResponse`），每项 `collected_by_me` 恒为 `true`，`reason` 统一为 `"已收藏"`。查询参数同 `GET /posts/liked`。
 
 `GET /collect/{post_id}/status` — 检查收藏状态（需认证）
 

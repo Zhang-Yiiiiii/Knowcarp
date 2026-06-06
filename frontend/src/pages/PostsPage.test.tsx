@@ -362,7 +362,7 @@ describe('PostsPage', () => {
     expect(within(other).queryByRole('button', { name: '更多操作：别人发布的帖子' })).not.toBeInTheDocument()
 
     await user.click(within(mine).getByRole('button', { name: '更多操作：我发布的帖子' }))
-    await user.click(screen.getByRole('menuitem', { name: '删除这条帖子' }))
+    await user.click(screen.getByRole('menuitem', { name: '删除帖子' }))
     const confirmDialog = screen.getByRole('dialog', { name: '确认删除帖子' })
     await user.click(within(confirmDialog).getByRole('button', { name: '确认删除' }))
 

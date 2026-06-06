@@ -1710,7 +1710,7 @@ button {
   right: 0;
   z-index: 4;
   display: grid;
-  min-width: 150px;
+  min-width: 100px;
   padding: 7px;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -1733,8 +1733,10 @@ button {
 }
 
 .post-card-menu-item--danger {
-  color: var(--danger);
-  background: var(--danger-soft);
+  color: #fff;
+  background: var(--danger);
+  border: 1px solid var(--danger);
+  text-align: center;
 }
 
 .post-title {
@@ -2326,6 +2328,8 @@ button {
   color: #fff;
   background: var(--danger);
   border: 1px solid var(--danger);
+  padding: 0 10px;
+  text-align: center;
 }
 
 .danger-button:disabled {
