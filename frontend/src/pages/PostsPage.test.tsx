@@ -360,7 +360,6 @@ describe('PostsPage', () => {
 
     const mine = await screen.findByLabelText('帖子：我发布的帖子')
     const other = screen.getByLabelText('帖子：别人发布的帖子')
-    expect(within(mine).getByText('我发布的')).toBeInTheDocument()
     expect(within(mine).getByRole('button', { name: '更多操作：我发布的帖子' })).toBeInTheDocument()
     expect(within(other).queryByRole('button', { name: '更多操作：别人发布的帖子' })).not.toBeInTheDocument()
 

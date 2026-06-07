@@ -43,6 +43,11 @@ const POST_BOARD_OPTIONS = [
   { value: 'service', label: '服务' },
   { value: 'library', label: '图书馆' },
 ] as const
+function getBoardLabel(board: string): string {
+  const option = POST_BOARD_OPTIONS.find((o) => o.value === board)
+  return option?.label ?? board
+}
+
 const POST_DATE_FORMATTER = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Asia/Shanghai',
   year: 'numeric',
@@ -519,7 +524,7 @@ function RecommendationList({
                   <div className="post-meta">
                     <span className="post-meta-left">
                       <span className="post-author">{author.name}</span>
-                      {ownedByMe ? <span className="post-owner-badge">我发布的</span> : null}
+                      <span className="post-board-tag">{getBoardLabel(item.board)}</span>
                       {publishedDate ? (
                         <span className="post-published-date">{publishedDate}</span>
                       ) : null}
