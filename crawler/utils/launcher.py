@@ -74,7 +74,7 @@ def merge_to_kb():
         if m.get("content_length", 0) < 20:
             continue
 
-        stype = m.get("source_type", "official_website")
+        stype = m.get("source_type") or "official_website"
         items.append({
             "source": m.get("url", ""),
             "source_type": stype,
@@ -97,7 +97,11 @@ def merge_to_kb():
             existing.add(key)
             added += 1
 
-    kb_path.write_text(json.dumps(kb, ensure_ascii=False, indent=2), encoding="utf-8")
+    if added:
+        tmp_path = kb_path.with_suffix(".tmp")
+        tmp_path.write_text(json.dumps(kb, ensure_ascii=False, indent=2),
+                            encoding="utf-8")
+        tmp_path.replace(kb_path)
     logger.info("KB: %d total (+%d new)", len(kb), added)
 
 

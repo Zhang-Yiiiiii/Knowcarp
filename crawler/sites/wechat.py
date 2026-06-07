@@ -45,6 +45,8 @@ class WechatCrawler(BaseCrawler):
         crawler.run_by_keyword("华南理工大学 食堂", max_pages=2)
     """
 
+    source_type = "wechat"
+
     def __init__(self, output_dir: str = "knowledgeBase/wechat", source_name: str = "",
                  delay: float = 6.0, manifest=None, stop_event=None):
         super().__init__(output_dir, delay, source_name, manifest=manifest,
@@ -63,9 +65,12 @@ class WechatCrawler(BaseCrawler):
         refs = self.searcher.search(keyword, max_pages)
         self._fetch_refs(refs)
 
-    def run(self):
+    def run(self, incremental: bool = True):
         """Not supported — use run_by_account() or run_by_keyword()."""
-        logger.warning("WechatCrawler.run() is a no-op; use run_by_account/run_by_keyword")
+        raise NotImplementedError(
+            "WechatCrawler does not support run(); "
+            "use run_by_account(name) or run_by_keyword(keyword) instead"
+        )
 
     # ── Internal ────────────────────────────────────────────────
 
@@ -138,16 +143,15 @@ class WechatCrawler(BaseCrawler):
         m = re.search(r'var\s+user_name\s*=\s*"([^"]*)"', html)
         if m:
             return m.group(1)
-        soup = BeautifulSoup(html, "lxml")
+        try:
+            soup = BeautifulSoup(html, "lxml")
+        except Exception:
+            soup = BeautifulSoup(html, "html.parser")
         el = soup.select_one("#js_name")
         return el.get_text(strip=True) if el else ""
 
-    def extract(self, html: str, url: str = "") -> tuple[str, str]:
-        soup = BeautifulSoup(html, "lxml")
-        title = self._extract_title(soup)
-        content = self._extract_content(soup)
-
-        return title, content
+    # extract() is inherited from BaseCrawler — it calls our overridden
+    # _extract_title / _extract_content with lxml→html.parser fallback.
 
 
 # ── Sogou Search helper ─────────────────────────────────────────
@@ -167,7 +171,10 @@ class _SogouSearcher:
         })
 
     def search(self, query: str, max_pages: int = 3) -> list[dict]:
-        self.session.get(SOGOU_BASE, timeout=10)
+        try:
+            self.session.get(SOGOU_BASE, timeout=10)
+        except requests.RequestException:
+            logger.warning("Sogou: failed to init session (base page unreachable)")
         all_refs: list[dict] = []
 
         for page in range(1, max_pages + 1):
@@ -177,12 +184,20 @@ class _SogouSearcher:
             except requests.RequestException:
                 continue
 
+            if resp.apparent_encoding:
+                resp.encoding = resp.apparent_encoding
+            elif not resp.encoding or resp.encoding.lower() == "iso-8859-1":
+                resp.encoding = "utf-8"
+
             if "antispider" in resp.text or len(resp.text) < 500:
                 logger.warning("Sogou block detected, backing off")
                 time.sleep(60)
                 continue
 
-            soup = BeautifulSoup(resp.text, "lxml")
+            try:
+                soup = BeautifulSoup(resp.text, "lxml")
+            except Exception:
+                soup = BeautifulSoup(resp.text, "html.parser")
             items = soup.select("ul.news-list li")
             if not items:
                 break
@@ -212,6 +227,8 @@ class _SogouSearcher:
         full = sogou_path if sogou_path.startswith("http") else urljoin(SOGOU_BASE, sogou_path)
         try:
             resp = self.session.get(full, timeout=10)
+            if resp.apparent_encoding:
+                resp.encoding = resp.apparent_encoding
             fragments = re.findall(r"url\s*\+=?\s*'([^']*)'", resp.text)
             if fragments:
                 return "".join(fragments).replace("@", "")

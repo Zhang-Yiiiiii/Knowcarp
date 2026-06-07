@@ -40,6 +40,8 @@ class BaseCrawler(ABC):
         manifest: Optional ``CrawlManifest`` for incremental (skip-known) mode.
     """
 
+    source_type: str = "official_website"  # overridden by subclasses
+
     def __init__(self, output_dir: str, delay: float = 2.0, source_name: str = "",
                  manifest: CrawlManifest | None = None, stop_event=None):
         self.output_dir = Path(output_dir)
@@ -92,9 +94,11 @@ class BaseCrawler(ABC):
 
     def _extract_title(self, soup: BeautifulSoup) -> str:
         """Override: return title string from parsed soup."""
+        return ""
 
     def _extract_content(self, soup: BeautifulSoup) -> str:
         """Override: return cleaned text content from parsed soup."""
+        return ""
 
     # ── Template method ─────────────────────────────────────────
 
@@ -175,10 +179,16 @@ class BaseCrawler(ABC):
             try:
                 resp = self.session.get(url, timeout=20, allow_redirects=True)
                 if resp.status_code == 200:
-                    resp.encoding = "utf-8"
+                    if resp.apparent_encoding:
+                        resp.encoding = resp.apparent_encoding
+                    elif not resp.encoding or resp.encoding.lower() == "iso-8859-1":
+                        resp.encoding = "utf-8"
                     return resp.text
                 if resp.status_code == 403:
                     logger.warning("403 on %s, attempt %d", url[:80], attempt + 1)
+                else:
+                    logger.warning("%d on %s, attempt %d",
+                                   resp.status_code, url[:80], attempt + 1)
                 time.sleep(2 ** attempt)
             except requests.RequestException as e:
                 logger.warning("Request error: %s (attempt %d)", e, attempt + 1)
@@ -201,6 +211,7 @@ class BaseCrawler(ABC):
         (page_dir / "extracted.txt").write_text(content, encoding="utf-8")
         meta = {
             "title": title, "url": url, "source": self.source_name,
+            "source_type": self.source_type,
             "publish_date": ref_date, "content": content,
             "content_length": len(content),
         }

@@ -52,11 +52,12 @@ class Pipeline:
         return len(items)
 
     def _rebuild(self, items):
-        # Save resource/files/ temporarily
+        # Save resource/files/ temporarily (unique name to survive crashes)
         files_dir = self.resource_dir / "files"
         files_backup = None
         if files_dir.exists():
-            files_backup = self.resource_dir.parent / "_files_tmp"
+            import uuid
+            files_backup = self.resource_dir.parent / f"_files_tmp_{uuid.uuid4().hex[:8]}"
             shutil.move(str(files_dir), str(files_backup))
 
         # Wipe and recreate resource/
