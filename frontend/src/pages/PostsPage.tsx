@@ -119,7 +119,6 @@ export function PostsPage() {
   const [recommendationSort, setRecommendationSort] = useState<PostFilterMode>(
     highlightId ? 'latest' : 'recommended',
   )
-  const [showConsumedPosts, setShowConsumedPosts] = useState(true)
   const [recommendations, setRecommendations] = useState<RecommendationState>({
     status: 'loading',
     baseUrl: settings.apiBaseUrl,
@@ -186,8 +185,7 @@ export function PostsPage() {
               limit: RECOMMENDATION_LIMIT,
               scene: RECOMMENDATION_SCENE,
               sort,
-              disableConsumedFilter:
-                sort === 'recommended' && showConsumedPosts,
+              disableConsumedFilter: sort === 'recommended',
             })
 
     fetchPromise
@@ -220,7 +218,7 @@ export function PostsPage() {
     return () => {
       ignore = true
     }
-  }, [recommendationSort, settings.apiBaseUrl, effectiveUserId, showConsumedPosts])
+  }, [recommendationSort, settings.apiBaseUrl, effectiveUserId])
 
   useEffect(() => {
     if (recommendations.status !== 'success' || recommendations.items.length === 0) {
@@ -315,27 +313,6 @@ export function PostsPage() {
                   </button>
                 </>
               ) : null}
-            </div>
-            <div className="posts-toolbar-actions">
-              <label
-                className={`posts-filter-toggle${
-                  recommendationSort !== 'recommended' ? ' posts-filter-toggle--disabled' : ''
-                }`}
-              >
-                <span>显示已读/互动过的帖子</span>
-                <button
-                  aria-checked={showConsumedPosts}
-                  aria-label="显示已读/互动过的帖子"
-                  className="switch posts-filter-switch"
-                  data-checked={showConsumedPosts}
-                  disabled={recommendationSort !== 'recommended'}
-                  onClick={() => setShowConsumedPosts((current) => !current)}
-                  role="switch"
-                  type="button"
-                >
-                  <span className="switch-knob" />
-                </button>
-              </label>
             </div>
           </div>
 

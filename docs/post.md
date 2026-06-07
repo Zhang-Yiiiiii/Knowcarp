@@ -457,8 +457,7 @@ freshness = post.created_at / max_created_at
 - 页面加载时调用 `fetchRecommendations(baseUrl, { userId, limit: 10, scene: "feed", sort: "recommended" })`。
 - 点击“热门”帖子 tab 后调用同一接口并传 `sort: "hot"`，由后端按点赞、阅读全文和评论的加权热度倒序返回。
 - 点击“最新”帖子 tab 后调用同一接口并传 `sort: "latest"`，由后端按帖子发布时间倒序返回。
-- 打开“显示已读/互动过的帖子”开关后，推荐 tab 会传 `disableConsumedFilter: true`，接口请求带 `disable_consumed_filter=true`，用于本地调试已消费过滤前后的推荐结果。
-- “显示已读/互动过的帖子”开关只在推荐 tab 生效；热门和最新 tab 会禁用该开关，且请求不带 `disable_consumed_filter=true`。
+- 推荐 tab 始终传 `disableConsumedFilter: true`，接口请求带 `disable_consumed_filter=true`，即推荐流不再过滤已读/互动过的帖子。
 - 推荐列表加载成功后批量上报 `impression`；点击“阅读全文”上报 `read`；展开评论区上报 `comment_open`；点赞成功后上报 `like`。
 - 请求失败时展示错误提示，不回退到前端假数据。
 - 推荐流状态中保存 `baseUrl` 和 `userId`；当设置页修改后端地址或用户标识时，旧请求结果不会错误覆盖新状态。

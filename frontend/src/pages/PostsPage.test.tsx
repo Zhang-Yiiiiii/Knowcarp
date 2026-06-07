@@ -1300,31 +1300,6 @@ describe('PostsPage', () => {
     expect(urls.some((url) => url.includes('sort=hot'))).toBe(true)
   })
 
-  it('热门 tab 禁用已消费调试开关且请求不带过滤调试参数', async () => {
-    const fetchMock = fakeFetchByPath({
-      '/reco/recommendations': { items: [] },
-    })
-    vi.stubGlobal('fetch', fetchMock)
-    const user = userEvent.setup()
-
-    renderPostsPage()
-
-    await screen.findByText('暂无推荐帖子')
-    await user.click(screen.getByRole('tab', { name: '热门' }))
-    await screen.findByText('暂无热门帖子')
-
-    expect(screen.getByRole('switch', { name: '显示已读/互动过的帖子' })).toBeDisabled()
-    await waitFor(() => {
-      const hotUrls = fetchMock.mock.calls
-        .map(([url]) => String(url))
-        .filter((url) => url.includes('sort=hot'))
-      expect(hotUrls.length).toBeGreaterThan(0)
-      expect(hotUrls.every((url) => !url.includes('disable_consumed_filter=true'))).toBe(
-        true,
-      )
-    })
-  })
-
   it('从最新 tab 切回推荐 tab 后重新请求推荐排序', async () => {
     const fetchMock = fakeFetchByPath({
       '/reco/recommendations': { items: [] },
@@ -1365,7 +1340,7 @@ describe('PostsPage', () => {
     })
   })
 
-  it('默认显示已读/互动过的帖子并在推荐请求带上调试参数', async () => {
+  it('推荐 tab 默认带上已消费过滤调试参数', async () => {
     const fetchMock = fakeFetchByPath({
       '/reco/recommendations': { items: [] },
     })
@@ -1374,10 +1349,6 @@ describe('PostsPage', () => {
     renderPostsPage()
 
     await screen.findByText('暂无推荐帖子')
-    expect(screen.getByRole('switch', { name: '显示已读/互动过的帖子' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    )
 
     await waitFor(() => {
       const urls = fetchMock.mock.calls.map(([url]) => String(url))

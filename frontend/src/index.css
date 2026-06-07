@@ -1532,43 +1532,6 @@ button {
   text-align: right;
 }
 
-.posts-toolbar-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 14px;
-}
-
-.posts-filter-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--text-2);
-  font-size: 12.5px;
-  font-weight: 650;
-  white-space: nowrap;
-}
-
-.posts-filter-toggle--disabled {
-  color: var(--text-3);
-  opacity: 0.62;
-}
-
-.posts-filter-switch {
-  flex: 0 0 auto;
-  width: 44px;
-  height: 24px;
-}
-
-.posts-filter-switch .switch-knob {
-  width: 16px;
-  height: 16px;
-}
-
-.posts-filter-switch[data-checked='true'] .switch-knob {
-  transform: translateX(20px);
-}
-
 .post-list {
   display: grid;
   gap: 12px;
