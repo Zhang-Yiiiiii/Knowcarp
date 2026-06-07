@@ -525,29 +525,12 @@ function RecommendationList({
                       ) : null}
                     </span>
                     {ownedByMe ? (
-                      <span className="post-menu-shell">
-                        <button
-                          aria-expanded={openMenuPostId === item.post_id}
-                          aria-label={`更多操作：${item.title}`}
-                          className="post-more-button"
-                          onClick={() => onTogglePostMenu(item.post_id)}
-                          type="button"
-                        >
-                          ⋯
-                        </button>
-                        {openMenuPostId === item.post_id ? (
-                          <span className="post-card-menu" role="menu">
-                            <button
-                              className="post-card-menu-item post-card-menu-item--danger"
-                              onClick={() => onRequestDelete(item)}
-                              role="menuitem"
-                              type="button"
-                            >
-                              删除帖子
-                            </button>
-                          </span>
-                        ) : null}
-                      </span>
+                      <PostMenuButton
+                        postTitle={item.title}
+                        isOpen={openMenuPostId === item.post_id}
+                        onToggle={() => onTogglePostMenu(item.post_id)}
+                        onDelete={() => onRequestDelete(item)}
+                      />
                     ) : null}
                   </div>
                   <h2 className="post-title">
@@ -891,6 +874,57 @@ function removeRecommendationItem(state: RecommendationState, postId: string): R
 function isPostOwnedByUser(item: RecommendationDisplayItem, userId: string): boolean {
   const safeUserId = userId.trim()
   return Boolean(safeUserId && item.author_user_id?.trim() === safeUserId)
+}
+
+function PostMenuButton({
+  postTitle,
+  isOpen,
+  onToggle,
+  onDelete,
+}: {
+  postTitle: string
+  isOpen: boolean
+  onToggle: () => void
+  onDelete: () => void
+}) {
+  const shellRef = useRef<HTMLSpanElement>(null)
+
+  useEffect(() => {
+    if (!isOpen) return
+    const handler = (e: MouseEvent) => {
+      if (shellRef.current && !shellRef.current.contains(e.target as Node)) {
+        onToggle()
+      }
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [isOpen, onToggle])
+
+  return (
+    <span className="post-menu-shell" ref={shellRef}>
+      <button
+        aria-expanded={isOpen}
+        aria-label={`更多操作：${postTitle}`}
+        className="post-more-button"
+        onClick={onToggle}
+        type="button"
+      >
+        ⋯
+      </button>
+      {isOpen ? (
+        <span className="post-card-menu" role="menu">
+          <button
+            className="post-card-menu-item post-card-menu-item--danger"
+            onClick={onDelete}
+            role="menuitem"
+            type="button"
+          >
+            删除帖子
+          </button>
+        </span>
+      ) : null}
+    </span>
+  )
 }
 
 function PostSummary({
