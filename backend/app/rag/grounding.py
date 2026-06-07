@@ -10,6 +10,7 @@ floor as a cheap shortcut that skips the LLM call when nothing relevant exists.
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from langchain_core.documents import Document
@@ -18,6 +19,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from app.config import Settings, settings
 from app.llm import ChatModelFactory
 from app.models.schemas import ContributionSuggestion, GroundingInfo
+from app.reco.sanitizer import sanitize
 
 # 与前端发布表单一致的板块取值；LLM 给出的非法板块回退到综合板块。
 VALID_BOARDS = {"general", "social", "dorm", "service", "library"}
@@ -29,11 +31,34 @@ TITLE_LIMIT = 40
 CONTENT_LIMIT = 1500
 SNIPPET_LIMIT = 300
 
+_CHAT_ONLY_PATTERN = re.compile(
+    r"^("
+    r"谢谢|感谢|好的|知道了|明白了|收到|ok|okay|"
+    r"你(真|好|是).{0,6}|"
+    r"早安?|晚安?|早上好|晚上好|中午好|下午好|"
+    r"拜拜|再见|bye|"
+    r"哈哈+|呵呵+|嘻嘻+|嘿嘿+|"
+    r"垃圾|废物|滚|sb|傻[逼比叉]|卧槽|我[操草艹靠]|妈的|fuck|shit|"
+    r"[你我他她它]是谁|你叫什么|你是什么|你能做什么|你会什么"
+    r")[\s？?！!。~～,.，]*$",
+    re.IGNORECASE,
+)
+
 GROUNDING_SYSTEM_PROMPT = (
     "你是华南理工大学校园问答系统的『证据判定器』。给你用户问题和系统从校园知识库"
-    "检索到的片段，请严格判断：这些片段是否包含足以确切回答该问题的信息。"
-    "注意：片段主题相关不等于含有答案；只要片段没有给出问题所需的具体事实，"
+    "检索到的片段，请严格判断：这些片段是否包含足以确切回答该问题的信息。\n\n"
+    "## 判定规则\n"
+    "1. 片段主题相关不等于含有答案；只要片段没有给出问题所需的具体事实，"
     "就判定为没有找到，绝不能编造。\n"
+    "2. **重要：以下情况一律判定 answer_found=true（即不触发发帖）：**\n"
+    "   - 闲聊、打招呼、寒暄（如：你好、在吗、谢谢、早安）\n"
+    "   - 对系统的评价或反馈（如：你真厉害、回答得不错、垃圾）\n"
+    "   - 情绪宣泄、辱骂、无意义发泄\n"
+    "   - 与校园生活/学习/服务完全无关的问题（如娱乐八卦、游戏攻略）\n"
+    "   - 含义不明确、无法构成有效求助的碎片文字\n"
+    "   这些不是知识库缺失，而是本就不适合发帖求助的内容。\n"
+    "3. 只有当用户提出了一个**具体的、与校园生活/学习/服务相关的事实性问题**，"
+    "且知识库片段确实未能提供答案时，才判定 answer_found=false。\n\n"
     "只输出一个 JSON 对象，不要任何额外文字或代码块标记，格式：\n"
     '{"answer_found": true 或 false, "post_draft": null 或 '
     '{"title": "不超过40字的问题式标题", "content": "面向同学的求助正文", '
@@ -82,6 +107,9 @@ class GroundingEvaluator:
             the frontend does not nag the user with a contribution card.
         """
 
+        if not self._is_postworthy(question):
+            return GroundingInfo(answer_found=True, top_score=self._top_score(documents))
+
         top_score = self._top_score(documents)
 
         if top_score is not None and top_score < self._score_floor:
@@ -106,6 +134,18 @@ class GroundingEvaluator:
             top_score=top_score,
             contribution_suggestion=draft or self._fallback_suggestion(question),
         )
+
+    @staticmethod
+    def _is_postworthy(question: str) -> bool:
+        """Rule-based pre-filter: return False for messages unfit for posting."""
+
+        result = sanitize(question)
+        if not result.accepted:
+            return False
+        cleaned = result.cleaned
+        if _CHAT_ONLY_PATTERN.match(cleaned):
+            return False
+        return True
 
     def _top_score(self, documents: list[Document]) -> float | None:
         """Return the highest numeric retrieval score, or ``None`` if absent."""
