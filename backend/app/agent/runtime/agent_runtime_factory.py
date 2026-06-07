@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Sequence
 
 from langchain.agents import create_agent
+from langchain.agents.middleware import SummarizationMiddleware
 
 from app.agent.runtime.checkpoint_factory import CheckpointFactory
 from app.config import Settings
@@ -91,10 +92,29 @@ class AgentRuntimeFactory:
             A lightweight runtime wrapper around the compiled agent.
         """
 
+        model = self._model_factory.build()
+        middleware: list[object] = []
+
+        if self._config.agent_summarization_enabled:
+            middleware.append(
+                SummarizationMiddleware(
+                    model=model,
+                    trigger=(
+                        "tokens",
+                        self._config.agent_summarization_trigger_tokens,
+                    ),
+                    keep=(
+                        "messages",
+                        self._config.agent_summarization_keep_messages,
+                    ),
+                )
+            )
+
         compiled_agent = create_agent(
-            model=self._model_factory.build(),
+            model=model,
             tools=list(tools or []),
             system_prompt=self._config.agent_system_prompt,
             checkpointer=self._checkpoint_factory.build(),
+            middleware=middleware,
         )
         return AgentRuntime(compiled_agent)
