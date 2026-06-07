@@ -113,16 +113,13 @@ class KnowledgeEntryStore:
         )
 
     def update(self, entry_id: str, **fields: object) -> KnowledgeEntry | None:
-        existing = self.get(entry_id)
-        if existing is None:
-            return None
         allowed = {"question", "answer", "keywords", "status", "reviewed_by", "reviewed_at", "reject_reason"}
         updates = {}
         for k, v in fields.items():
             if k in allowed and v is not None:
                 updates[k] = v
         if not updates:
-            return existing
+            return self.get(entry_id)
         updates["updated_at"] = datetime.now(timezone.utc).isoformat()
         if "keywords" in updates and isinstance(updates["keywords"], list):
             updates["keywords"] = json.dumps(updates["keywords"], ensure_ascii=False)
@@ -130,9 +127,17 @@ class KnowledgeEntryStore:
         values = list(updates.values()) + [entry_id]
         self._ensure_schema()
         with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                "SELECT 1 FROM knowledge_entries WHERE id = ?", (entry_id,)
+            ).fetchone()
+            if row is None:
+                conn.rollback()
+                return None
             conn.execute(
                 f"UPDATE knowledge_entries SET {set_clause} WHERE id = ?", values
             )
+            conn.commit()
         return self.get(entry_id)
 
     def delete(self, entry_id: str) -> bool:

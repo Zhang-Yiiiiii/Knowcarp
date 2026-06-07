@@ -191,7 +191,8 @@ class TestEnsureAdmin:
         store.ensure_admin()
         assert store.get_by_username("root") is None
 
-    def test_updates_existing_admin_password(self, store: UserStore, monkeypatch):
+    def test_does_not_reset_existing_admin_password(self, store: UserStore, monkeypatch):
+        """ensure_admin 只在首次创建时设置密码，不会重置已有管理员的密码。"""
         monkeypatch.setattr("app.persistence.user_store.settings.admin_username", "root")
         monkeypatch.setattr("app.persistence.user_store.settings.admin_password", "old")
         store.ensure_admin()
@@ -199,4 +200,4 @@ class TestEnsureAdmin:
         monkeypatch.setattr("app.persistence.user_store.settings.admin_password", "new")
         store.ensure_admin()
         new_hash = store.get_by_username("root").password
-        assert new_hash != old_hash
+        assert new_hash == old_hash, "已有管理员的密码不应被重置"

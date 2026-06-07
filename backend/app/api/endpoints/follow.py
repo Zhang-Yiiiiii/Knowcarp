@@ -21,8 +21,6 @@ def follow_user(
     store: FollowStore = Depends(_get_follow_store),
 ):
     """关注一个用户。"""
-    if current_user.status != "active":
-        raise HTTPException(status_code=403, detail="账户已被禁用")
     if current_user.id == target_user_id:
         raise HTTPException(status_code=400, detail="不能关注自己")
     store.follow(current_user.id, target_user_id)

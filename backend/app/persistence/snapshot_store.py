@@ -158,6 +158,7 @@ class SnapshotStore:
         database_path.parent.mkdir(parents=True, exist_ok=True)
         conn = connect(database_path)
         conn.row_factory = Row
+        conn.execute("PRAGMA foreign_keys = ON")
         return conn
 
 

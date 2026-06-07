@@ -38,24 +38,29 @@ class CollectStore:
         return conn
 
     def collect(self, uid, pid):
-        """收藏帖子，返回 True=新插入，False=已存在/重复收藏（幂等）。
+        """收藏帖子，返回 True=新插入，False=已存在/帖子不存在（幂等）。
 
         端点层根据返回值决定是否创建通知。
         """
         self._ensure_schema()
         with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             try:
                 conn.execute("INSERT INTO user_collect(user_id,post_id) VALUES(?,?)", (uid, pid))
-                incr_post_collect(conn, pid); conn.commit()
+                incr_post_collect(conn, pid)
+                conn.commit()
                 return True
             except IntegrityError:
+                conn.rollback()
                 return False
 
     def uncollect(self, uid, pid):
         self._ensure_schema()
         with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             if conn.execute("DELETE FROM user_collect WHERE user_id=? AND post_id=?", (uid, pid)).rowcount > 0:
-                decr_post_collect(conn, pid); conn.commit()
+                decr_post_collect(conn, pid)
+            conn.commit()
 
     def is_collected(self, uid, pid):
         self._ensure_schema()

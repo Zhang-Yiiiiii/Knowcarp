@@ -335,15 +335,10 @@ class UserStore:
 
         existing = self.get_by_username(admin_user)
         if existing:
+            # Fix role/status if corrupted, but do NOT reset password —
+            # the DB is the source of truth after bootstrap.
             if existing.role != "admin" or existing.status != "active":
                 self.update(existing.id, role="admin", status="active")
-            hashed = hash_password(admin_pass)
-            with self._connect() as conn:
-                conn.execute(
-                    "UPDATE users SET password = ?, updated_at = datetime('now','localtime') WHERE user_id = ?",
-                    (hashed, existing.id),
-                )
-                conn.commit()
         else:
             self.create(admin_user, admin_pass, display_name="管理员", role="admin")
 

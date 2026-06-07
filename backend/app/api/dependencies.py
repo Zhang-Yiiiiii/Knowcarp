@@ -138,18 +138,6 @@ def get_post_store() -> PostStore:
     return post_store
 
 
-def get_index_service() -> IndexService:
-    """Return the index service singleton used by knowledge routes."""
-
-    return index_service
-
-
-def get_post_store() -> PostStore:
-    """Return the post store singleton used by post feed routes."""
-
-    return post_store
-
-
 _online_pipeline: RecommendationPipeline | None = None
 _online_pipeline_store_id: int | None = None
 _online_lock = threading.Lock()

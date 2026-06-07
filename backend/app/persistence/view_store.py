@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from sqlite3 import Connection, connect
+from sqlite3 import Connection, IntegrityError, connect
 from app.config import settings
 MAX_VIEWS = 100
 
@@ -39,20 +39,24 @@ class ViewStore:
     def record(self, uid, pid):
         self._ensure_schema()
         with self._connect() as conn:
-            cur = conn.execute(
-                "UPDATE user_view SET viewed_at=datetime('now','localtime') WHERE user_id=? AND post_id=?",
-                (uid, pid)
-            )
-            if cur.rowcount == 0:
-                conn.execute("INSERT INTO user_view(user_id,post_id) VALUES(?,?)", (uid, pid))
-            cnt = conn.execute("SELECT COUNT(*) FROM user_view WHERE user_id=?", (uid,)).fetchone()[0]
-            if cnt > MAX_VIEWS:
-                conn.execute(
-                    "DELETE FROM user_view WHERE id IN ("
-                    "SELECT id FROM user_view WHERE user_id=? ORDER BY viewed_at ASC LIMIT ?"
-                    ")", (uid, cnt - MAX_VIEWS)
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                cur = conn.execute(
+                    "UPDATE user_view SET viewed_at=datetime('now','localtime') WHERE user_id=? AND post_id=?",
+                    (uid, pid)
                 )
-            conn.commit()
+                if cur.rowcount == 0:
+                    conn.execute("INSERT INTO user_view(user_id,post_id) VALUES(?,?)", (uid, pid))
+                cnt = conn.execute("SELECT COUNT(*) FROM user_view WHERE user_id=?", (uid,)).fetchone()[0]
+                if cnt > MAX_VIEWS:
+                    conn.execute(
+                        "DELETE FROM user_view WHERE id IN ("
+                        "SELECT id FROM user_view WHERE user_id=? ORDER BY viewed_at ASC LIMIT ?"
+                        ")", (uid, cnt - MAX_VIEWS)
+                    )
+                conn.commit()
+            except IntegrityError:
+                conn.rollback()  # post doesn't exist — silently skip
 
     def get_history(self, uid, limit=20):
         with self._connect() as conn:
