@@ -203,6 +203,19 @@ class Settings(BaseSettings):
         validation_alias="WEB_SEARCH_TIMEOUT_SECONDS",
     )
 
+    agent_summarization_enabled: bool = Field(
+        default=True,
+        validation_alias="AGENT_SUMMARIZATION_ENABLED",
+    )
+    agent_summarization_trigger_tokens: int = Field(
+        default=8000,
+        validation_alias="AGENT_SUMMARIZATION_TRIGGER_TOKENS",
+    )
+    agent_summarization_keep_messages: int = Field(
+        default=10,
+        validation_alias="AGENT_SUMMARIZATION_KEEP_MESSAGES",
+    )
+
     @property
     def openai_api_key(self) -> str | None:
         """Return the canonical API key for legacy OpenAI-compatible callers."""
