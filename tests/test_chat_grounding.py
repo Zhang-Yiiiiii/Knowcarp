@@ -2,7 +2,6 @@
 
 from pathlib import Path
 import sys
-
 from langchain_core.documents import Document
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
@@ -178,7 +177,7 @@ class _FakeConversationStore:
         self.saved_turns.append(kwargs)
 
 
-def test_agent_attaches_grounding_on_rag_llm_path(monkeypatch) -> None:
+def test_agent_attaches_grounding_on_shared_llm_path(monkeypatch) -> None:
     """The rag+llm chat path runs grounding and attaches it to the response."""
 
     monkeypatch.setenv("LLM_API_KEY", "test-key")

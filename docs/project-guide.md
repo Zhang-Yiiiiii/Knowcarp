@@ -109,7 +109,11 @@ knowledgeBase 原始输出
   负责初始化 LlamaIndex、构建索引以及加载持久化索引。
 
 - [backend/app/rag/retriever.py](backend/app/rag/retriever.py)
-  负责创建基于本地索引的 retriever。
+  负责混合检索（HybridKnowledgeRetriever）：融合向量相似度、BM25
+  词法匹配和文档时效性三项信号做重排序，BM25 使用官方
+  `llama-index-retrievers-bm25` 插件，中文分词由 jieba 完成。
+  检索器实例通过 `docstore.json` 的 mtime 做内存缓存，索引未变时
+  不重建 BM25。
 
 - [backend/app/rag/answering.py](backend/app/rag/answering.py)
   负责无 LLM 配置时的 `retrieval-only` 回退回答与来源组装。
@@ -587,9 +591,13 @@ python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8011
 
 行为：
 
-- 只检索相关片段
+- 由 `HybridKnowledgeRetriever` 执行混合检索（向量 + BM25 + 时效性）
 - 不调用在线模型
 - 直接返回片段摘要和来源
+
+两种模式共享同一个检索器——`retrieval-only` 路径通过 `answering.py` 直接消费
+`HybridKnowledgeRetriever.retrieve()` 的结果并组装来源片段，`rag+llm` 路径则将
+检索结果序列化为 LangChain 工具 artifact 后注入 agent 上下文。
 
 ## 9. 日志与热点问题
 
@@ -650,7 +658,8 @@ python scripts/build_index.py
 - [backend/app/agent/campus_agent.py](backend/app/agent/campus_agent.py) 负责聊天入口编排、选择 Agent 或 `retrieval-only` 路径，并写入日志。
 - [backend/app/agent/runtime](backend/app/agent/runtime) 负责 LangChain agent 的运行时装配与 checkpoint。
 - [backend/app/agent/tools](backend/app/agent/tools) 负责知识库工具适配。
-- [backend/app/rag](backend/app/rag) 负责检索能力与 `retrieval-only` 回退回答。
+- [backend/app/rag](backend/app/rag) 负责混合检索（向量 + BM25 + 时效性）、grounding
+  判定与 `retrieval-only` 回退回答。
 - [backend/app/reco](backend/app/reco) 负责推荐算法、离线评估、在线行为过滤和可替换仓储抽象。
 - [backend/app/ingest](backend/app/ingest) 只负责数据导入和索引构建。
 - [backend/app/persistence](backend/app/persistence) 负责会话、消息、帖子互动状态和帖子行为事件落库。

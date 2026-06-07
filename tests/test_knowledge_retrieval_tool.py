@@ -42,9 +42,10 @@ class _FakeRetriever:
 
 
 def test_knowledge_retrieval_tool_returns_content_and_artifact() -> None:
-    """Return serialized context plus raw document artifacts."""
+    """Return grouped context plus filtered document artifacts."""
 
     long_text = "图书馆借阅区开放时间为 8:00 至 22:00。" * 20
+    follow_up_text = "节假日开放安排以图书馆最新公告为准。"
 
     retriever = _FakeRetriever(
         [
@@ -53,9 +54,20 @@ def test_knowledge_retrieval_tool_returns_content_and_artifact() -> None:
                 metadata={
                     "source_path": "data/raw/campus_guide.md",
                     "file_name": "campus_guide.md",
+                    "published_at": "2025年3月1日",
+                    "origin_source_path": "private/path",
                 },
                 score=0.91,
-            )
+            ),
+            _FakeSourceNode(
+                text=follow_up_text,
+                metadata={
+                    "source_path": "data/raw/campus_guide.md",
+                    "file_name": "campus_guide.md",
+                    "document_kind": "guide",
+                },
+                score=0.87,
+            ),
         ]
     )
     tool_adapter = KnowledgeRetrievalTool(retriever_builder=lambda: retriever)
@@ -65,8 +77,22 @@ def test_knowledge_retrieval_tool_returns_content_and_artifact() -> None:
     assert retriever.questions == ["图书馆借阅区什么时候关门？"]
     assert content.startswith("<retrieved_context>")
     assert long_text in content
-    assert len(artifact) == 1
-    assert artifact[0].metadata["file_name"] == "campus_guide.md"
+    assert follow_up_text in content
+    assert content.count("file_name: campus_guide.md") == 1
+    assert content.count("source_path: data/raw/campus_guide.md") == 1
+    assert "published_at" not in content
+    assert "origin_source_path" not in content
+    assert len(artifact) == 2
+    assert artifact[0].metadata == {
+        "source_path": "data/raw/campus_guide.md",
+        "file_name": "campus_guide.md",
+        "score": 0.91,
+    }
+    assert artifact[1].metadata == {
+        "source_path": "data/raw/campus_guide.md",
+        "file_name": "campus_guide.md",
+        "score": 0.87,
+    }
     assert artifact[0].page_content == long_text
 
 

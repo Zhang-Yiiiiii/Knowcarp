@@ -13,6 +13,7 @@ from app.config import settings
 from app.rag.retriever import build_retriever
 from app.rag.source_nodes import get_source_node_metadata, get_source_node_text
 from app.utils.text_utils import format_retrieved_context
+from app.utils.text_utils import whitelist_retrieved_metadata
 
 
 class KnowledgeRetrievalToolInput(BaseModel):
@@ -71,7 +72,7 @@ class KnowledgeRetrievalTool:
     def _to_document(self, source_node: Any) -> Document:
         """Normalize one retrieved node into a LangChain document artifact."""
 
-        metadata = get_source_node_metadata(source_node)
+        metadata = whitelist_retrieved_metadata(get_source_node_metadata(source_node))
         score = getattr(source_node, "score", None)
         if score is not None:
             metadata["score"] = score
