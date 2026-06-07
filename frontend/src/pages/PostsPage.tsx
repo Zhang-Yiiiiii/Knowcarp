@@ -1,4 +1,4 @@
-// 帖子板块：左侧展示后端推荐信息流，右侧预留推荐关注占位。
+// 帖子板块：展示后端推荐信息流。
 
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
@@ -379,17 +379,6 @@ export function PostsPage() {
           />
         </section>
 
-        <aside className="posts-side-stack" aria-label="推荐关注">
-          <section className="hot-panel" aria-labelledby="follow-recommendation-title">
-            <div className="hot-panel-heading">
-              <h2 className="hot-panel-title" id="follow-recommendation-title">
-                推荐关注
-              </h2>
-              <span className="hot-panel-badge">即将上线</span>
-            </div>
-            <FollowRecommendationPlaceholder />
-          </section>
-        </aside>
       </div>
 
       {activeModal?.type === 'publish' ? (
@@ -963,10 +952,3 @@ function stableIndex(value: string, size: number): number {
   return size > 0 ? total % size : 0
 }
 
-function FollowRecommendationPlaceholder() {
-  return (
-    <p className="hot-status">
-      推荐关注功能暂未开放。
-    </p>
-  )
-}

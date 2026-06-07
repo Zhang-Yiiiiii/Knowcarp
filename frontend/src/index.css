@@ -1452,15 +1452,23 @@ button {
   padding-right: 4px;
 }
 
+.posts-page-header {
+  max-width: 720px;
+  width: 100%;
+  margin-right: auto;
+  margin-left: auto;
+}
+
 .posts-page-header .primary-button {
   flex-shrink: 0;
 }
 
 .posts-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(286px, 328px);
+  grid-template-columns: 1fr;
   gap: 18px;
   align-items: start;
+  justify-items: center;
 }
 
 .posts-feed-panel,
@@ -1472,6 +1480,8 @@ button {
 }
 
 .posts-feed-panel {
+  max-width: 720px;
+  width: 100%;
   padding: 18px;
 }
 
@@ -2358,11 +2368,6 @@ button {
   margin: 0;
 }
 
-.posts-side-stack {
-  position: sticky;
-  top: 18px;
-}
-
 .hot-panel {
   padding: 18px;
 }
@@ -2706,13 +2711,6 @@ button {
 }
 
 @media (max-width: 960px) {
-  .posts-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .posts-side-stack {
-    position: static;
-  }
 }
 
 @media (max-width: 680px) {

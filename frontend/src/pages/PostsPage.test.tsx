@@ -460,7 +460,7 @@ describe('PostsPage', () => {
     expect(await screen.findByText('暂无推荐帖子')).toBeInTheDocument()
   })
 
-  it('推荐接口失败时仍显示推荐关注占位', async () => {
+  it('推荐接口失败时显示错误提示', async () => {
     vi.stubGlobal(
       'fetch',
       fakeFetchByPath({
@@ -479,12 +479,9 @@ describe('PostsPage', () => {
     )
     expect(screen.queryByText('当前为演示推荐数据')).not.toBeInTheDocument()
     expect(screen.queryByText('校园跑腿和打印材料怎么更省时间？')).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '推荐关注' })).toBeInTheDocument()
-    expect(screen.getByText('即将上线')).toBeInTheDocument()
-    expect(screen.getByText('推荐关注功能暂未开放。')).toBeInTheDocument()
   })
 
-  it('展示推荐关注静态占位且不请求热搜接口', async () => {
+  it('推荐模式下空列表展示空态提示且不请求热搜接口', async () => {
     const fetchMock = fakeFetchByPath({
       '/reco/recommendations': { items: [] },
     })
@@ -492,9 +489,6 @@ describe('PostsPage', () => {
 
     renderPostsPage()
 
-    expect(screen.getByRole('heading', { name: '推荐关注' })).toBeInTheDocument()
-    expect(screen.getByText('即将上线')).toBeInTheDocument()
-    expect(screen.getByText('推荐关注功能暂未开放。')).toBeInTheDocument()
     expect(await screen.findByText('暂无推荐帖子')).toBeInTheDocument()
     expect(screen.queryByText('热搜加载中...')).not.toBeInTheDocument()
     expect(screen.queryByText('热搜排行榜')).not.toBeInTheDocument()
