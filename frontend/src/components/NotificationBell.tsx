@@ -153,7 +153,7 @@ export function NotificationBell() {
               type="button"
               onClick={() => {
                 setIsOpen(false)
-                navigate('/settings/notification')
+                navigate('/settings')
               }}
             >
               设置

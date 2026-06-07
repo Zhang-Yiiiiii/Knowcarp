@@ -1,19 +1,18 @@
 // 设置板块：后端地址、主题、用户标识等本地配置（一期无登录）。
 
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { fetchHealth } from '../api/chatApi'
 import { ApiError } from '../api/client'
 import { CheckIcon } from '../components/icons'
 import { normalizeApiBaseUrl } from '../features/settings/settingsStore'
 import { useSettings } from '../features/settings/useSettings'
 import { ACCENT_THEMES } from '../features/settings/types'
+import { markAllRead } from '../features/notifications/notificationStore'
 
 type ConnectionState = 'idle' | 'testing' | 'ok' | 'fail'
 
 export function SettingsPage() {
   const { settings, updateSettings } = useSettings()
-  const navigate = useNavigate()
   const [draftBaseUrl, setDraftBaseUrl] = useState(settings.apiBaseUrl)
   const [syncedBaseUrl, setSyncedBaseUrl] = useState(settings.apiBaseUrl)
   const [connection, setConnection] = useState<ConnectionState>('idle')
@@ -39,6 +38,25 @@ export function SettingsPage() {
     updateSettings({ apiBaseUrl: normalizedDraft })
     setConnection('idle')
     setConnectionMessage('')
+  }
+
+  /** 通知设置 key 到后端通知类型的映射。 */
+  const SETTING_TO_NOTIF_TYPE: Record<string, string> = {
+    notifyLikeEnabled: 'like',
+    notifyCollectEnabled: 'collect',
+    notifyCommentEnabled: 'comment',
+  }
+
+  /** 切换通知开关，从关闭变为开启时标记该类通知全部已读。 */
+  function handleToggle(
+    key: 'notifyLikeEnabled' | 'notifyCollectEnabled' | 'notifyCommentEnabled',
+  ) {
+    const wasEnabled = settings[key]
+    updateSettings({ [key]: !wasEnabled })
+    if (!wasEnabled) {
+      const notifType = SETTING_TO_NOTIF_TYPE[key]
+      markAllRead(settings.apiBaseUrl, notifType)
+    }
   }
 
   const testConnection = async () => {
@@ -114,7 +132,7 @@ export function SettingsPage() {
       <div className="settings-card">
         <h2 className="settings-section-title">聊天</h2>
 
-        <div className="settings-field settings-field--row">
+        <div className="settings-field settings-field--row" style={{ paddingBlock: 7 }}>
           <div>
             <span className="settings-label">聊天流式输出</span>
             <p className="settings-hint">
@@ -197,7 +215,7 @@ export function SettingsPage() {
           </div>
         </div>
 
-        <div className="settings-field settings-field--row">
+        <div className="settings-field settings-field--row" style={{ paddingBlock: 7 }}>
           <div>
             <span className="settings-label">自动朗读回答</span>
             <p className="settings-hint">
@@ -251,7 +269,7 @@ export function SettingsPage() {
           </div>
         </div>
 
-        <div className="settings-field settings-field--row">
+        <div className="settings-field settings-field--row" style={{ paddingBlock: 7 }}>
           <span className="settings-label">深色模式</span>
           <button
             className="switch"
@@ -273,24 +291,62 @@ export function SettingsPage() {
 
       <div className="settings-card">
         <h2 className="settings-section-title">通知</h2>
-        <div className="settings-field settings-field--row">
+
+        <div className="settings-field settings-field--row" style={{ paddingBlock: 7 }}>
           <div>
-            <span className="settings-label">消息通知</span>
-            <p className="settings-hint">管理点赞、收藏、评论等通知偏好</p>
+            <span className="settings-label">点赞通知</span>
           </div>
           <button
-            className="ghost-button"
+            className="switch"
             type="button"
-            onClick={() => navigate('/settings/notification')}
+            role="switch"
+            aria-label="点赞通知"
+            aria-checked={settings.notifyLikeEnabled}
+            data-checked={settings.notifyLikeEnabled}
+            onClick={() => handleToggle('notifyLikeEnabled')}
           >
-            前往设置
+            <span className="switch-knob" />
+          </button>
+        </div>
+
+        <div className="settings-field settings-field--row" style={{ paddingBlock: 7 }}>
+          <div>
+            <span className="settings-label">收藏通知</span>
+          </div>
+          <button
+            className="switch"
+            type="button"
+            role="switch"
+            aria-label="收藏通知"
+            aria-checked={settings.notifyCollectEnabled}
+            data-checked={settings.notifyCollectEnabled}
+            onClick={() => handleToggle('notifyCollectEnabled')}
+          >
+            <span className="switch-knob" />
+          </button>
+        </div>
+
+        <div className="settings-field settings-field--row" style={{ paddingBlock: 7 }}>
+          <div>
+            <span className="settings-label">评论通知</span>
+          </div>
+          <button
+            className="switch"
+            type="button"
+            role="switch"
+            aria-label="评论通知"
+            aria-checked={settings.notifyCommentEnabled}
+            data-checked={settings.notifyCommentEnabled}
+            onClick={() => handleToggle('notifyCommentEnabled')}
+          >
+            <span className="switch-knob" />
           </button>
         </div>
       </div>
 
       <div className="settings-card">
         <h2 className="settings-section-title">账户</h2>
-        <div className="settings-field settings-field--row">
+        <div className="settings-field settings-field--row" style={{ paddingBlock: 7 }}>
           <span className="settings-label">用户标识</span>
           <code className="settings-value">{settings.userId}</code>
         </div>
