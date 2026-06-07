@@ -7,6 +7,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { readFileSync } from 'node:fs'
 import { SETTINGS_STORAGE_KEY, resetSettingsStore } from '../features/settings/settingsStore'
 import { PostsPage } from './PostsPage'
+import { ToastProvider } from '../components/toast'
 import * as clipboard from '../utils/clipboard'
 
 // Mock useAuth — authenticated user for write operation tests
@@ -76,12 +77,14 @@ function LocationProbe() {
 
 function renderPostsPage() {
   return render(
-    <MemoryRouter initialEntries={['/posts']}>
-      <Routes>
-        <Route path="/posts" element={<PostsPage />} />
-        <Route path="/chat" element={<LocationProbe />} />
-      </Routes>
-    </MemoryRouter>,
+    <ToastProvider>
+      <MemoryRouter initialEntries={['/posts']}>
+        <Routes>
+          <Route path="/posts" element={<PostsPage />} />
+          <Route path="/chat" element={<LocationProbe />} />
+        </Routes>
+      </MemoryRouter>
+    </ToastProvider>,
   )
 }
 
@@ -312,7 +315,7 @@ describe('PostsPage', () => {
     expect(summaryBlock).toContain('white-space: pre-wrap')
   })
 
-  it('只有自己发布的帖子显示删除入口，确认后从列表移除', async () => {
+  it('只有自己发布的帖子显示删除入口，点击后直接从列表移除', async () => {
     useFixedUserId()
     vi.stubGlobal(
       'fetch',
@@ -363,8 +366,6 @@ describe('PostsPage', () => {
 
     await user.click(within(mine).getByRole('button', { name: '更多操作：我发布的帖子' }))
     await user.click(screen.getByRole('menuitem', { name: '删除帖子' }))
-    const confirmDialog = screen.getByRole('dialog', { name: '确认删除帖子' })
-    await user.click(within(confirmDialog).getByRole('button', { name: '确认删除' }))
 
     await waitFor(() => {
       expect(screen.queryByText('我发布的帖子')).not.toBeInTheDocument()
@@ -1420,11 +1421,13 @@ describe('PostsPage', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     render(
-      <MemoryRouter initialEntries={['/posts?highlight=post-hl']}>
-        <Routes>
-          <Route path="/posts" element={<PostsPage />} />
-        </Routes>
-      </MemoryRouter>,
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/posts?highlight=post-hl']}>
+          <Routes>
+            <Route path="/posts" element={<PostsPage />} />
+          </Routes>
+        </MemoryRouter>
+      </ToastProvider>,
     )
 
     const article = await screen.findByRole('article', {

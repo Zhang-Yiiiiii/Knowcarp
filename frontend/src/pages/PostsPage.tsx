@@ -12,10 +12,10 @@ import { createPost, deletePost, fetchCollectedPosts, fetchLikedPosts, trackPost
 import type { PostDetailResponse, RecommendationItem, RecommendationResponse } from '../api/types'
 import { PostActions } from '../features/posts/PostActions'
 import { PostComments } from '../features/posts/PostComments'
-import { PostModal } from '../features/posts/PostModal'
 import type { PostViewModel } from '../features/posts/types'
 import { useAuth } from '../features/auth/useAuth'
 import { useSettings } from '../features/settings/useSettings'
+import { useToast } from '../components/toast'
 
 const RECOMMENDATION_LIMIT = 10
 const RECOMMENDATION_SCENE = 'feed'
@@ -94,6 +94,7 @@ type RecommendationState =
 export function PostsPage() {
   const { settings } = useSettings()
   const { userId: authUserId, isAuthenticated } = useAuth()
+  const { toast } = useToast()
   const navigate = useNavigate()
   // 已登录用户用真实 ID，未登录访客用本地生成的 visitor ID
   const effectiveUserId = isAuthenticated && authUserId != null
@@ -124,7 +125,6 @@ export function PostsPage() {
   })
   const [activeModal, setActiveModal] = useState<{ type: 'publish' } | null>(null)
   const [openMenuPostId, setOpenMenuPostId] = useState<string | null>(null)
-  const [deleteTarget, setDeleteTarget] = useState<RecommendationDisplayItem | null>(null)
   const [expandedCommentPostId, setExpandedCommentPostId] = useState<string | null>(null)
   const [expandedBodyPostId, setExpandedBodyPostId] = useState<string | null>(null)
 
@@ -153,6 +153,16 @@ export function PostsPage() {
     setExpandedBodyPostId((current) => (current === postId ? null : current))
     setExpandedCommentPostId((current) => (current === postId ? null : current))
     setOpenMenuPostId((current) => (current === postId ? null : current))
+  }
+
+  const handleDeletePost = async (item: RecommendationDisplayItem) => {
+    setOpenMenuPostId(null)
+    try {
+      await deletePost(settings.apiBaseUrl, item.post_id)
+      removeDeletedPost(item.post_id)
+    } catch (err: unknown) {
+      toast('error', err instanceof ApiError ? err.message : '删除失败，请稍后重试。')
+    }
   }
 
   useEffect(() => {
@@ -360,10 +370,7 @@ export function PostsPage() {
             onTogglePostMenu={(postId) =>
               setOpenMenuPostId((current) => (current === postId ? null : postId))
             }
-            onRequestDelete={(item) => {
-              setDeleteTarget(item)
-              setOpenMenuPostId(null)
-            }}
+            onRequestDelete={handleDeletePost}
           />
         </section>
 
@@ -387,17 +394,6 @@ export function PostsPage() {
           onPublished={(post) => {
             addPublishedPost(post)
             setActiveModal(null)
-          }}
-        />
-      ) : null}
-      {deleteTarget ? (
-        <DeletePostDialog
-          apiBaseUrl={settings.apiBaseUrl}
-          item={deleteTarget}
-          onClose={() => setDeleteTarget(null)}
-          onDeleted={(postId) => {
-            removeDeletedPost(postId)
-            setDeleteTarget(null)
           }}
         />
       ) : null}
@@ -746,57 +742,6 @@ function PublishPostPanel({
         </form>
       </section>
     </div>
-  )
-}
-
-function DeletePostDialog({
-  apiBaseUrl,
-  item,
-  onClose,
-  onDeleted,
-}: {
-  apiBaseUrl: string
-  item: RecommendationDisplayItem
-  onClose: () => void
-  onDeleted: (postId: string) => void
-}) {
-  const [status, setStatus] = useState<'idle' | 'submitting'>('idle')
-  const [error, setError] = useState<string | null>(null)
-
-  const confirmDelete = async () => {
-    setStatus('submitting')
-    setError(null)
-    try {
-      await deletePost(apiBaseUrl, item.post_id)
-      onDeleted(item.post_id)
-    } catch (err: unknown) {
-      setError(err instanceof ApiError ? err.message : '删除失败，请稍后重试。')
-      setStatus('idle')
-    }
-  }
-
-  return (
-    <PostModal title="确认删除帖子" onClose={onClose}>
-      <p className="post-delete-copy">删除后，这条帖子及其评论、点赞会从信息流移除。</p>
-      {error ? (
-        <p className="post-comments-status post-comments-status--error" role="alert">
-          {error}
-        </p>
-      ) : null}
-      <div className="post-delete-actions">
-        <button className="secondary-button" onClick={onClose} type="button">
-          取消
-        </button>
-        <button
-          className="danger-button"
-          disabled={status === 'submitting'}
-          onClick={confirmDelete}
-          type="button"
-        >
-          {status === 'submitting' ? '删除中...' : '确认删除'}
-        </button>
-      </div>
-    </PostModal>
   )
 }
 
