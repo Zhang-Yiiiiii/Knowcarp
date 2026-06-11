@@ -90,6 +90,44 @@ def list_liked_posts(
     )
 
 
+@router.get("/posts/mine", response_model=RecommendationResponse)
+def list_my_posts(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    current_user: UserRow = Depends(get_current_user),
+    store: PostStore = Depends(get_post_store),
+    review_store=Depends(get_post_review_store),
+) -> RecommendationResponse:
+    """返回当前用户自己发布的帖子列表（需认证，按创建时间倒序）。"""
+    offset = (page - 1) * page_size
+    posts = store.list_user_posts(
+        user_id=current_user.id, limit=page_size, offset=offset
+    )
+    ingested = review_store.which_posts_ingested([p.post_id for p in posts])
+    return RecommendationResponse(
+        items=[
+            RecoItemModel(
+                post_id=post.post_id,
+                title=post.title,
+                board=post.board,
+                reco_score=0.0,
+                reason="我的发布",
+                content=post.content,
+                author_name=post.author_name,
+                author_user_id=post.author_user_id,
+                like_count=post.like_count,
+                comment_count=post.comment_count,
+                collect_count=post.collect_count,
+                liked_by_me=post.liked_by_me,
+                collected_by_me=post.collected_by_me,
+                created_at=post.created_at,
+                ingested=post.post_id in ingested,
+            )
+            for post in posts
+        ]
+    )
+
+
 @router.get("/posts/{post_id}", response_model=PostDetailResponse)
 def get_post_detail(
     post_id: str,

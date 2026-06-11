@@ -5,10 +5,10 @@ import type { FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { fetchRecommendations, type RecommendationSort } from '../api/chatApi'
 
-/** 帖子信息流过滤模式：推荐排序 + 已赞/已收藏过滤。 */
-type PostFilterMode = RecommendationSort | 'liked' | 'collected'
+/** 帖子信息流过滤模式：推荐排序 + 已赞/已收藏/我的发布过滤。 */
+type PostFilterMode = RecommendationSort | 'liked' | 'collected' | 'mine'
 import { ApiError } from '../api/client'
-import { createPost, deletePost, fetchCollectedPosts, fetchLikedPosts, trackPostEvents } from '../api/postsApi'
+import { createPost, deletePost, fetchCollectedPosts, fetchLikedPosts, fetchMyPosts, trackPostEvents } from '../api/postsApi'
 import type { PostDetailResponse, RecommendationItem, RecommendationResponse } from '../api/types'
 import { PostActions } from '../features/posts/PostActions'
 import { PostComments } from '../features/posts/PostComments'
@@ -25,6 +25,7 @@ const POST_FILTER_EMPTY_TEXT: Record<PostFilterMode, string> = {
   latest: '暂无最新帖子',
   liked: '暂无已赞帖子',
   collected: '暂无已收藏帖子',
+  mine: '暂无已发布帖子',
 }
 
 const POST_FILTER_LOADING_TEXT: Record<PostFilterMode, string> = {
@@ -33,6 +34,7 @@ const POST_FILTER_LOADING_TEXT: Record<PostFilterMode, string> = {
   latest: '最新加载中...',
   liked: '已赞加载中...',
   collected: '已收藏加载中...',
+  mine: '我的发布加载中...',
 }
 const POST_TITLE_LIMIT = 40
 const POST_CONTENT_LIMIT = 1500
@@ -180,13 +182,15 @@ export function PostsPage() {
         ? fetchLikedPosts(baseUrl)
         : sort === 'collected'
           ? fetchCollectedPosts(baseUrl)
-          : fetchRecommendations(baseUrl, {
-              userId,
-              limit: RECOMMENDATION_LIMIT,
-              scene: RECOMMENDATION_SCENE,
-              sort,
-              disableConsumedFilter: sort === 'recommended',
-            })
+          : sort === 'mine'
+            ? fetchMyPosts(baseUrl)
+            : fetchRecommendations(baseUrl, {
+                userId,
+                limit: RECOMMENDATION_LIMIT,
+                scene: RECOMMENDATION_SCENE,
+                sort,
+                disableConsumedFilter: sort === 'recommended',
+              })
 
     fetchPromise
       .then((response) => {
@@ -310,6 +314,15 @@ export function PostsPage() {
                     type="button"
                   >
                     收藏
+                  </button>
+                  <button
+                    aria-selected={recommendationSort === 'mine'}
+                    className={`posts-tab${recommendationSort === 'mine' ? ' posts-tab--active' : ''}`}
+                    onClick={() => setRecommendationSort('mine')}
+                    role="tab"
+                    type="button"
+                  >
+                    我的
                   </button>
                 </>
               ) : null}

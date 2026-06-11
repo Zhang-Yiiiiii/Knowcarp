@@ -198,6 +198,46 @@ class PostStore:
             ).fetchall()
         return [(self._row_to_post(row), int(row["hot_score"])) for row in rows]
 
+    def list_user_posts(
+        self, *, user_id: int, limit: int = 20, offset: int = 0
+    ) -> list[PostRecord]:
+        """返回当前用户自己发布的帖子（按创建时间倒序，仅已发布状态）。"""
+
+        self._ensure_schema()
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT posts.post_id, posts.board, posts.title, posts.content,
+                       posts.author_name, posts.author_user_id,
+                       posts.created_at, posts.like_count, posts.collect_count,
+                       (
+                           SELECT COUNT(*)
+                           FROM post_comments AS comments
+                           WHERE comments.post_id = posts.post_id
+                       ) AS comment_count,
+                       CASE
+                           WHEN likes.user_id IS NOT NULL THEN 1
+                           ELSE 0
+                       END AS liked_by_me,
+                       CASE
+                           WHEN collects.user_id IS NOT NULL THEN 1
+                           ELSE 0
+                       END AS collected_by_me
+                FROM posts
+                LEFT JOIN post_likes AS likes
+                    ON likes.post_id = posts.post_id
+                   AND likes.user_id = ?
+                LEFT JOIN user_collect AS collects
+                    ON collects.post_id = posts.post_id
+                   AND collects.user_id = ?
+                WHERE posts.user_id = ? AND posts.status = 'published'
+                ORDER BY posts.created_at DESC
+                LIMIT ? OFFSET ?
+                """,
+                (user_id, user_id, user_id, limit, offset),
+            ).fetchall()
+        return [self._row_to_post(row) for row in rows]
+
     def list_liked_posts(
         self, *, user_id: int, limit: int = 20, offset: int = 0
     ) -> list[PostRecord]:

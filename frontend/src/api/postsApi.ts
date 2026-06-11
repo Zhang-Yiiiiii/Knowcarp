@@ -209,3 +209,20 @@ export async function fetchCollectedPosts(
     { method: 'GET', ...authInit() },
   )
 }
+
+/** 获取当前用户自己发布的帖子列表（需认证，按创建时间倒序）。 */
+export async function fetchMyPosts(
+  baseUrl: string,
+  page = 1,
+  pageSize = 20,
+): Promise<RecommendationResponse> {
+  const params = new URLSearchParams({
+    page: String(page),
+    page_size: String(pageSize),
+  })
+  return apiFetch<RecommendationResponse>(
+    baseUrl,
+    `/posts/mine?${params.toString()}`,
+    { method: 'GET', ...authInit() },
+  )
+}
