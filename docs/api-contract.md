@@ -477,7 +477,7 @@ data: {"detail":"错误信息"}
 当 `sort=hot` 时，接口直接读取帖子库并按 `like_count * 3 + read_count * 2 + comment_count * 4 + collect_count * 5` 返回全局热门帖子，推荐理由统一为”热门互动”。其中 `read_count` 来自 `POST /posts/events` 记录的 `read` 行为，`comment_count` 使用评论表实时派生；`disable_consumed_filter` 不影响热门排序。
 当 `sort=latest` 时，接口直接读取帖子库并按 `created_at DESC, like_count DESC, post_id ASC` 返回，推荐理由统一为“最新发布”。
 `comment_count` 使用评论表实时派生，口径为主评论 + 一层回复总数，必须与展开评论区可见条目数量一致。
-推荐会消费帖子行为埋点：`read`、`comment_open`、`like` 默认会作为已消费帖子过滤，并在向量召回可用时把对应帖子文本并入用户兴趣；`impression` 只记录曝光，不过滤。`disable_consumed_filter=true` 只关闭已消费结果过滤，不关闭去重、板块配额或用户兴趣画像。
+推荐会消费帖子行为埋点：`read`、`comment_open`、`like` 默认会作为已消费帖子过滤，并在向量召回可用时把对应帖子文本并入用户兴趣；`impression` 只记录曝光，不过滤。`disable_consumed_filter=true` 只关闭已消费结果过滤，不关闭去重、板块配额或用户兴趣画像。**推荐 tab 会自动排除当前用户自己发布的帖子**。
 用户发布或删除帖子成功后，后端会清空在线推荐流水线缓存；下一次 `recommended` 请求会重新读取帖子库，因此新帖和删除结果会同步进入推荐流。
 
 响应体：
@@ -550,6 +550,10 @@ data: {"detail":"错误信息"}
 `GET /posts/liked?page=1&page_size=20`（需认证：`Authorization: Bearer <token>`）
 
 返回当前用户点赞过的帖子列表，按点赞时间倒序。响应体与推荐信息流一致（`RecommendationResponse`），每项 `liked_by_me` 恒为 `true`，`reason` 统一为 `"已赞"`。支持分页参数 `page`（默认 `1`）和 `page_size`（默认 `20`，上限 `100`）。
+
+`GET /posts/mine?page=1&page_size=20`（需认证：`Authorization: Bearer <token>`）
+
+返回当前用户自己发布的帖子列表（仅 `status='published'`），按发布时间倒序。响应体与推荐信息流一致（`RecommendationResponse`），每项 `reason` 统一为 `"我的发布"`，`reco_score` 为 `0.0`。支持分页参数 `page`（默认 `1`）和 `page_size`（默认 `20`，上限 `100`）。每项额外包含 `ingested` 布尔字段表示该帖是否已被审核入库。
 
 `GET /posts/{post_id}/comments?user_id=frontend-demo-user&sort=default`
 

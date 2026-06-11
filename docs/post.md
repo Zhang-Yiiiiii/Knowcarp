@@ -11,7 +11,7 @@
 | 位置 | 职责 |
 | --- | --- |
 | `backend/app/api/endpoints/recommendations.py` | 暴露 `GET /reco/recommendations`，返回帖子信息流。 |
-| `backend/app/api/endpoints/posts.py` | 暴露帖子发布、单帖详情、作者删除、已赞帖子列表、帖子点赞、评论、回复、评论点赞和行为埋点接口。 |
+| `backend/app/api/endpoints/posts.py` | 暴露帖子发布、单帖详情、作者删除、已赞/我的发布帖子列表、帖子点赞、评论、回复、评论点赞和行为埋点接口。 |
 | `backend/app/api/endpoints/collect.py` | 暴露帖子收藏、取消收藏、收藏列表和收藏状态查询四个认证端点。 |
 | `backend/app/persistence/post_store.py` | SQLite 持久化层，管理帖子、作者用户标识、点赞、评论、行为埋点，并从种子文件读取本地演示数据。 |
 | `backend/app/persistence/collect_store.py` | 收藏持久层：`user_collect` 表管理、收藏状态查询、分页列表和帖子 `collect_count` 计数同步。 |
@@ -20,20 +20,34 @@
 | `backend/app/reco/pipeline.py` | 推荐流水线：多路召回、加权排序、重排过滤、生成推荐理由。 |
 | `frontend/src/api/chatApi.ts` | `fetchRecommendations` 封装推荐信息流请求。 |
 | `frontend/src/api/postsApi.ts` | 封装帖子发布、删除、点赞、收藏、已赞/收藏帖子查询、评论读取、评论发布和评论点赞请求。 |
-| `frontend/src/pages/PostsPage.tsx` | 帖子页主界面，加载推荐流并管理发布子界面、作者删除、正文和评论展开状态。 |
+| `frontend/src/pages/PostsPage.tsx` | 帖子页主界面，加载推荐/热门/最新/已赞/已收藏/我的发布流，支持发布、删除、正文和评论展开，帖子卡片展示板块标签。 |
 | `frontend/src/features/posts/` | 帖子操作栏、评论区和占位弹窗组件。 |
 | `backend/app/persistence/notification_store.py` | 通知持久层：建表自愈、创建通知、查询列表、已读标记和 24h 同类型去重。 |
 | `backend/app/api/endpoints/notifications.py` | 暴露通知列表、未读计数、单条已读和全部已读四个认证端点。 |
 | `frontend/src/api/notificationsApi.ts` | 封装通知 API 请求，显式接收 token 参数。 |
 | `frontend/src/components/NotificationBell.tsx` | 顶部导航栏通知铃铛组件，展示未读徽章和下拉列表。 |
 | `frontend/src/pages/NotificationPage.tsx` | 通知列表页，支持类型筛选、标记已读和跳转帖子。 |
-| `frontend/src/pages/NotificationSettingsPage.tsx` | 通知偏好设置页，支持按类型开关控制通知推送。 |
+| `frontend/src/pages/SettingsPage.tsx` | 设置页内置通知类型开关（点赞/收藏/评论）。 |
 | `frontend/src/features/notifications/` | 通知状态管理（notificationStore、useNotifications）和类型定义。 |
 | `tests/test_posts_api.py` | 后端帖子接口和持久化行为测试。 |
 | `tests/test_reco_api.py` | 推荐接口契约和在线流水线接入测试。 |
 | `frontend/src/api/postsApi.test.ts` | 前端帖子 API 封装测试。 |
 
 ## 后端接口
+
+各 Tab 对应的接口与分页参数一览：
+
+| Tab | 接口 | 默认条数 | 单次最大条数 | 分页方式 |
+| --- | --- | --- | --- | --- |
+| 推荐 | `GET /reco/recommendations?sort=recommended` | `limit=10` | `50` | 一次性，不翻页 |
+| 热门 | `GET /reco/recommendations?sort=hot` | `limit=10` | `50` | 一次性，不翻页 |
+| 最新 | `GET /reco/recommendations?sort=latest` | `limit=10` | `50` | 一次性，不翻页 |
+| 已赞 | `GET /posts/liked` | `page_size=20` | `100` | `page` + `page_size` 翻页 |
+| 已收藏 | `GET /collect/collections` | `page_size=20` | `100` | `page` + `page_size` 翻页 |
+| 我的 | `GET /posts/mine` | `page_size=20` | `100` | `page` + `page_size` 翻页 |
+
+> **推荐/热门/最新**：使用 `limit` 控制返回数量，一次性加载，前端不提供翻页。
+> **已赞/已收藏/我的**：使用 `page`（页号，从 1 开始）+ `page_size`（每页条数，最大 100）分页。总页数取决于用户实际拥有的帖子/点赞/收藏数量，没有固定上限——例如有 300 条已赞、每页 20 条，则可翻 15 页。
 
 ### 推荐信息流
 
@@ -45,7 +59,7 @@
 - `sort` 默认 `recommended`；`recommended` 调用 `RecommendationPipeline.recommend()` 得到推荐 ID、标题、板块、分数和理由，再用 `PostStore.get_post()` 补齐正文、作者、点赞数、评论数、当前用户点赞状态和发布时间。
 - `sort=hot` 直接调用 `PostStore.list_hot_posts()`，按 `like_count * 3 + read_count * 2 + comment_count * 4 + collect_count * 5` 返回全局热门帖子，推荐理由为”热门互动”；`read_count` 来自 `post_events` 中的 `read` 行为，`comment_count` 使用评论表实时派生。
 - `sort=latest` 直接调用 `PostStore.list_posts()`，按 `created_at DESC, like_count DESC, post_id ASC` 返回真实帖子库中的最新帖子，推荐理由为“最新发布”。
-- `disable_consumed_filter` 默认 `false`；仅用于本地开发调试推荐效果，设为 `true` 时 `recommended` 流不再过滤 `read`、`comment_open`、`like` 标记过的已消费帖子。该参数不影响 `sort=hot` 和 `sort=latest`。
+- `disable_consumed_filter` 默认 `false`；仅用于本地开发调试推荐效果，设为 `true` 时 `recommended` 流不再过滤 `read`、`comment_open`、`like` 标记过的已消费帖子。该参数不影响 `sort=hot` 和 `sort=latest`。前端推荐 tab 始终传 `disable_consumed_filter=true`（不再提供 UI 开关），推荐流已消费过滤固定关闭。
 - 用户发布或删除帖子成功后，后端会清空在线推荐流水线缓存；下一次 `recommended` 请求会重新读取帖子库，因此新帖和删除结果会同步进入推荐流。
 
 返回字段由 `RecommendationResponse` / `RecoItemModel` 定义：
@@ -96,7 +110,7 @@
 - 未找到帖子时返回 `404`，错误信息为“帖子不存在。”。
 - 非作者删除时返回 `403`，错误信息为“只能删除自己发布的帖子。”。
 - 删除采用物理删除；`post_likes`、`post_comments`、`post_comment_likes` 和 `post_events` 通过外键级联清理。
-- 前端只对 `author_user_id === settings.userId` 的帖子展示“我发布的”和删除菜单，但后端仍是权限最终校验点。
+- 前端只对自己的帖子展示删除菜单按钮，后端仍是权限最终校验点。
 
 ### 帖子点赞
 
@@ -119,6 +133,16 @@
 - 响应体与推荐信息流一致（`RecommendationResponse`），每项 `liked_by_me` 恒为 `true`，`collected_by_me` 通过 LEFT JOIN `user_collect` 实时派生。
 - `reason` 统一为 `"已赞"`，`reco_score` 为 `0.0`。
 - 后端通过 `PostStore.list_liked_posts()` 查询，复用 `_row_to_post()` 行转换逻辑。
+
+### 我的发布
+
+`GET /posts/mine?page=1&page_size=20` — 查看自己发布的帖子（需 JWT 认证，分页）
+
+- 按 `posts.created_at` 倒序返回当前用户自己发布的帖子（仅 `status='published'`）。
+- 响应体与推荐信息流一致（`RecommendationResponse`），每项 `reason` 统一为 `"我的发布"`，`reco_score` 为 `0.0`。
+- `liked_by_me`、`collected_by_me` 和 `ingested`（是否已入库）字段实时派生。
+- 后端通过 `PostStore.list_user_posts()` 查询，复用 `_row_to_post()` 行转换逻辑。
+- 前端通过独立的"我的"tab调用 `fetchMyPosts()`。
 
 ### 帖子收藏
 
@@ -263,7 +287,7 @@
 
 种子文件要求包含两个顶层数组：
 
-- `posts`：每条帖子包含 `post_id`、`board`、`title`、`content`、`author_name`、`created_at`、`like_count`、`comment_count`。
+- `posts`：每条帖子包含 `post_id`、`board`、`title`、`content`、`author_name`、`created_at`、`like_count`、`comment_count`、`user_id`（可选，null 或正整数，用于关联种子数据到真实用户账户）。
 - `comments`：每条评论包含 `comment_id`、`post_id`、`parent_comment_id`、`author_name`、`content`、`created_at`、`like_count`。
 
 如果种子文件缺失、JSON 解析失败或字段结构不合法，首次访问帖子相关功能时会直接抛出明确错误，不再静默使用代码内置兜底数据。
@@ -280,7 +304,7 @@
 种子规则：
 
 - 以 `post_id` 判断是否为同一条示例帖；标题变化也会被视为同一 `post_id` 的字段更新。
-- 同一 `post_id` 已存在时，会比较 `board`、`title`、`content`、`author_name`、`created_at`、`like_count`、`comment_count`，任一字段变化都会用种子文件刷新帖子基础数据。
+- 同一 `post_id` 已存在时，会比较 `board`、`title`、`content`、`author_name`、`created_at`、`like_count`、`comment_count`、`user_id`，任一字段变化都会用种子文件刷新帖子基础数据。
 - 刷新帖子基础数据不会重灌评论、点赞或行为埋点，避免覆盖运行期互动。
 - 演示评论只会为本次新插入的种子帖子写入；如果帖子只是被刷新，不会补写或替换该帖的演示评论。
 - 插入种子评论时会按 `post_id` 和 `parent_comment_id` 建立归属关系，确保默认评论挂到对应种子帖子下。
@@ -300,7 +324,7 @@
 3. 无法构造向量召回时，自动降级到 `OnlinePopularityRecall`。
 4. 总是加入热度 / 新鲜度兜底召回。
 5. `OnlineBehaviorRepository` 从 `post_events` 读取 `read`、`comment_open`、`like` 帖子集合，推荐时过滤这些已消费帖子；`impression` 仅用于曝光记录，不过滤。
-6. 本地调试可在推荐接口传 `disable_consumed_filter=true`，只关闭已消费帖子过滤，仍保留去重、板块配额和 `top_k` 截断。
+6. 推荐流默认对已登录用户排除自己发布的帖子（`author_user_id == user_id` 的帖子不进入推荐结果）。本地调试可在推荐接口传 `disable_consumed_filter=true`，只关闭已消费帖子过滤，仍保留去重、板块配额和 `top_k` 截断。前端推荐 tab 始终传 `disable_consumed_filter=true`（不再提供 UI 开关），已消费过滤固定关闭。
 
 ### 热门排序规则详解
 
@@ -454,21 +478,22 @@ freshness = post.created_at / max_created_at
 
 帖子页入口是 `frontend/src/pages/PostsPage.tsx`：
 
-- 页面加载时调用 `fetchRecommendations(baseUrl, { userId, limit: 10, scene: "feed", sort: "recommended" })`。
-- 点击“热门”帖子 tab 后调用同一接口并传 `sort: "hot"`，由后端按点赞、阅读全文和评论的加权热度倒序返回。
-- 点击“最新”帖子 tab 后调用同一接口并传 `sort: "latest"`，由后端按帖子发布时间倒序返回。
-- 推荐 tab 始终传 `disableConsumedFilter: true`，接口请求带 `disable_consumed_filter=true`，即推荐流不再过滤已读/互动过的帖子。
-- 推荐列表加载成功后批量上报 `impression`；点击“阅读全文”上报 `read`；展开评论区上报 `comment_open`；点赞成功后上报 `like`。
+- 页面加载时调用 `fetchRecommendations(baseUrl, { userId, limit: 10, scene: “feed”, sort: “recommended” })`。
+- 点击”热门”帖子 tab 后调用同一接口并传 `sort: “hot”`，由后端按点赞、阅读全文和评论的加权热度倒序返回。
+- 点击”最新”帖子 tab 后调用同一接口并传 `sort: “latest”`，由后端按帖子发布时间倒序返回。
+- 已登录用户额外展示”赞过””收藏””我的”三个 tab：已赞/已收藏 tab 分别调用 `fetchLikedPosts`/`fetchCollectedPosts`；”我的”tab 调用 `fetchMyPosts`，返回当前用户自己发布的帖子（按发布时间倒序）。
+- 推荐 tab 始终传 `disableConsumedFilter: true`，接口请求带 `disable_consumed_filter=true`，即推荐流不再过滤已读/互动过的帖子。已消费过滤开关的 UI 已移除。
+- 推荐列表加载成功后批量上报 `impression`；点击”阅读全文”上报 `read`；展开评论区上报 `comment_open`；点赞成功后上报 `like`。
 - 请求失败时展示错误提示，不回退到前端假数据。
 - 推荐流状态中保存 `baseUrl` 和 `userId`；当设置页修改后端地址或用户标识时，旧请求结果不会错误覆盖新状态。
-- 卡片头部展示作者和 `created_at` 发布时间，前端按 `Asia/Shanghai` 格式化为年月日时分秒。
+- 卡片头部展示作者、板块标签（通过 `getBoardLabel()` 将板块 key 映射为中文标签如”综合””宿舍”）和 `created_at` 发布时间，前端按 `Asia/Shanghai` 格式化为年月日时分秒。
 - 帖子标题只作为文本展示，不跳转详情页。
-- 帖子正文按用户输入保留换行展示；正文过长（超过54个字符）时先展示预览，点击“阅读全文”只展开当前卡片正文。
+- 帖子正文按用户输入保留换行展示；正文过长（超过 54 个字符）时先展示预览，点击”阅读全文”只展开当前卡片正文。
 - 点击评论后按需加载该帖评论区；评论区支持默认 / 最新排序、发表评论、回复、评论点赞和收起。
 - 点赞、评论数、`liked_by_me` 等用户态会在前端本地状态中按接口返回值同步更新。
 - “发布提问”打开非全屏发布子界面，发布成功后把新帖插入当前信息流顶部。
-- 右侧推荐关注当前是静态占位。
-- 未登录时：点赞按钮点击跳转登录页；发布按钮显示"登录后发布"并跳转登录；评论区可展开查看但输入框禁用并提示"登录后参与讨论"。
+- 帖子区水平居中展示（最大宽度 880px）。
+- 未登录时：点赞按钮点击跳转登录页；发布按钮显示”登录后发布”并跳转登录；评论区可展开查看但输入框禁用并提示”登录后参与讨论”。
 - 顶部导航栏的 `NotificationBell` 铃铛组件在登录后显示未读通知徽章，点击展示最近通知下拉列表。
 
 前端 API 封装：
@@ -476,6 +501,9 @@ freshness = post.created_at / max_created_at
 | 函数 | 接口 |
 | --- | --- |
 | `fetchRecommendations()` | `GET /reco/recommendations` |
+| `fetchLikedPosts()` | `GET /posts/liked` |
+| `fetchMyPosts()` | `GET /posts/mine` |
+| `fetchCollectedPosts()` | `GET /collect/collections` |
 | `setPostLiked()` | `POST / DELETE /posts/{post_id}/like` |
 | `fetchPostComments()` | `GET /posts/{post_id}/comments` |
 | `createPostComment()` | `POST /posts/{post_id}/comments` |
@@ -550,7 +578,7 @@ useNotifications()                    # 从 useAuth 取 token
 - `NotificationBell` 组件从 `useNotifications` 读取 `unreadCount`，显示未读徽章。
 - 点击铃铛展示最近通知下拉列表；点击通知标记已读并跳转到对应帖子。
 - `NotificationPage` 支持按类型筛选（点赞/收藏/评论/系统），分页加载。
-- `NotificationSettingsPage` 支持按通知类型独立开关推送偏好。
+- 通知类型开关（点赞/收藏/评论）已内联到设置页（`SettingsPage`），用户可直接在设置页切换各类型通知的推送偏好，无需进入独立子页面。
 
 ## 测试覆盖
 
@@ -567,9 +595,6 @@ useNotifications()                    # 从 useAuth 取 token
 - `frontend/src/api/postsApi.test.ts` 验证帖子互动和埋点接口使用正确 URL、查询参数、HTTP 方法和请求体。
 - `frontend/src/pages/PostsPage.test.tsx` 验证帖子页渲染、错误状态、互动流程、帖子正文换行展示样式、关键行为埋点和未登录 UX（点赞/发布/评论跳登录）。
 - `frontend/src/features/notifications/notificationStore.test.ts` 验证通知 store 状态管理和 API 切换。
-- `frontend/src/components/NotificationBell.test.tsx` 验证铃铛渲染、未读徽章和下拉交互。
-- `frontend/src/pages/NotificationPage.test.tsx` 验证通知列表页渲染、类型筛选和消息列表。
-- `frontend/src/pages/NotificationSettingsPage.test.tsx` 验证设置页渲染、开关切换和偏好持久化。
 
 推荐验证命令：
 
@@ -598,4 +623,4 @@ cd frontend && npm run build
 - 向量召回只在本地模型路径存在时启用；否则走热度 / 新鲜度兜底，避免运行期联网下载模型。
 - 消息通知已完整实现：点赞和评论互动会触发通知，通知去重（24h 同类型）、已读标记和前端铃铛/列表/设置页均已就绪。
 - 重复点赞：当前后端允许同一用户对同一帖子反复点赞（调用 `POST /posts/{post_id}/like` 不会报错），这是本地开发测试的便利设计。重复点赞不会重复增加 `like_count`（幂等），24h 内同类型通知也会去重（只更新 `created_at`），因此不影响正常使用。后期可考虑移除该宽松行为，改为返回明确的状态码或错误信息。
-- 板块（`board`）展示与筛选：板块字段已贯穿后端持久化、接口响应和前端发布表单，但帖子卡片上**不展示板块标签**，信息流也**不支持按板块筛选**。板块当前的实际用途是：① 发布帖子时必选一个板块（前端提供 `general` 综合 / `social` 互助 / `dorm` 宿舍 / `service` 服务 / `library` 图书馆 五个选项）；② 推荐重排阶段通过板块配额（`max_per_board=3`）保证信息流多样性，避免单一板块霸榜；③ 前端为缺失作者的帖子按板块兜底显示作者名（如 `dorm` → "宿舍互助员"、`library` → "图书馆向导"）。板块偏好加权排序（设计稿 §4.4 的 `w2·板块偏好`）尚未实现。
+- 板块（`board`）展示：帖子卡片上**已展示板块标签**（通过 `getBoardLabel()` 将板块 key 映射为中文标签，如 `general`→"综合"、`dorm`→"宿舍"）。板块的用途：① 发布帖子时必选一个板块（前端提供 `general` 综合 / `social` 互助 / `dorm` 宿舍 / `service` 服务 / `library` 图书馆 五个选项）；② 推荐重排阶段通过板块配额（`max_per_board=3`）保证信息流多样性，避免单一板块霸榜。信息流仍**不支持按板块筛选**；板块偏好加权排序（设计稿 §4.4 的 `w2·板块偏好`）尚未实现。

@@ -293,7 +293,6 @@ App (ToastProvider)
         ├── /posts                  → PostsPage
         ├── /settings               → SettingsPage
         ├── /notification           → NotificationPage
-        ├── /settings/notification  → NotificationSettingsPage
         ├── /profile                → [待实现] ProfilePage (AuthGuard)
         └── /admin                  → AdminPage   (AuthGuard requireAdmin)
             └── Sidebar: 知识条目 / 审核队列 / 用户管理 / 爬虫管理
