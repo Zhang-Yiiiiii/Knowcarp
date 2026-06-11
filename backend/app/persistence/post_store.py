@@ -92,7 +92,7 @@ class PostEventRecord:
 class SeedData:
     """Post and comment seed rows loaded from the configured JSON file."""
 
-    posts: list[tuple[str, str, str, str, str, str, int, int]]
+    posts: list[tuple[str, str, str, str, str, str, int, int, int | None]]
     comments: list[tuple[str, str, str | None, str, str, str, int]]
 
 
@@ -823,13 +823,13 @@ class PostStore:
     def _seed_posts(
         self,
         connection: Connection,
-        seed_rows: list[tuple[str, str, str, str, str, str, int, int]],
+        seed_rows: list[tuple[str, str, str, str, str, str, int, int, int | None]],
     ) -> dict[str, str]:
         """按 post_id 写入新种子帖，并刷新字段已变化的旧种子帖。"""
 
         inserted_post_ids: dict[str, str] = {}
         for row in seed_rows:
-            post_id, board, title, content, author_name, created_at, like_count, comment_count = row
+            post_id, board, title, content, author_name, created_at, like_count, comment_count, user_id = row
             existing = self._post_seed_row(connection, post_id)
             if existing is not None:
                 if self._seed_post_changed(existing, row):
@@ -840,7 +840,8 @@ class PostStore:
                             title = ?,
                             content = ?,
                             author_name = ?,
-                            author_user_id = NULL,
+                            author_user_id = ?,
+                            user_id = ?,
                             created_at = ?,
                             like_count = ?,
                             comment_count = ?
@@ -851,6 +852,8 @@ class PostStore:
                             title,
                             content,
                             author_name,
+                            str(user_id) if user_id is not None else None,
+                            user_id,
                             created_at,
                             like_count,
                             comment_count,
@@ -861,16 +864,18 @@ class PostStore:
             connection.execute(
                 """
                 INSERT INTO posts (
-                    post_id, board, title, content, author_name,
+                    post_id, user_id, board, title, content, author_name,
                     author_user_id, created_at, like_count, comment_count
-                ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     post_id,
+                    user_id,
                     board,
                     title,
                     content,
                     author_name,
+                    str(user_id) if user_id is not None else None,
                     created_at,
                     like_count,
                     comment_count,
@@ -927,7 +932,7 @@ class PostStore:
         return connection.execute(
             """
             SELECT post_id, board, title, content, author_name,
-                   author_user_id, created_at, like_count, comment_count
+                   author_user_id, user_id, created_at, like_count, comment_count
             FROM posts
             WHERE post_id = ?
             """,
@@ -1088,11 +1093,14 @@ class PostStore:
     def _seed_post_changed(
         self,
         existing: Row,
-        seed_row: tuple[str, str, str, str, str, str, int, int],
+        seed_row: tuple[str, str, str, str, str, str, int, int, int | None],
     ) -> bool:
         """比较所有由种子文件托管的帖子基础字段。"""
 
-        post_id, board, title, content, author_name, created_at, like_count, comment_count = seed_row
+        post_id, board, title, content, author_name, created_at, like_count, comment_count, user_id = seed_row
+        existing_user_id = existing["user_id"]
+        if existing_user_id is not None:
+            existing_user_id = int(existing_user_id)
         return (
             str(existing["post_id"]) != post_id
             or str(existing["board"]) != board
@@ -1102,6 +1110,7 @@ class PostStore:
             or str(existing["created_at"]) != created_at
             or int(existing["like_count"]) != like_count
             or int(existing["comment_count"]) != comment_count
+            or existing_user_id != user_id
         )
 
     def _available_seed_id(
@@ -1186,6 +1195,7 @@ class PostStore:
                 self._seed_text(row, "posts", index, "created_at", path),
                 self._seed_int(row, "posts", index, "like_count", path),
                 self._seed_int(row, "posts", index, "comment_count", path),
+                self._seed_optional_user_id(row, "posts", index, "user_id", path),
             )
             for index, row in enumerate(raw_posts)
         ]
@@ -1244,6 +1254,26 @@ class PostStore:
             return None
         if not isinstance(value, str) or not value:
             raise ValueError(f"Post seed {section}[{index}].{key} at {path} must be null or a non-empty string.")
+        return value
+
+    def _seed_optional_user_id(
+        self,
+        row: object,
+        section: str,
+        index: int,
+        key: str,
+        path: Path,
+    ) -> int | None:
+        """Read an optional user_id field from one seed object (null or positive int)."""
+
+        mapping = self._seed_mapping(row, section, index, path)
+        value = mapping.get(key)
+        if value is None:
+            return None
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise ValueError(
+                f"Post seed {section}[{index}].{key} at {path} must be null or a positive integer."
+            )
         return value
 
     def _seed_int(
