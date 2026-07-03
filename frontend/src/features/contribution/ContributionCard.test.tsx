@@ -69,7 +69,7 @@ describe('ContributionCard', () => {
     fireEvent.click(screen.getByRole('button', { name: '愿意，帮我发布' }))
 
     await screen.findByText('发布成功啦！')
-    expect(createPost).toHaveBeenCalledWith('http://api', 'web-1', {
+    expect(createPost).toHaveBeenCalledWith('http://api', {
       title: suggestion.title,
       content: suggestion.content,
       board: 'general',

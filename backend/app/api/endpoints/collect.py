@@ -1,8 +1,8 @@
 """收藏 API — 收藏/取消收藏帖子，查看收藏列表。"""
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from app.api.dependencies import get_current_user, get_post_store
-from app.models.schemas import CollectItem, CollectListResponse
+from app.api.dependencies import get_current_user, get_post_review_store, get_post_store
+from app.models.schemas import CollectItem, CollectListResponse, RecoItemModel, RecommendationResponse
 from app.persistence.collect_store import CollectStore, collect_store
 from app.persistence.notification_store import notification_store
 from app.persistence.post_store import PostStore
@@ -52,21 +52,41 @@ def uncollect_post(
     }
 
 
-@router.get("/collections", response_model=CollectListResponse)
+@router.get("/collections", response_model=RecommendationResponse)
 def list_collections(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     current_user: UserRow = Depends(get_current_user),
-    store: CollectStore = Depends(_get_collect_store),
+    store: PostStore = Depends(get_post_store),
+    review_store=Depends(get_post_review_store),
 ):
-    """获取我的收藏列表。"""
-    items = store.get_collections(current_user.id, page=page, page_size=page_size)
-    return CollectListResponse(
-        items=[CollectItem(post_id=str(r.post_id), title=r.title, board=r.board,
-                          author_user_id=r.author_user_id, collected_at=r.collected_at)
-               for r in items],
-        page=page,
-        page_size=page_size,
+    """获取我的收藏列表，返回完整帖子详情（按收藏时间倒序）。"""
+    offset = (page - 1) * page_size
+    posts = store.list_collected_posts(
+        user_id=current_user.id, limit=page_size, offset=offset
+    )
+    ingested = review_store.which_posts_ingested([p.post_id for p in posts])
+    return RecommendationResponse(
+        items=[
+            RecoItemModel(
+                post_id=post.post_id,
+                title=post.title,
+                board=post.board,
+                reco_score=0.0,
+                reason="已收藏",
+                content=post.content,
+                author_name=post.author_name,
+                author_user_id=post.author_user_id,
+                like_count=post.like_count,
+                comment_count=post.comment_count,
+                collect_count=post.collect_count,
+                liked_by_me=post.liked_by_me,
+                collected_by_me=post.collected_by_me,
+                created_at=post.created_at,
+                ingested=post.post_id in ingested,
+            )
+            for post in posts
+        ]
     )
 
 

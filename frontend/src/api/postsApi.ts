@@ -13,6 +13,7 @@ import type {
   PostEventBatchResponse,
   PostEventType,
   PostInteractionResponse,
+  RecommendationResponse,
 } from './types'
 
 /** 为写操作构造带 Authorization header 的 RequestInit。 */
@@ -172,5 +173,56 @@ export async function trackPostEvents(
       method: 'POST',
       body: JSON.stringify({ events: payload }),
     },
+  )
+}
+
+/** 获取当前用户点赞过的帖子列表（需认证，按点赞时间倒序）。 */
+export async function fetchLikedPosts(
+  baseUrl: string,
+  page = 1,
+  pageSize = 20,
+): Promise<RecommendationResponse> {
+  const params = new URLSearchParams({
+    page: String(page),
+    page_size: String(pageSize),
+  })
+  return apiFetch<RecommendationResponse>(
+    baseUrl,
+    `/posts/liked?${params.toString()}`,
+    { method: 'GET', ...authInit() },
+  )
+}
+
+/** 获取当前用户收藏的帖子列表（需认证，按收藏时间倒序，返回完整详情）。 */
+export async function fetchCollectedPosts(
+  baseUrl: string,
+  page = 1,
+  pageSize = 20,
+): Promise<RecommendationResponse> {
+  const params = new URLSearchParams({
+    page: String(page),
+    page_size: String(pageSize),
+  })
+  return apiFetch<RecommendationResponse>(
+    baseUrl,
+    `/collect/collections?${params.toString()}`,
+    { method: 'GET', ...authInit() },
+  )
+}
+
+/** 获取当前用户自己发布的帖子列表（需认证，按创建时间倒序）。 */
+export async function fetchMyPosts(
+  baseUrl: string,
+  page = 1,
+  pageSize = 20,
+): Promise<RecommendationResponse> {
+  const params = new URLSearchParams({
+    page: String(page),
+    page_size: String(pageSize),
+  })
+  return apiFetch<RecommendationResponse>(
+    baseUrl,
+    `/posts/mine?${params.toString()}`,
+    { method: 'GET', ...authInit() },
   )
 }

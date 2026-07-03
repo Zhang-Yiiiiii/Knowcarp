@@ -7,6 +7,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { readFileSync } from 'node:fs'
 import { SETTINGS_STORAGE_KEY, resetSettingsStore } from '../features/settings/settingsStore'
 import { PostsPage } from './PostsPage'
+import { ToastProvider } from '../components/toast'
 import * as clipboard from '../utils/clipboard'
 
 // Mock useAuth — authenticated user for write operation tests
@@ -76,12 +77,14 @@ function LocationProbe() {
 
 function renderPostsPage() {
   return render(
-    <MemoryRouter initialEntries={['/posts']}>
-      <Routes>
-        <Route path="/posts" element={<PostsPage />} />
-        <Route path="/chat" element={<LocationProbe />} />
-      </Routes>
-    </MemoryRouter>,
+    <ToastProvider>
+      <MemoryRouter initialEntries={['/posts']}>
+        <Routes>
+          <Route path="/posts" element={<PostsPage />} />
+          <Route path="/chat" element={<LocationProbe />} />
+        </Routes>
+      </MemoryRouter>
+    </ToastProvider>,
   )
 }
 
@@ -312,7 +315,7 @@ describe('PostsPage', () => {
     expect(summaryBlock).toContain('white-space: pre-wrap')
   })
 
-  it('只有自己发布的帖子显示删除入口，确认后从列表移除', async () => {
+  it('只有自己发布的帖子显示删除入口，点击后直接从列表移除', async () => {
     useFixedUserId()
     vi.stubGlobal(
       'fetch',
@@ -357,14 +360,11 @@ describe('PostsPage', () => {
 
     const mine = await screen.findByLabelText('帖子：我发布的帖子')
     const other = screen.getByLabelText('帖子：别人发布的帖子')
-    expect(within(mine).getByText('我发布的')).toBeInTheDocument()
     expect(within(mine).getByRole('button', { name: '更多操作：我发布的帖子' })).toBeInTheDocument()
     expect(within(other).queryByRole('button', { name: '更多操作：别人发布的帖子' })).not.toBeInTheDocument()
 
     await user.click(within(mine).getByRole('button', { name: '更多操作：我发布的帖子' }))
-    await user.click(screen.getByRole('menuitem', { name: '删除这条帖子' }))
-    const confirmDialog = screen.getByRole('dialog', { name: '确认删除帖子' })
-    await user.click(within(confirmDialog).getByRole('button', { name: '确认删除' }))
+    await user.click(screen.getByRole('menuitem', { name: '删除帖子' }))
 
     await waitFor(() => {
       expect(screen.queryByText('我发布的帖子')).not.toBeInTheDocument()
@@ -460,7 +460,7 @@ describe('PostsPage', () => {
     expect(await screen.findByText('暂无推荐帖子')).toBeInTheDocument()
   })
 
-  it('推荐接口失败时仍显示推荐关注占位', async () => {
+  it('推荐接口失败时显示错误提示', async () => {
     vi.stubGlobal(
       'fetch',
       fakeFetchByPath({
@@ -479,12 +479,9 @@ describe('PostsPage', () => {
     )
     expect(screen.queryByText('当前为演示推荐数据')).not.toBeInTheDocument()
     expect(screen.queryByText('校园跑腿和打印材料怎么更省时间？')).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '推荐关注' })).toBeInTheDocument()
-    expect(screen.getByText('即将上线')).toBeInTheDocument()
-    expect(screen.getByText('推荐关注功能暂未开放。')).toBeInTheDocument()
   })
 
-  it('展示推荐关注静态占位且不请求热搜接口', async () => {
+  it('推荐模式下空列表展示空态提示且不请求热搜接口', async () => {
     const fetchMock = fakeFetchByPath({
       '/reco/recommendations': { items: [] },
     })
@@ -492,9 +489,6 @@ describe('PostsPage', () => {
 
     renderPostsPage()
 
-    expect(screen.getByRole('heading', { name: '推荐关注' })).toBeInTheDocument()
-    expect(screen.getByText('即将上线')).toBeInTheDocument()
-    expect(screen.getByText('推荐关注功能暂未开放。')).toBeInTheDocument()
     expect(await screen.findByText('暂无推荐帖子')).toBeInTheDocument()
     expect(screen.queryByText('热搜加载中...')).not.toBeInTheDocument()
     expect(screen.queryByText('热搜排行榜')).not.toBeInTheDocument()
@@ -1293,7 +1287,7 @@ describe('PostsPage', () => {
 
     await screen.findByText('热门互动的帖子')
     const tabs = screen.getAllByRole('tab').map((tab) => tab.textContent)
-    expect(tabs).toEqual(['推荐', '热门', '最新'])
+    expect(tabs).toEqual(['推荐', '热门', '最新', '赞', '收藏', '我的'])
 
     await user.click(screen.getByRole('tab', { name: '热门' }))
     await screen.findByText('热门互动的帖子')
@@ -1304,31 +1298,6 @@ describe('PostsPage', () => {
       'true',
     )
     expect(urls.some((url) => url.includes('sort=hot'))).toBe(true)
-  })
-
-  it('热门 tab 禁用已消费调试开关且请求不带过滤调试参数', async () => {
-    const fetchMock = fakeFetchByPath({
-      '/reco/recommendations': { items: [] },
-    })
-    vi.stubGlobal('fetch', fetchMock)
-    const user = userEvent.setup()
-
-    renderPostsPage()
-
-    await screen.findByText('暂无推荐帖子')
-    await user.click(screen.getByRole('tab', { name: '热门' }))
-    await screen.findByText('暂无热门帖子')
-
-    expect(screen.getByRole('switch', { name: '显示已读/互动过的帖子' })).toBeDisabled()
-    await waitFor(() => {
-      const hotUrls = fetchMock.mock.calls
-        .map(([url]) => String(url))
-        .filter((url) => url.includes('sort=hot'))
-      expect(hotUrls.length).toBeGreaterThan(0)
-      expect(hotUrls.every((url) => !url.includes('disable_consumed_filter=true'))).toBe(
-        true,
-      )
-    })
   })
 
   it('从最新 tab 切回推荐 tab 后重新请求推荐排序', async () => {
@@ -1371,7 +1340,7 @@ describe('PostsPage', () => {
     })
   })
 
-  it('默认显示已读/互动过的帖子并在推荐请求带上调试参数', async () => {
+  it('推荐 tab 默认带上已消费过滤调试参数', async () => {
     const fetchMock = fakeFetchByPath({
       '/reco/recommendations': { items: [] },
     })
@@ -1380,10 +1349,6 @@ describe('PostsPage', () => {
     renderPostsPage()
 
     await screen.findByText('暂无推荐帖子')
-    expect(screen.getByRole('switch', { name: '显示已读/互动过的帖子' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    )
 
     await waitFor(() => {
       const urls = fetchMock.mock.calls.map(([url]) => String(url))
@@ -1420,11 +1385,13 @@ describe('PostsPage', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     render(
-      <MemoryRouter initialEntries={['/posts?highlight=post-hl']}>
-        <Routes>
-          <Route path="/posts" element={<PostsPage />} />
-        </Routes>
-      </MemoryRouter>,
+      <ToastProvider>
+        <MemoryRouter initialEntries={['/posts?highlight=post-hl']}>
+          <Routes>
+            <Route path="/posts" element={<PostsPage />} />
+          </Routes>
+        </MemoryRouter>
+      </ToastProvider>,
     )
 
     const article = await screen.findByRole('article', {
