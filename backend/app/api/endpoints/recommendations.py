@@ -89,6 +89,13 @@ def get_recommendations(
     posts_by_id = {
         item.post_id: store.get_post(item.post_id, user_id=user_id) for item in reco_items
     }
+    # 推荐 tab 下不显示用户自己发布的帖子
+    if user_id:
+        reco_items = [
+            item for item in reco_items
+            if (post := posts_by_id.get(item.post_id)) is None
+            or post.author_user_id != user_id
+        ]
     ingested = review_store.which_posts_ingested([i.post_id for i in reco_items])
     return RecommendationResponse(
         items=[

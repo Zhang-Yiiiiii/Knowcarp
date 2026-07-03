@@ -42,6 +42,10 @@ class Settings(BaseSettings):
         default="http://localhost:5173,http://127.0.0.1:5173",
         validation_alias="CORS_ALLOW_ORIGINS",
     )
+    cors_allow_origin_regex: str = Field(
+        default=r"https://.*\.trycloudflare\.com",
+        validation_alias="CORS_ALLOW_ORIGIN_REGEX",
+    )
 
     raw_data_dir: Path = Field(default=ROOT_DIR / "data" / "raw")
     knowledgebase_dir: Path = Field(
@@ -257,6 +261,21 @@ class Settings(BaseSettings):
             for origin in self.cors_allow_origins.split(",")
             if origin.strip()
         ]
+
+    @property
+    def cors_origin_regex_str(self) -> str | None:
+        """Return a single regex for CORS origin matching (e.g. TryCloudflare dynamic domains).
+        Multiple patterns are joined with | (OR). Returns None if not configured."""
+        if not self.cors_allow_origin_regex.strip():
+            return None
+        patterns = [
+            pattern.strip()
+            for pattern in self.cors_allow_origin_regex.split(",")
+            if pattern.strip()
+        ]
+        if not patterns:
+            return None
+        return "|".join(f"(?:{p})" for p in patterns)
 
     @property
     def agent_system_prompt(self) -> str:

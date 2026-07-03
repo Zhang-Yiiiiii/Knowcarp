@@ -139,18 +139,6 @@ export function NotificationPage() {
             )}
           </div>
         </section>
-
-        <aside className="notif-side-stack" aria-label="推荐关注">
-          <section className="hot-panel" aria-labelledby="follow-recommendation-title">
-            <div className="hot-panel-heading">
-              <h2 className="hot-panel-title" id="follow-recommendation-title">
-                推荐关注
-              </h2>
-              <span className="hot-panel-badge">即将上线</span>
-            </div>
-            <p className="hot-status">推荐关注功能暂未开放。</p>
-          </section>
-        </aside>
       </div>
     </section>
   )

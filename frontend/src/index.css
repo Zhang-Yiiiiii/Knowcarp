@@ -1447,9 +1447,12 @@ button {
 /* ============ 帖子板块 ============ */
 
 .posts-page {
-  max-width: 1180px;
   overflow-y: auto;
   padding-right: 4px;
+}
+
+.posts-page-header {
+  /* no max-width — header spans full page width like .notif-page-header */
 }
 
 .posts-page-header .primary-button {
@@ -1458,9 +1461,10 @@ button {
 
 .posts-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(286px, 328px);
+  grid-template-columns: 1fr;
   gap: 18px;
   align-items: start;
+  justify-items: center;
 }
 
 .posts-feed-panel,
@@ -1472,6 +1476,8 @@ button {
 }
 
 .posts-feed-panel {
+  /* max-width removed — fills grid column like .notif-list-panel */
+  width: 100%;
   padding: 18px;
 }
 
@@ -1484,30 +1490,35 @@ button {
 }
 
 .posts-tabs {
-  display: inline-grid;
-  grid-template-columns: repeat(3, 1fr);
+  display: flex;
+  width: 100%;
+  gap: 4px;
   padding: 4px;
+  border-radius: 12px;
   background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 999px;
 }
 
 .posts-tab {
-  min-width: 76px;
-  height: 32px;
-  color: var(--text-2);
-  font-size: 13px;
-  font-weight: 720;
+  flex: 1;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: none;
   background: transparent;
-  border: 0;
-  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 550;
+  color: var(--text-2);
   cursor: pointer;
+  transition: all 0.15s var(--ease);
+  font-family: inherit;
 }
 
+.posts-tab:hover { color: var(--text); }
+.posts-tab[aria-selected="true"] { color: var(--text); }
+
 .posts-tab--active {
-  color: #fff;
-  background: var(--grad-brand);
-  box-shadow: var(--glow-brand);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--sh-xs);
 }
 
 .posts-tab--disabled {
@@ -1520,43 +1531,6 @@ button {
   color: var(--text-3);
   font-size: 12.5px;
   text-align: right;
-}
-
-.posts-toolbar-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 14px;
-}
-
-.posts-filter-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--text-2);
-  font-size: 12.5px;
-  font-weight: 650;
-  white-space: nowrap;
-}
-
-.posts-filter-toggle--disabled {
-  color: var(--text-3);
-  opacity: 0.62;
-}
-
-.posts-filter-switch {
-  flex: 0 0 auto;
-  width: 44px;
-  height: 24px;
-}
-
-.posts-filter-switch .switch-knob {
-  width: 16px;
-  height: 16px;
-}
-
-.posts-filter-switch[data-checked='true'] .switch-knob {
-  transform: translateX(20px);
 }
 
 .post-list {
@@ -1652,6 +1626,19 @@ button {
   min-width: 0;
 }
 
+.post-board-tag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 0 7px;
+  color: var(--brand-ink);
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--brand-soft);
+  border: 1px solid color-mix(in srgb, var(--brand) 20%, var(--border));
+  border-radius: 999px;
+}
+
 .post-author {
   color: var(--text-2);
   font-weight: 720;
@@ -1710,7 +1697,7 @@ button {
   right: 0;
   z-index: 4;
   display: grid;
-  min-width: 150px;
+  min-width: 100px;
   padding: 7px;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -1733,8 +1720,10 @@ button {
 }
 
 .post-card-menu-item--danger {
-  color: var(--danger);
-  background: var(--danger-soft);
+  color: #fff;
+  background: var(--danger);
+  border: 1px solid var(--danger);
+  text-align: center;
 }
 
 .post-title {
@@ -1860,6 +1849,10 @@ button {
   top: 50%;
   transform: translateY(-50%);
   color: var(--brand-ink);
+}
+
+.post-action-button--collapse:hover:not(:disabled) {
+  transform: translateY(-50%);
 }
 
 .post-share-status {
@@ -2326,6 +2319,8 @@ button {
   color: #fff;
   background: var(--danger);
   border: 1px solid var(--danger);
+  padding: 0 10px;
+  text-align: center;
 }
 
 .danger-button:disabled {
@@ -2335,11 +2330,6 @@ button {
 
 .post-delete-copy {
   margin: 0;
-}
-
-.posts-side-stack {
-  position: sticky;
-  top: 18px;
 }
 
 .hot-panel {
@@ -2685,13 +2675,6 @@ button {
 }
 
 @media (max-width: 960px) {
-  .posts-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .posts-side-stack {
-    position: static;
-  }
 }
 
 @media (max-width: 680px) {
@@ -2734,8 +2717,7 @@ button {
     flex-direction: column;
   }
 
-  .posts-page-header .primary-button,
-  .posts-tabs {
+  .posts-page-header .primary-button {
     width: 100%;
   }
 
@@ -5946,7 +5928,6 @@ button {
 
 /* ---- 消息中心页面 ---- */
 .notif-page {
-  max-width: 1180px;
   overflow-y: auto;
   padding-right: 4px;
 }
@@ -5960,12 +5941,14 @@ button {
 
 .notif-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(286px, 328px);
+  grid-template-columns: 1fr;
   gap: 18px;
   align-items: start;
+  justify-items: center;
 }
 
 .notif-list-panel {
+  width: 100%;
   background: color-mix(in srgb, var(--surface) 94%, transparent);
   border: 1px solid var(--border);
   border-radius: var(--r-2xl);
@@ -6087,11 +6070,6 @@ button {
   font-size: 14px;
 }
 
-/* 右侧边栏 */
-.notif-side-stack {
-  position: sticky;
-  top: 18px;
-}
 
 /* ---- 设置页（三列卡片布局） ---- */
 .settings-layout {
@@ -6256,15 +6234,6 @@ button {
 .settings-faq-item:hover { color: var(--brand); }
 
 /* ---- 响应式 ---- */
-@media (max-width: 960px) {
-  .notif-grid {
-    grid-template-columns: 1fr;
-  }
-  .notif-side-stack {
-    position: static;
-  }
-}
-
 @media (max-width: 780px) {
   .settings-faq { display: none; }
 }

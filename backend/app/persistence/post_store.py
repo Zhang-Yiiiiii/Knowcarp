@@ -93,7 +93,7 @@ class PostEventRecord:
 class SeedData:
     """Post and comment seed rows loaded from the configured JSON file."""
 
-    posts: list[tuple[str, str, str, str, str, str, int, int]]
+    posts: list[tuple[str, str, str, str, str, str, int, int, int | None]]
     comments: list[tuple[str, str, str | None, str, str, str, int]]
 
 
@@ -198,6 +198,120 @@ class PostStore:
                 (user_id, user_id, user_id, user_id, max(1, int(limit))),
             ).fetchall()
         return [(self._row_to_post(row), int(row["hot_score"])) for row in rows]
+
+    def list_user_posts(
+        self, *, user_id: int, limit: int = 20, offset: int = 0
+    ) -> list[PostRecord]:
+        """返回当前用户自己发布的帖子（按创建时间倒序，仅已发布状态）。"""
+
+        self._ensure_schema()
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT posts.post_id, posts.board, posts.title, posts.content,
+                       posts.author_name, posts.author_user_id,
+                       posts.created_at, posts.like_count, posts.collect_count,
+                       (
+                           SELECT COUNT(*)
+                           FROM post_comments AS comments
+                           WHERE comments.post_id = posts.post_id
+                       ) AS comment_count,
+                       CASE
+                           WHEN likes.user_id IS NOT NULL THEN 1
+                           ELSE 0
+                       END AS liked_by_me,
+                       CASE
+                           WHEN collects.user_id IS NOT NULL THEN 1
+                           ELSE 0
+                       END AS collected_by_me
+                FROM posts
+                LEFT JOIN post_likes AS likes
+                    ON likes.post_id = posts.post_id
+                   AND likes.user_id = ?
+                LEFT JOIN user_collect AS collects
+                    ON collects.post_id = posts.post_id
+                   AND collects.user_id = ?
+                WHERE posts.user_id = ? AND posts.status = 'published'
+                ORDER BY posts.created_at DESC
+                LIMIT ? OFFSET ?
+                """,
+                (user_id, user_id, user_id, limit, offset),
+            ).fetchall()
+        return [self._row_to_post(row) for row in rows]
+
+    def list_liked_posts(
+        self, *, user_id: int, limit: int = 20, offset: int = 0
+    ) -> list[PostRecord]:
+        """返回当前用户点赞过的帖子（按点赞时间倒序）。"""
+
+        self._ensure_schema()
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT posts.post_id, posts.board, posts.title, posts.content,
+                       posts.author_name, posts.author_user_id,
+                       posts.created_at, posts.like_count, posts.collect_count,
+                       (
+                           SELECT COUNT(*)
+                           FROM post_comments AS comments
+                           WHERE comments.post_id = posts.post_id
+                       ) AS comment_count,
+                       1 AS liked_by_me,
+                       CASE
+                           WHEN collects.user_id IS NOT NULL THEN 1
+                           ELSE 0
+                       END AS collected_by_me
+                FROM posts
+                JOIN post_likes AS likes
+                    ON likes.post_id = posts.post_id
+                   AND likes.user_id = ?
+                LEFT JOIN user_collect AS collects
+                    ON collects.post_id = posts.post_id
+                   AND collects.user_id = ?
+                WHERE posts.status = 'published'
+                ORDER BY likes.created_at DESC
+                LIMIT ? OFFSET ?
+                """,
+                (user_id, user_id, limit, offset),
+            ).fetchall()
+        return [self._row_to_post(row) for row in rows]
+
+    def list_collected_posts(
+        self, *, user_id: int, limit: int = 20, offset: int = 0
+    ) -> list[PostRecord]:
+        """返回当前用户收藏过的帖子（按收藏时间倒序）。"""
+
+        self._ensure_schema()
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT posts.post_id, posts.board, posts.title, posts.content,
+                       posts.author_name, posts.author_user_id,
+                       posts.created_at, posts.like_count, posts.collect_count,
+                       (
+                           SELECT COUNT(*)
+                           FROM post_comments AS comments
+                           WHERE comments.post_id = posts.post_id
+                       ) AS comment_count,
+                       CASE
+                           WHEN likes.user_id IS NOT NULL THEN 1
+                           ELSE 0
+                       END AS liked_by_me,
+                       1 AS collected_by_me
+                FROM posts
+                JOIN user_collect AS collects
+                    ON collects.post_id = posts.post_id
+                   AND collects.user_id = ?
+                LEFT JOIN post_likes AS likes
+                    ON likes.post_id = posts.post_id
+                   AND likes.user_id = ?
+                WHERE posts.status = 'published'
+                ORDER BY collects.created_at DESC
+                LIMIT ? OFFSET ?
+                """,
+                (user_id, user_id, limit, offset),
+            ).fetchall()
+        return [self._row_to_post(row) for row in rows]
 
     def get_post(self, post_id: str, *, user_id: str | None = None) -> PostRecord | None:
         """Return one post with per-user liked state, or None when missing."""
@@ -696,13 +810,13 @@ class PostStore:
     def _seed_posts(
         self,
         connection: Connection,
-        seed_rows: list[tuple[str, str, str, str, str, str, int, int]],
+        seed_rows: list[tuple[str, str, str, str, str, str, int, int, int | None]],
     ) -> dict[str, str]:
         """按 post_id 写入新种子帖，并刷新字段已变化的旧种子帖。"""
 
         inserted_post_ids: dict[str, str] = {}
         for row in seed_rows:
-            post_id, board, title, content, author_name, created_at, like_count, comment_count = row
+            post_id, board, title, content, author_name, created_at, like_count, comment_count, user_id = row
             existing = self._post_seed_row(connection, post_id)
             if existing is not None:
                 if self._seed_post_changed(existing, row):
@@ -713,7 +827,8 @@ class PostStore:
                             title = ?,
                             content = ?,
                             author_name = ?,
-                            author_user_id = NULL,
+                            author_user_id = ?,
+                            user_id = ?,
                             created_at = ?,
                             like_count = ?,
                             comment_count = ?
@@ -724,6 +839,8 @@ class PostStore:
                             title,
                             content,
                             author_name,
+                            str(user_id) if user_id is not None else None,
+                            user_id,
                             created_at,
                             like_count,
                             comment_count,
@@ -734,16 +851,18 @@ class PostStore:
             connection.execute(
                 """
                 INSERT INTO posts (
-                    post_id, board, title, content, author_name,
+                    post_id, user_id, board, title, content, author_name,
                     author_user_id, created_at, like_count, comment_count
-                ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     post_id,
+                    user_id,
                     board,
                     title,
                     content,
                     author_name,
+                    str(user_id) if user_id is not None else None,
                     created_at,
                     like_count,
                     comment_count,
@@ -800,7 +919,7 @@ class PostStore:
         return connection.execute(
             """
             SELECT post_id, board, title, content, author_name,
-                   author_user_id, created_at, like_count, comment_count
+                   author_user_id, user_id, created_at, like_count, comment_count
             FROM posts
             WHERE post_id = ?
             """,
@@ -961,11 +1080,14 @@ class PostStore:
     def _seed_post_changed(
         self,
         existing: Row,
-        seed_row: tuple[str, str, str, str, str, str, int, int],
+        seed_row: tuple[str, str, str, str, str, str, int, int, int | None],
     ) -> bool:
         """比较所有由种子文件托管的帖子基础字段。"""
 
-        post_id, board, title, content, author_name, created_at, like_count, comment_count = seed_row
+        post_id, board, title, content, author_name, created_at, like_count, comment_count, user_id = seed_row
+        existing_user_id = existing["user_id"]
+        if existing_user_id is not None:
+            existing_user_id = int(existing_user_id)
         return (
             str(existing["post_id"]) != post_id
             or str(existing["board"]) != board
@@ -975,6 +1097,7 @@ class PostStore:
             or str(existing["created_at"]) != created_at
             or int(existing["like_count"]) != like_count
             or int(existing["comment_count"]) != comment_count
+            or existing_user_id != user_id
         )
 
     def _available_seed_id(
@@ -1059,6 +1182,7 @@ class PostStore:
                 self._seed_text(row, "posts", index, "created_at", path),
                 self._seed_int(row, "posts", index, "like_count", path),
                 self._seed_int(row, "posts", index, "comment_count", path),
+                self._seed_optional_user_id(row, "posts", index, "user_id", path),
             )
             for index, row in enumerate(raw_posts)
         ]
@@ -1117,6 +1241,26 @@ class PostStore:
             return None
         if not isinstance(value, str) or not value:
             raise ValueError(f"Post seed {section}[{index}].{key} at {path} must be null or a non-empty string.")
+        return value
+
+    def _seed_optional_user_id(
+        self,
+        row: object,
+        section: str,
+        index: int,
+        key: str,
+        path: Path,
+    ) -> int | None:
+        """Read an optional user_id field from one seed object (null or positive int)."""
+
+        mapping = self._seed_mapping(row, section, index, path)
+        value = mapping.get(key)
+        if value is None:
+            return None
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise ValueError(
+                f"Post seed {section}[{index}].{key} at {path} must be null or a positive integer."
+            )
         return value
 
     def _seed_int(

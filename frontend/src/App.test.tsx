@@ -21,7 +21,7 @@ describe('App 路由', () => {
     expect(screen.getByRole('heading', { name: '聊天' })).toBeInTheDocument()
   })
 
-  it('/posts 渲染帖子与推荐关注板块', () => {
+  it('/posts 渲染帖子板块', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue({
@@ -33,7 +33,6 @@ describe('App 路由', () => {
 
     renderApp('/posts')
     expect(screen.getByRole('heading', { name: '帖子' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '推荐关注' })).toBeInTheDocument()
   })
 
   it('/settings 渲染设置板块', () => {

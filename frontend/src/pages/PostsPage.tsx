@@ -1,37 +1,40 @@
-// 帖子板块：左侧展示后端推荐信息流，右侧预留推荐关注占位。
+// 帖子板块：展示后端推荐信息流。
 
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { fetchRecommendations, type RecommendationSort } from '../api/chatApi'
+
+/** 帖子信息流过滤模式：推荐排序 + 已赞/已收藏/我的发布过滤。 */
+type PostFilterMode = RecommendationSort | 'liked' | 'collected' | 'mine'
 import { ApiError } from '../api/client'
-import { createPost, deletePost, trackPostEvents } from '../api/postsApi'
-import type { PostDetailResponse, RecommendationItem } from '../api/types'
+import { createPost, deletePost, fetchCollectedPosts, fetchLikedPosts, fetchMyPosts, trackPostEvents } from '../api/postsApi'
+import type { PostDetailResponse, RecommendationItem, RecommendationResponse } from '../api/types'
 import { PostActions } from '../features/posts/PostActions'
 import { PostComments } from '../features/posts/PostComments'
-import { PostModal } from '../features/posts/PostModal'
 import type { PostViewModel } from '../features/posts/types'
 import { useAuth } from '../features/auth/useAuth'
 import { useSettings } from '../features/settings/useSettings'
+import { useToast } from '../components/toast'
 
 const RECOMMENDATION_LIMIT = 10
 const RECOMMENDATION_SCENE = 'feed'
-const RECOMMENDATION_SORT_LABELS: Record<RecommendationSort, string> = {
-  recommended: '推荐接口 · 个性化排序',
-  hot: '热门互动 · 按点赞、阅读和评论排序',
-  latest: '最新发布 · 按发布时间排序',
-}
-
-const RECOMMENDATION_SORT_EMPTY_TEXT: Record<RecommendationSort, string> = {
+const POST_FILTER_EMPTY_TEXT: Record<PostFilterMode, string> = {
   recommended: '暂无推荐帖子',
   hot: '暂无热门帖子',
   latest: '暂无最新帖子',
+  liked: '暂无已赞帖子',
+  collected: '暂无已收藏帖子',
+  mine: '暂无已发布帖子',
 }
 
-const RECOMMENDATION_SORT_LOADING_TEXT: Record<RecommendationSort, string> = {
+const POST_FILTER_LOADING_TEXT: Record<PostFilterMode, string> = {
   recommended: '推荐加载中...',
   hot: '热门加载中...',
   latest: '最新加载中...',
+  liked: '已赞加载中...',
+  collected: '已收藏加载中...',
+  mine: '我的发布加载中...',
 }
 const POST_TITLE_LIMIT = 40
 const POST_CONTENT_LIMIT = 1500
@@ -42,6 +45,11 @@ const POST_BOARD_OPTIONS = [
   { value: 'service', label: '服务' },
   { value: 'library', label: '图书馆' },
 ] as const
+function getBoardLabel(board: string): string {
+  const option = POST_BOARD_OPTIONS.find((o) => o.value === board)
+  return option?.label ?? board
+}
+
 const POST_DATE_FORMATTER = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Asia/Shanghai',
   year: 'numeric',
@@ -69,7 +77,7 @@ type RecommendationState =
       status: 'loading'
       baseUrl: string
       userId: string
-      sort: RecommendationSort
+      sort: PostFilterMode
       items: []
       error: null
     }
@@ -77,7 +85,7 @@ type RecommendationState =
       status: 'success'
       baseUrl: string
       userId: string
-      sort: RecommendationSort
+      sort: PostFilterMode
       items: RecommendationDisplayItem[]
       error: null
     }
@@ -85,7 +93,7 @@ type RecommendationState =
       status: 'error'
       baseUrl: string
       userId: string
-      sort: RecommendationSort
+      sort: PostFilterMode
       items: []
       error: string
     }
@@ -93,6 +101,7 @@ type RecommendationState =
 export function PostsPage() {
   const { settings } = useSettings()
   const { userId: authUserId, isAuthenticated } = useAuth()
+  const { toast } = useToast()
   const navigate = useNavigate()
   // 已登录用户用真实 ID，未登录访客用本地生成的 visitor ID
   const effectiveUserId = isAuthenticated && authUserId != null
@@ -109,10 +118,9 @@ export function PostsPage() {
     }, 3000)
     return () => clearTimeout(timer)
   }, [highlightId, navigate])
-  const [recommendationSort, setRecommendationSort] = useState<RecommendationSort>(
+  const [recommendationSort, setRecommendationSort] = useState<PostFilterMode>(
     highlightId ? 'latest' : 'recommended',
   )
-  const [showConsumedPosts, setShowConsumedPosts] = useState(true)
   const [recommendations, setRecommendations] = useState<RecommendationState>({
     status: 'loading',
     baseUrl: settings.apiBaseUrl,
@@ -123,7 +131,6 @@ export function PostsPage() {
   })
   const [activeModal, setActiveModal] = useState<{ type: 'publish' } | null>(null)
   const [openMenuPostId, setOpenMenuPostId] = useState<string | null>(null)
-  const [deleteTarget, setDeleteTarget] = useState<RecommendationDisplayItem | null>(null)
   const [expandedCommentPostId, setExpandedCommentPostId] = useState<string | null>(null)
   const [expandedBodyPostId, setExpandedBodyPostId] = useState<string | null>(null)
 
@@ -154,19 +161,38 @@ export function PostsPage() {
     setOpenMenuPostId((current) => (current === postId ? null : current))
   }
 
+  const handleDeletePost = async (item: RecommendationDisplayItem) => {
+    setOpenMenuPostId(null)
+    try {
+      await deletePost(settings.apiBaseUrl, item.post_id)
+      removeDeletedPost(item.post_id)
+    } catch (err: unknown) {
+      toast('error', err instanceof ApiError ? err.message : '删除失败，请稍后重试。')
+    }
+  }
+
   useEffect(() => {
     let ignore = false
     const baseUrl = settings.apiBaseUrl
     const userId = effectiveUserId
     const sort = recommendationSort
 
-    fetchRecommendations(baseUrl, {
-      userId,
-      limit: RECOMMENDATION_LIMIT,
-      scene: RECOMMENDATION_SCENE,
-      sort,
-      disableConsumedFilter: sort === 'recommended' && showConsumedPosts,
-    })
+    const fetchPromise: Promise<RecommendationResponse> =
+      sort === 'liked'
+        ? fetchLikedPosts(baseUrl)
+        : sort === 'collected'
+          ? fetchCollectedPosts(baseUrl)
+          : sort === 'mine'
+            ? fetchMyPosts(baseUrl)
+            : fetchRecommendations(baseUrl, {
+                userId,
+                limit: RECOMMENDATION_LIMIT,
+                scene: RECOMMENDATION_SCENE,
+                sort,
+                disableConsumedFilter: sort === 'recommended',
+              })
+
+    fetchPromise
       .then((response) => {
         if (!ignore) {
           setRecommendations({
@@ -188,7 +214,7 @@ export function PostsPage() {
             sort,
             items: [],
             error:
-              err instanceof ApiError ? err.message : '推荐列表加载失败，请稍后重试。',
+              err instanceof ApiError ? err.message : '帖子列表加载失败，请稍后重试。',
           })
         }
       })
@@ -196,7 +222,7 @@ export function PostsPage() {
     return () => {
       ignore = true
     }
-  }, [recommendationSort, settings.apiBaseUrl, effectiveUserId, showConsumedPosts])
+  }, [recommendationSort, settings.apiBaseUrl, effectiveUserId])
 
   useEffect(() => {
     if (recommendations.status !== 'success' || recommendations.items.length === 0) {
@@ -269,30 +295,37 @@ export function PostsPage() {
               >
                 最新
               </button>
-            </div>
-            <div className="posts-toolbar-actions">
-              <span className="posts-toolbar-note">
-                {RECOMMENDATION_SORT_LABELS[recommendationSort]}
-              </span>
-              <label
-                className={`posts-filter-toggle${
-                  recommendationSort !== 'recommended' ? ' posts-filter-toggle--disabled' : ''
-                }`}
-              >
-                <span>显示已读/互动过的帖子</span>
-                <button
-                  aria-checked={showConsumedPosts}
-                  aria-label="显示已读/互动过的帖子"
-                  className="switch posts-filter-switch"
-                  data-checked={showConsumedPosts}
-                  disabled={recommendationSort !== 'recommended'}
-                  onClick={() => setShowConsumedPosts((current) => !current)}
-                  role="switch"
-                  type="button"
-                >
-                  <span className="switch-knob" />
-                </button>
-              </label>
+              {isAuthenticated ? (
+                <>
+                  <button
+                    aria-selected={recommendationSort === 'liked'}
+                    className={`posts-tab${recommendationSort === 'liked' ? ' posts-tab--active' : ''}`}
+                    onClick={() => setRecommendationSort('liked')}
+                    role="tab"
+                    type="button"
+                  >
+                    赞
+                  </button>
+                  <button
+                    aria-selected={recommendationSort === 'collected'}
+                    className={`posts-tab${recommendationSort === 'collected' ? ' posts-tab--active' : ''}`}
+                    onClick={() => setRecommendationSort('collected')}
+                    role="tab"
+                    type="button"
+                  >
+                    收藏
+                  </button>
+                  <button
+                    aria-selected={recommendationSort === 'mine'}
+                    className={`posts-tab${recommendationSort === 'mine' ? ' posts-tab--active' : ''}`}
+                    onClick={() => setRecommendationSort('mine')}
+                    role="tab"
+                    type="button"
+                  >
+                    我的
+                  </button>
+                </>
+              ) : null}
             </div>
           </div>
 
@@ -332,24 +365,10 @@ export function PostsPage() {
             onTogglePostMenu={(postId) =>
               setOpenMenuPostId((current) => (current === postId ? null : postId))
             }
-            onRequestDelete={(item) => {
-              setDeleteTarget(item)
-              setOpenMenuPostId(null)
-            }}
+            onRequestDelete={handleDeletePost}
           />
         </section>
 
-        <aside className="posts-side-stack" aria-label="推荐关注">
-          <section className="hot-panel" aria-labelledby="follow-recommendation-title">
-            <div className="hot-panel-heading">
-              <h2 className="hot-panel-title" id="follow-recommendation-title">
-                推荐关注
-              </h2>
-              <span className="hot-panel-badge">即将上线</span>
-            </div>
-            <FollowRecommendationPlaceholder />
-          </section>
-        </aside>
       </div>
 
       {activeModal?.type === 'publish' ? (
@@ -359,17 +378,6 @@ export function PostsPage() {
           onPublished={(post) => {
             addPublishedPost(post)
             setActiveModal(null)
-          }}
-        />
-      ) : null}
-      {deleteTarget ? (
-        <DeletePostDialog
-          apiBaseUrl={settings.apiBaseUrl}
-          item={deleteTarget}
-          onClose={() => setDeleteTarget(null)}
-          onDeleted={(postId) => {
-            removeDeletedPost(postId)
-            setDeleteTarget(null)
           }}
         />
       ) : null}
@@ -399,7 +407,7 @@ function RecommendationList({
 }: {
   apiBaseUrl: string
   userId: string  // 仅用于状态比较（检测用户切换），不传给子组件
-  sort: RecommendationSort
+  sort: PostFilterMode
   state: RecommendationState
   highlightId: string | null
   expandedCommentPostId: string | null
@@ -444,7 +452,7 @@ function RecommendationList({
   ) {
     return (
       <p className="post-status" role="status">
-        {RECOMMENDATION_SORT_LOADING_TEXT[sort]}
+        {POST_FILTER_LOADING_TEXT[sort]}
       </p>
     )
   }
@@ -458,7 +466,7 @@ function RecommendationList({
   }
 
   if (state.items.length === 0) {
-    return <p className="post-status">{RECOMMENDATION_SORT_EMPTY_TEXT[sort]}</p>
+    return <p className="post-status">{POST_FILTER_EMPTY_TEXT[sort]}</p>
   }
 
   return (
@@ -495,35 +503,18 @@ function RecommendationList({
                   <div className="post-meta">
                     <span className="post-meta-left">
                       <span className="post-author">{author.name}</span>
-                      {ownedByMe ? <span className="post-owner-badge">我发布的</span> : null}
+                      <span className="post-board-tag">{getBoardLabel(item.board)}</span>
                       {publishedDate ? (
                         <span className="post-published-date">{publishedDate}</span>
                       ) : null}
                     </span>
                     {ownedByMe ? (
-                      <span className="post-menu-shell">
-                        <button
-                          aria-expanded={openMenuPostId === item.post_id}
-                          aria-label={`更多操作：${item.title}`}
-                          className="post-more-button"
-                          onClick={() => onTogglePostMenu(item.post_id)}
-                          type="button"
-                        >
-                          ⋯
-                        </button>
-                        {openMenuPostId === item.post_id ? (
-                          <span className="post-card-menu" role="menu">
-                            <button
-                              className="post-card-menu-item post-card-menu-item--danger"
-                              onClick={() => onRequestDelete(item)}
-                              role="menuitem"
-                              type="button"
-                            >
-                              删除这条帖子
-                            </button>
-                          </span>
-                        ) : null}
-                      </span>
+                      <PostMenuButton
+                        postTitle={item.title}
+                        isOpen={openMenuPostId === item.post_id}
+                        onToggle={() => onTogglePostMenu(item.post_id)}
+                        onDelete={() => onRequestDelete(item)}
+                      />
                     ) : null}
                   </div>
                   <h2 className="post-title">
@@ -721,57 +712,6 @@ function PublishPostPanel({
   )
 }
 
-function DeletePostDialog({
-  apiBaseUrl,
-  item,
-  onClose,
-  onDeleted,
-}: {
-  apiBaseUrl: string
-  item: RecommendationDisplayItem
-  onClose: () => void
-  onDeleted: (postId: string) => void
-}) {
-  const [status, setStatus] = useState<'idle' | 'submitting'>('idle')
-  const [error, setError] = useState<string | null>(null)
-
-  const confirmDelete = async () => {
-    setStatus('submitting')
-    setError(null)
-    try {
-      await deletePost(apiBaseUrl, item.post_id)
-      onDeleted(item.post_id)
-    } catch (err: unknown) {
-      setError(err instanceof ApiError ? err.message : '删除失败，请稍后重试。')
-      setStatus('idle')
-    }
-  }
-
-  return (
-    <PostModal title="确认删除帖子" onClose={onClose}>
-      <p className="post-delete-copy">删除后，这条帖子及其评论、点赞会从信息流移除。</p>
-      {error ? (
-        <p className="post-comments-status post-comments-status--error" role="alert">
-          {error}
-        </p>
-      ) : null}
-      <div className="post-delete-actions">
-        <button className="secondary-button" onClick={onClose} type="button">
-          取消
-        </button>
-        <button
-          className="danger-button"
-          disabled={status === 'submitting'}
-          onClick={confirmDelete}
-          type="button"
-        >
-          {status === 'submitting' ? '删除中...' : '确认删除'}
-        </button>
-      </div>
-    </PostModal>
-  )
-}
-
 function getPostAuthor(item: RecommendationItem): { name: string; initial: string } {
   if (item.author_name?.trim()) {
     const name = item.author_name.trim()
@@ -920,6 +860,57 @@ function isPostOwnedByUser(item: RecommendationDisplayItem, userId: string): boo
   return Boolean(safeUserId && item.author_user_id?.trim() === safeUserId)
 }
 
+function PostMenuButton({
+  postTitle,
+  isOpen,
+  onToggle,
+  onDelete,
+}: {
+  postTitle: string
+  isOpen: boolean
+  onToggle: () => void
+  onDelete: () => void
+}) {
+  const shellRef = useRef<HTMLSpanElement>(null)
+
+  useEffect(() => {
+    if (!isOpen) return
+    const handler = (e: MouseEvent) => {
+      if (shellRef.current && !shellRef.current.contains(e.target as Node)) {
+        onToggle()
+      }
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [isOpen, onToggle])
+
+  return (
+    <span className="post-menu-shell" ref={shellRef}>
+      <button
+        aria-expanded={isOpen}
+        aria-label={`更多操作：${postTitle}`}
+        className="post-more-button"
+        onClick={onToggle}
+        type="button"
+      >
+        ⋯
+      </button>
+      {isOpen ? (
+        <span className="post-card-menu" role="menu">
+          <button
+            className="post-card-menu-item post-card-menu-item--danger"
+            onClick={onDelete}
+            role="menuitem"
+            type="button"
+          >
+            删除帖子
+          </button>
+        </span>
+      ) : null}
+    </span>
+  )
+}
+
 function PostSummary({
   content,
   expanded,
@@ -951,10 +942,3 @@ function stableIndex(value: string, size: number): number {
   return size > 0 ? total % size : 0
 }
 
-function FollowRecommendationPlaceholder() {
-  return (
-    <p className="hot-status">
-      推荐关注功能暂未开放。
-    </p>
-  )
-}

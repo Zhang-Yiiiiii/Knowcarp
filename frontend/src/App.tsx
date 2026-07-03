@@ -10,7 +10,6 @@ import { ProfilePage } from './pages/ProfilePage'
 import { AdminProfilePage } from './pages/AdminProfilePage'
 import { AdminPage } from './pages/AdminPage'
 import { NotificationPage } from './pages/NotificationPage'
-import { NotificationSettingsPage } from './pages/NotificationSettingsPage'
 import { AuthGuard } from './features/auth/AuthGuard'
 import { ToastProvider } from './components/toast'
 
@@ -51,8 +50,6 @@ export function App() {
             }
           />
           <Route path="/notification" element={<NotificationPage />} />
-          <Route path="/settings/notification" element={<NotificationSettingsPage />} />
-          <Route path="/settings/account" element={<NotificationSettingsPage />} />
           <Route path="*" element={<Navigate to="/chat" replace />} />
         </Route>
       </Routes>
