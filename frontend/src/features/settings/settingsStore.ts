@@ -6,7 +6,7 @@ import { isAccentTheme } from './types'
 import { generateId } from '../../utils/id'
 
 export const SETTINGS_STORAGE_KEY = 'knowcarp.settings'
-const DEFAULT_API_BASE_URL = 'http://127.0.0.1:8011'
+const DEFAULT_API_BASE_URL = ''
 
 /** 校验并规范化后端地址，避免把前端页面地址或相对路径当作 API 根地址。 */
 export function normalizeApiBaseUrl(value: unknown): string | null {
@@ -17,6 +17,10 @@ export function normalizeApiBaseUrl(value: unknown): string | null {
   const trimmed = value.trim()
   if (!trimmed) {
     return null
+  }
+
+  if (trimmed.startsWith('/')) {
+    return trimmed.replace(/\/+$/, '')
   }
 
   try {

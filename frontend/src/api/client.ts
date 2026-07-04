@@ -222,7 +222,8 @@ export async function streamApiFetch(
 }
 
 export function buildApiUrl(baseUrl: string, path: string): string {
-  return `${baseUrl.replace(/\/+$/, '')}${path}`
+  const base = baseUrl.trim() || "/api"
+  return `${base.replace(/\/+$/, '')}${path}`
 }
 
 function withRequestHeaders(init?: RequestInit): RequestInit {
