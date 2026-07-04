@@ -37,9 +37,38 @@ function findContributionContext(messages: ChatMessage[]): ContributionContext |
   return null
 }
 
+const mobileMediaQuery = '(max-width: 680px)'
+
+function getIsMobileViewport() {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia(mobileMediaQuery).matches
+    : false
+}
+
+function useIsMobileViewport() {
+  const [isMobile, setIsMobile] = useState(getIsMobileViewport)
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return
+    }
+
+    const mediaQuery = window.matchMedia(mobileMediaQuery)
+    const handleChange = (event: MediaQueryListEvent) => {
+      setIsMobile(event.matches)
+    }
+
+    mediaQuery.addEventListener('change', handleChange)
+    return () => mediaQuery.removeEventListener('change', handleChange)
+  }, [])
+
+  return isMobile
+}
+
 export function ChatPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [isSidebarOpen, setIsSidebarOpen] = useState(true)
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
   const draft = searchParams.get('draft') ?? ''
   const { settings, updateSettings } = useSettings()
   const {
@@ -136,41 +165,103 @@ export function ChatPage() {
     }))
   }
 
+  const isMobile = useIsMobileViewport()
+
+  const openSidebar = () => {
+    if (isMobile) {
+      setMobileSidebarOpen(true)
+    } else {
+      setIsSidebarOpen(true)
+    }
+  }
+
+  const closeSidebar = () => {
+    setMobileSidebarOpen(false)
+    setIsSidebarOpen(false)
+  }
+
   return (
     <div
       className={
         isSidebarOpen ? 'chat-shell' : 'chat-shell chat-shell--sidebar-hidden'
       }
     >
-      {isSidebarOpen ? (
-        <ChatSessionSidebar
-          conversations={conversations}
-          activeConversationId={activeConversationId}
-          searchText={conversationSearchText}
-          isLoading={isLoadingConversations}
-          error={conversationListError}
-          deletingConversationId={deletingConversationId}
-          disabled={isSending || isLoadingConversation}
-          onCloseSidebar={() => setIsSidebarOpen(false)}
-          onSearchTextChange={setConversationSearchText}
-          onStartNewConversation={startNewConversation}
-          onOpenConversation={openConversation}
-          onDeleteConversation={(conversationId) => {
-            void deleteConversationById(conversationId)
-          }}
-        />
-      ) : (
-        <button
-          className="chat-sidebar-dock"
-          type="button"
-          aria-label="打开边栏"
-          onClick={() => setIsSidebarOpen(true)}
-        >
-          <SidebarPanelIcon direction="open" />
-          <span className="chat-sidebar-dock-tooltip" aria-hidden="true">
-            打开边栏
-          </span>
-        </button>
+      {/* 移动端：侧边栏遮罩 + 抽屉 overlay */}
+      {isMobile && (
+        <>
+          {mobileSidebarOpen && (
+            <>
+              <div
+                className="chat-sidebar-backdrop"
+                onClick={closeSidebar}
+                aria-hidden="true"
+              />
+              <ChatSessionSidebar
+                conversations={conversations}
+                activeConversationId={activeConversationId}
+                searchText={conversationSearchText}
+                isLoading={isLoadingConversations}
+                error={conversationListError}
+                deletingConversationId={deletingConversationId}
+                disabled={isSending || isLoadingConversation}
+                onCloseSidebar={closeSidebar}
+                onSearchTextChange={setConversationSearchText}
+                onStartNewConversation={startNewConversation}
+                onOpenConversation={openConversation}
+                onDeleteConversation={(conversationId) => {
+                  void deleteConversationById(conversationId)
+                }}
+              />
+            </>
+          )}
+          {!mobileSidebarOpen && (
+            <button
+              className="chat-sidebar-dock"
+              type="button"
+              aria-label="打开边栏"
+              onClick={openSidebar}
+            >
+              <SidebarPanelIcon direction="open" />
+              <span className="chat-sidebar-dock-tooltip" aria-hidden="true">
+                打开边栏
+              </span>
+            </button>
+          )}
+        </>
+      )}
+
+      {/* 桌面端：侧边栏（在网格内）或 dock 按钮 */}
+      {!isMobile && (
+        isSidebarOpen ? (
+          <ChatSessionSidebar
+            conversations={conversations}
+            activeConversationId={activeConversationId}
+            searchText={conversationSearchText}
+            isLoading={isLoadingConversations}
+            error={conversationListError}
+            deletingConversationId={deletingConversationId}
+            disabled={isSending || isLoadingConversation}
+            onCloseSidebar={() => setIsSidebarOpen(false)}
+            onSearchTextChange={setConversationSearchText}
+            onStartNewConversation={startNewConversation}
+            onOpenConversation={openConversation}
+            onDeleteConversation={(conversationId) => {
+              void deleteConversationById(conversationId)
+            }}
+          />
+        ) : (
+          <button
+            className="chat-sidebar-dock"
+            type="button"
+            aria-label="打开边栏"
+            onClick={openSidebar}
+          >
+            <SidebarPanelIcon direction="open" />
+            <span className="chat-sidebar-dock-tooltip" aria-hidden="true">
+              打开边栏
+            </span>
+          </button>
+        )
       )}
 
       <section className="page chat-main" aria-label="聊天">
