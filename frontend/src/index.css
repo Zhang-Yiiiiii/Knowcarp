@@ -3010,17 +3010,6 @@ textarea {
     gap: 12px;
   }
 
-  .notif-bell-dropdown {
-    position: fixed;
-    top: 56px;
-    left: 8px;
-    right: 8px;
-    width: auto;
-    max-width: none;
-    max-height: 60vh;
-    overflow-y: auto;
-  }
-
   /* ---- 通知页 ---- */
 
   .notif-page {
@@ -6236,6 +6225,28 @@ textarea {
 }
 
 .notif-bell-dropdown-link:hover { color: var(--brand); }
+
+@media (max-width: 680px) {
+  .notif-bell-dropdown {
+    position: fixed;
+    top: 56px;
+    left: 8px;
+    right: 8px;
+    display: flex;
+    flex-direction: column;
+    width: auto;
+    max-width: calc(100vw - 16px);
+    max-height: min(60vh, calc(100dvh - 72px));
+    overflow: hidden;
+    border-radius: 16px;
+  }
+
+  .notif-bell-dropdown-list {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+  }
+}
 
 /* ---- 类型图标 ---- */
 .notif-type-icon {
