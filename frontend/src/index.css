@@ -6920,3 +6920,326 @@ button {
 [data-theme='dark'] .cp-progress-track {
   background: linear-gradient(90deg, var(--brand), #34d399);
 }
+
+/* ==========================================================================
+   首页动画（未登录态默认界面）
+   独立的品牌视觉时刻：固定字面配色，不随 app 的浅色/深色主题变量变化。
+   ========================================================================== */
+
+@keyframes home-koiRise {
+  from { opacity: 0; filter: blur(28px); transform: translateY(150px) rotate(5deg) scale(0.92); }
+  to   { opacity: 1; filter: blur(0px); transform: translateY(0) rotate(0deg) scale(1); }
+}
+@keyframes home-koiBob {
+  0%, 100% { transform: translateY(0px) rotate(-1.6deg); }
+  50%      { transform: translateY(-24px) rotate(1.8deg); }
+}
+@keyframes home-inkReveal {
+  from { opacity: 0; filter: blur(18px); transform: translateY(46px); }
+  to   { opacity: 1; filter: blur(0px); transform: translateY(0); }
+}
+@keyframes home-fadeUp {
+  from { opacity: 0; transform: translateY(24px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes home-sealIn {
+  0%   { opacity: 0; transform: scale(1.7) rotate(10deg); }
+  70%  { opacity: 1; transform: scale(0.94) rotate(2deg); }
+  100% { opacity: 1; transform: scale(1) rotate(3deg); }
+}
+@keyframes home-mistBreath {
+  0%, 100% { opacity: 0.5; }
+  50%      { opacity: 0.9; }
+}
+@keyframes home-waveSway {
+  0%, 100% { transform: translateX(-1.6%); }
+  50%      { transform: translateX(1.6%); }
+}
+@keyframes home-glowPulse {
+  0%, 100% { opacity: 0.35; }
+  50%      { opacity: 0.7; }
+}
+@keyframes home-swimApartL {
+  0%, 100% { transform: translate(0px, 0px); }
+  50%      { transform: translate(-9px, -4px); }
+}
+@keyframes home-swimApartR {
+  0%, 100% { transform: translate(0px, 0px); }
+  50%      { transform: translate(9px, 4px); }
+}
+
+.home-page {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: radial-gradient(1300px 900px at 70% 36%, #ffffff 0%, #f7f8fa 46%, #edf0f4 100%);
+  font-family: 'Noto Sans SC', sans-serif;
+  color: #3a4048;
+  cursor: default;
+  z-index: 1000;
+}
+
+.home-page__canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+}
+
+.home-page__mist {
+  position: absolute;
+  z-index: 1;
+  will-change: transform;
+  pointer-events: none;
+}
+.home-page__mist--a { left: 44%; top: 6%; width: 56vw; height: 60vh; }
+.home-page__mist--b { left: -8%; bottom: 4%; width: 48vw; height: 46vh; }
+
+.home-page__mist-glow {
+  width: 100%;
+  height: 100%;
+  filter: blur(30px);
+}
+.home-page__mist-glow--a {
+  background: radial-gradient(closest-side, rgba(255, 150, 80, 0.16), rgba(255, 150, 80, 0));
+  animation: home-mistBreath 9s ease-in-out infinite;
+}
+.home-page__mist-glow--b {
+  background: radial-gradient(closest-side, rgba(255, 170, 110, 0.12), rgba(255, 170, 110, 0));
+  filter: blur(36px);
+  animation: home-mistBreath 12s ease-in-out 3s infinite;
+}
+
+.home-page__koi {
+  position: absolute;
+  z-index: 3;
+  right: 7vw;
+  top: 9vh;
+  will-change: transform;
+  pointer-events: none;
+}
+.home-page__koi-rise {
+  animation: home-koiRise 2.4s cubic-bezier(0.19, 0.72, 0.22, 1) 0.25s both;
+}
+.home-page__koi-bob {
+  animation: home-koiBob 7.5s ease-in-out 2.65s infinite;
+}
+.home-page__koi-wrap {
+  position: relative;
+}
+.home-page__koi-glow {
+  position: absolute;
+  left: 50%;
+  top: 52%;
+  width: 44vh;
+  height: 44vh;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(closest-side, rgba(255, 145, 70, 0.22), rgba(255, 145, 70, 0));
+  filter: blur(24px);
+  animation: home-glowPulse 6s ease-in-out infinite;
+}
+.home-page__koi-img {
+  position: relative;
+  height: 80vh;
+  display: block;
+  filter: hue-rotate(165deg) saturate(1.35) brightness(1.06)
+    drop-shadow(0 0 42px rgba(255, 140, 64, 0.3))
+    drop-shadow(0 26px 56px rgba(80, 45, 15, 0.22));
+}
+
+.home-page__wave {
+  position: absolute;
+  left: -4vw;
+  right: -4vw;
+  will-change: transform;
+  pointer-events: none;
+}
+.home-page__wave--back {
+  z-index: 4;
+  bottom: 0;
+  height: 24vh;
+  animation: home-fadeUp 1.6s ease 0.5s both;
+}
+.home-page__wave--front {
+  z-index: 5;
+  bottom: -2vh;
+  height: 17vh;
+  animation: home-fadeUp 1.6s ease 0.75s both;
+}
+.home-page__wave-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.home-page__wave-svg--back {
+  animation: home-waveSway 16s ease-in-out infinite;
+}
+.home-page__wave-svg--front {
+  animation: home-waveSway 11s ease-in-out reverse infinite;
+}
+
+.home-page__nav {
+  position: absolute;
+  z-index: 7;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 30px 52px;
+  animation: home-fadeUp 1.2s ease 0.15s both;
+}
+.home-page__brand {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.home-page__brand-cn {
+  font-family: 'Noto Serif SC', serif;
+  font-weight: 700;
+  font-size: 21px;
+  color: #22272e;
+  letter-spacing: 0.12em;
+}
+.home-page__brand-en {
+  font-size: 12px;
+  font-weight: 400;
+  color: #a3acb6;
+  letter-spacing: 0.3em;
+}
+
+.home-page__content-outer {
+  position: absolute;
+  z-index: 6;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  padding-left: 7.5vw;
+  pointer-events: none;
+}
+.home-page__content {
+  will-change: transform;
+  max-width: 46vw;
+}
+
+.home-page__eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  animation: home-fadeUp 1.4s ease 0.6s both;
+}
+.home-page__eyebrow-line {
+  display: block;
+  width: 44px;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(255, 138, 61, 0.9), rgba(255, 138, 61, 0));
+}
+.home-page__eyebrow-text {
+  font-size: 13px;
+  font-weight: 400;
+  color: #d97b30;
+  letter-spacing: 0.42em;
+}
+
+.home-page__title-en {
+  display: flex;
+  align-items: baseline;
+  margin-top: 24px;
+  font-weight: 300;
+  font-size: clamp(38px, 3.8vw, 60px);
+  letter-spacing: 0.16em;
+  animation: home-fadeUp 1.5s ease 0.7s both;
+}
+.home-page__title-en-a {
+  display: inline-block;
+  color: #262b33;
+  animation: home-swimApartL 5.5s ease-in-out 2.2s infinite;
+  text-shadow: 0 2px 24px rgba(255, 150, 80, 0.2);
+}
+.home-page__title-en-b {
+  display: inline-block;
+  background: linear-gradient(135deg, #ff8a3d 0%, #ff6a1f 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: home-swimApartR 5.5s ease-in-out 2.2s infinite;
+  filter: drop-shadow(0 4px 16px rgba(255, 122, 47, 0.35));
+}
+
+.home-page__title-cn {
+  display: flex;
+  align-items: flex-start;
+  gap: 22px;
+  margin-top: 18px;
+  animation: home-inkReveal 1.8s cubic-bezier(0.2, 0.7, 0.2, 1) 0.8s both;
+}
+.home-page__title-cn-text {
+  margin: 0;
+  font-family: 'Noto Serif SC', serif;
+  font-weight: 900;
+  font-size: clamp(72px, 8.6vw, 124px);
+  line-height: 1.06;
+  letter-spacing: 0.06em;
+  background: linear-gradient(180deg, #262b33 30%, #5a636e 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  text-wrap: balance;
+}
+.home-page__seal {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  margin-top: 14px;
+  background: #e2542c;
+  border-radius: 7px;
+  box-shadow: 0 6px 22px rgba(226, 84, 44, 0.35), inset 0 0 0 2px rgba(255, 255, 255, 0.25);
+  font-family: 'Noto Serif SC', serif;
+  font-weight: 900;
+  font-size: 27px;
+  color: #fdf3ea;
+  animation: home-sealIn 0.9s cubic-bezier(0.34, 1.4, 0.5, 1) 1.9s both;
+}
+
+.home-page__slogan {
+  margin: 34px 0 0;
+  font-family: 'Noto Serif SC', serif;
+  font-weight: 600;
+  font-size: clamp(22px, 2vw, 30px);
+  color: #8f99a5;
+  letter-spacing: 0.3em;
+}
+
+.home-page__cta-wrap {
+  margin-top: 52px;
+  pointer-events: auto;
+  animation: home-fadeUp 1.4s ease 1.7s both;
+}
+.home-page__cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  padding: 17px 46px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #ff9440 0%, #ff6a1f 100%);
+  color: #ffffff;
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: 0.28em;
+  text-decoration: none;
+  box-shadow: 0 10px 36px rgba(255, 122, 47, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+.home-page__cta:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 16px 46px rgba(255, 122, 47, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+.home-page__cta-arrow {
+  font-family: serif;
+  letter-spacing: 0;
+  font-size: 19px;
+}
