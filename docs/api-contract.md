@@ -537,7 +537,7 @@ data: {"detail":"错误信息"}
 
 `DELETE /posts/{post_id}`（需认证：`Authorization: Bearer <token>`）
 
-删除当前用户自己发布的帖子。只有 `author_user_id` 与当前登录用户 ID 一致时允许删除。成功返回 `204 No Content`；帖子不存在返回 `404`；非作者删除返回 `403`。删除采用物理删除，相关点赞、评论和行为事件由 SQLite 外键级联清理。
+删除当前用户自己发布的帖子；管理员可删除任意帖子。当前登录用户是作者，或 `role='admin'` 时允许删除。成功返回 `204 No Content`；帖子不存在返回 `404`；普通非作者删除返回 `403`。删除采用物理删除，相关点赞、评论和行为事件由 SQLite 外键级联清理。
 
 `POST /posts/{post_id}/like`（需认证：`Authorization: Bearer <token>`）
 

@@ -196,6 +196,62 @@ button {
   outline-offset: 2px;
 }
 
+/* ============ 移动端基础规则 ============ */
+
+html,
+body,
+#root,
+.app-shell {
+  /* 使用 dvh 避免手机浏览器地址栏导致视口跳动 */
+  min-height: 100dvh;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  -moz-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  overflow-x: hidden;
+}
+
+/* 防止 flex/grid 子元素撑破父容器 */
+*,
+*::before,
+*::after {
+  min-width: 0;
+}
+
+/* 媒体元素不溢出 */
+img,
+video,
+svg {
+  max-width: 100%;
+  height: auto;
+}
+
+/* 表格、代码块、长文本防溢出 */
+table {
+  max-width: 100%;
+}
+
+pre,
+code {
+  max-width: 100%;
+  overflow-wrap: break-word;
+  white-space: pre-wrap;
+}
+
+a,
+button,
+input,
+select,
+textarea {
+  /* 可触控元素最小尺寸 */
+  touch-action: manipulation;
+}
+
 /* ============ 主布局 ============ */
 
 .app-shell {
@@ -2679,35 +2735,91 @@ button {
 
 @media (max-width: 680px) {
   .app-shell {
-    min-height: 100%;
+    min-height: 100dvh;
     height: auto;
   }
+
+  /* ---- 顶部导航 ---- */
 
   .app-header {
     height: auto;
-    padding: 14px 16px;
-    align-items: flex-start;
+    min-height: 56px;
+    padding: 10px 12px;
+    align-items: center;
     flex-wrap: wrap;
+    gap: 8px;
   }
 
   .app-brand {
-    flex: 1 1 auto;
+    flex: 0 0 auto;
+    gap: 8px;
+  }
+
+  .app-brand-badge {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+
+  .app-brand-name {
+    font-size: 14px;
+  }
+
+  .app-brand-tag {
+    display: none;
   }
 
   .app-nav {
     order: 3;
     width: 100%;
-    justify-content: space-between;
+    justify-content: flex-start;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 10px;
+    background: var(--surface-2);
+  }
+
+  .app-nav::-webkit-scrollbar {
+    display: none;
   }
 
   .app-nav-item {
-    flex: 1;
-    justify-content: center;
-    padding-inline: 10px;
+    flex: 0 0 auto;
+    flex-shrink: 0;
+    white-space: nowrap;
+    font-size: 13px;
+    padding: 7px 14px;
   }
 
+  .app-nav-icon {
+    display: none;
+  }
+
+  .app-header-actions {
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .app-header-actions .theme-toggle,
+  .app-header-actions .login-btn {
+    width: 36px;
+    height: 36px;
+    font-size: 12px;
+    border-radius: 10px;
+  }
+
+  .login-btn {
+    padding: 6px 12px;
+    font-size: 12px;
+  }
+
+  /* ---- 内容区 ---- */
+
   .app-content {
-    padding: 20px 12px 24px;
+    padding: 16px 8px 24px;
     overflow: visible;
   }
 
@@ -2717,21 +2829,53 @@ button {
     flex-direction: column;
   }
 
+  .page-title {
+    font-size: 20px;
+  }
+
+  .page-subtitle {
+    font-size: 12px;
+  }
+
+  /* ---- 帖子 ---- */
+
   .posts-page-header .primary-button {
-    width: 100%;
+    width: fit-content;
+    max-width: 100%;
+    min-height: 40px;
+    justify-content: center;
+    white-space: nowrap;
+  }
+
+  .posts-tabs {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+  }
+
+  .posts-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .posts-tab {
+    flex-shrink: 0;
+    white-space: nowrap;
+    font-size: 13px;
+    padding: 7px 14px;
   }
 
   .post-card {
-    grid-template-columns: 1fr;
+    padding: 14px;
   }
 
   .post-card-body {
-    --post-avatar-size: 44px;
+    --post-avatar-size: 40px;
   }
 
   .post-avatar {
-    width: 44px;
-    height: 44px;
+    width: 40px;
+    height: 40px;
     border-radius: 50%;
   }
 
@@ -2743,32 +2887,41 @@ button {
     grid-column: 2;
   }
 
+  /* ---- 聊天输入 ---- */
+
   .chat-input {
     align-items: stretch;
     flex-direction: column;
-    gap: 14px;
-    padding: 14px 14px 12px;
-    border-radius: 24px;
+    gap: 10px;
+    padding: 12px 12px 10px;
+    border-radius: 20px;
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+  }
+
+  .chat-input-field {
+    font-size: 16px;
   }
 
   .chat-input-attachments {
-    gap: 10px;
+    gap: 8px;
   }
 
   .chat-input-attachment-card {
-    width: 88px;
-    min-height: 88px;
-    padding-top: 13px;
+    width: 80px;
+    min-height: 80px;
+    padding-top: 10px;
   }
 
   .chat-input-editor,
   .chat-input-field {
-    min-height: 72px;
+    min-height: 64px;
   }
 
   .chat-input-footer {
     flex-wrap: wrap;
-    row-gap: 8px;
+    row-gap: 6px;
   }
 
   .chat-input-actions {
@@ -2778,6 +2931,105 @@ button {
   .chat-input-send {
     justify-content: center;
     min-height: 0;
+    width: 38px;
+    height: 38px;
+  }
+
+  /* ---- 管理后台 ---- */
+
+  .admin-layout {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .admin-sidebar {
+    width: 100%;
+    flex-shrink: 0;
+    flex-direction: row;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 6px;
+    border-radius: 14px;
+    scrollbar-width: none;
+  }
+
+  .admin-sidebar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .admin-sidebar-header {
+    display: none;
+  }
+
+  .admin-sidebar-nav {
+    flex-direction: row;
+    gap: 2px;
+    padding: 0;
+    flex-wrap: nowrap;
+  }
+
+  .admin-sidebar-item {
+    white-space: nowrap;
+    flex-shrink: 0;
+    padding: 8px 14px;
+    font-size: 13px;
+    border-radius: 10px;
+  }
+
+  .admin-sidebar-count {
+    display: none;
+  }
+
+  .admin-sidebar-footer {
+    display: none;
+  }
+
+  .admin-main {
+    padding: 8px 0;
+  }
+
+  .admin-main table,
+  .admin-main .table-wrap {
+    display: block;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    max-width: 100%;
+  }
+
+  /* ---- 弹窗 & 下拉 ---- */
+
+  .post-publish-panel {
+    max-width: calc(100vw - 16px);
+    margin: 8px;
+    border-radius: 16px;
+    max-height: 90vh;
+    overflow-y: auto;
+  }
+
+  .post-publish-form {
+    gap: 12px;
+  }
+
+  /* ---- 通知页 ---- */
+
+  .notif-page {
+    padding: 0 4px;
+  }
+
+  .notif-tabs {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+  }
+
+  .notif-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .notif-tab {
+    flex-shrink: 0;
+    white-space: nowrap;
   }
 }
 
@@ -3214,6 +3466,70 @@ button {
 
   .chat-sidebar-dock {
     margin-top: 10px;
+  }
+}
+
+/* ---- 聊天页移动端（680px 以下）---- */
+
+@media (max-width: 680px) {
+  .chat-shell {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 100%;
+    gap: 0;
+  }
+
+  .chat-shell--sidebar-hidden {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 100%;
+    gap: 0;
+  }
+
+  .chat-sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 280px;
+    max-width: 85vw;
+    z-index: 100;
+    border-radius: 0 16px 16px 0;
+    transform: translateX(0);
+    transition: transform 0.28s var(--ease);
+    box-shadow: var(--sh-xl);
+  }
+
+  .chat-sidebar-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.35);
+    z-index: 99;
+    opacity: 1;
+    transition: opacity 0.28s var(--ease);
+  }
+
+  .leaderboard-panel {
+    display: none;
+  }
+
+  .chat-sidebar-dock {
+    margin-top: 6px;
+    margin-left: 4px;
+  }
+
+  .chat-main {
+    padding: 0 4px;
+  }
+
+  .chat-body {
+    padding: 12px 8px;
+  }
+
+  .chat-message {
+    padding: 0 4px;
+  }
+
+  .chat-bubble {
+    max-width: 92%;
   }
 }
 
@@ -5910,6 +6226,28 @@ button {
 
 .notif-bell-dropdown-link:hover { color: var(--brand); }
 
+@media (max-width: 680px) {
+  .notif-bell-dropdown {
+    position: fixed;
+    top: 56px;
+    left: 8px;
+    right: 8px;
+    display: flex;
+    flex-direction: column;
+    width: auto;
+    max-width: calc(100vw - 16px);
+    max-height: min(60vh, calc(100dvh - 72px));
+    overflow: hidden;
+    border-radius: 16px;
+  }
+
+  .notif-bell-dropdown-list {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+  }
+}
+
 /* ---- 类型图标 ---- */
 .notif-type-icon {
   display: grid;
@@ -6070,6 +6408,18 @@ button {
   font-size: 14px;
 }
 
+@media (max-width: 780px) {
+  .page.notif-page .notif-page-header {
+    align-items: flex-start;
+    flex-direction: column;
+    justify-content: flex-start;
+    text-align: left;
+  }
+
+  .page.notif-page .notif-page-header > div {
+    width: 100%;
+  }
+}
 
 /* ---- 设置页（三列卡片布局） ---- */
 .settings-layout {
@@ -6261,14 +6611,6 @@ button {
     border-left: none;
   }
   .settings-nav-item--active { border-left: none; }
-}
-
-@media (max-width: 680px) {
-  .notif-bell-dropdown {
-    width: calc(100vw - 32px);
-    right: -140px;
-    max-width: 370px;
-  }
 }
 
 /* ============ 消息通知 End ============ */

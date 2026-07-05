@@ -149,13 +149,17 @@ def delete_post(
     current_user: UserRow = Depends(get_current_user),
     store: PostStore = Depends(get_post_store),
 ) -> Response:
-    """仅允许作者删除自己的帖子；删除后评论和点赞由 SQLite 级联清理。"""
+    """允许作者或管理员删除帖子；删除后评论和点赞由 SQLite 级联清理。"""
 
-    result = store.delete_post(post_id, user_id=current_user.id)
+    result = store.delete_post(
+        post_id,
+        user_id=current_user.id,
+        allow_any=current_user.role == "admin",
+    )
     if result == "missing":
         raise HTTPException(status_code=404, detail="帖子不存在。")
     if result == "forbidden":
-        raise HTTPException(status_code=403, detail="只能删除自己发布的帖子。")
+        raise HTTPException(status_code=403, detail="只能删除自己发布的帖子，或使用管理员身份删除。")
     invalidate_reco_pipeline()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

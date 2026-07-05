@@ -10,13 +10,18 @@ import { PostsPage } from './PostsPage'
 import { ToastProvider } from '../components/toast'
 import * as clipboard from '../utils/clipboard'
 
-// Mock useAuth — authenticated user for write operation tests
+const mockAuthState = vi.hoisted(() => ({
+  isAdmin: false,
+  role: 'user' as 'user' | 'admin',
+}))
+
+// Mock useAuth - authenticated user for write operation tests
 vi.mock('../features/auth/useAuth', () => ({
   useAuth: () => ({
     userId: 1,
     isAuthenticated: true,
-    isAdmin: false,
-    user: { id: 1, username: 'test', displayName: '测试用户', avatar: '', role: 'user' as const, createdAt: '2026-01-01' },
+    isAdmin: mockAuthState.isAdmin,
+    user: { id: 1, username: 'test', displayName: '测试用户', avatar: '', role: mockAuthState.role, createdAt: '2026-01-01' },
     token: 'test-token',
     username: 'test',
     displayName: '测试用户',
@@ -152,6 +157,8 @@ function hasPostEventCall(
 }
 
 afterEach(() => {
+  mockAuthState.isAdmin = false
+  mockAuthState.role = 'user'
   vi.useRealTimers()
   vi.unstubAllGlobals()
   localStorage.clear()
@@ -370,6 +377,47 @@ describe('PostsPage', () => {
       expect(screen.queryByText('我发布的帖子')).not.toBeInTheDocument()
     })
     expect(screen.getByText('别人发布的帖子')).toBeInTheDocument()
+  })
+
+  it('管理员可以看到并删除别人发布的帖子', async () => {
+    mockAuthState.isAdmin = true
+    mockAuthState.role = 'admin'
+    useFixedUserId()
+    vi.stubGlobal(
+      'fetch',
+      fakeFetchByPath({
+        '/reco/recommendations': {
+          items: [
+            {
+              post_id: 'post-other',
+              title: '别人发布的帖子',
+              board: 'service',
+              reco_score: 0.8,
+              reason: null,
+              content: '别人的内容',
+              author_name: '校园同学',
+              author_user_id: 'other-user',
+              like_count: 2,
+              comment_count: 1,
+              liked_by_me: false,
+            },
+          ],
+        },
+        'DELETE /posts/post-other': { body: null, status: 204 },
+        'POST /posts/events': { accepted_count: 1 },
+      }),
+    )
+    const user = userEvent.setup()
+
+    renderPostsPage()
+
+    const other = await screen.findByLabelText('帖子：别人发布的帖子')
+    await user.click(within(other).getByRole('button', { name: '更多操作：别人发布的帖子' }))
+    await user.click(screen.getByRole('menuitem', { name: '删除帖子' }))
+
+    await waitFor(() => {
+      expect(screen.queryByText('别人发布的帖子')).not.toBeInTheDocument()
+    })
   })
 
   it('推荐项缺少发布时间时不显示发布时间占位', async () => {
