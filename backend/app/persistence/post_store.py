@@ -407,6 +407,17 @@ class PostStore:
                 author_uid = None
             if not allow_any and (author_uid is None or author_uid != user_id):
                 return "forbidden"
+            if self._is_configured_seed_post(post_id):
+                connection.execute(
+                    """
+                    INSERT INTO post_seed_deletions (post_id, deleted_by)
+                    VALUES (?, ?)
+                    ON CONFLICT(post_id) DO UPDATE SET
+                        deleted_by = excluded.deleted_by,
+                        deleted_at = datetime('now','localtime')
+                    """,
+                    (post_id, user_id),
+                )
             connection.execute("DELETE FROM posts WHERE post_id = ?", (post_id,))
         return "deleted"
 
@@ -795,6 +806,12 @@ class PostStore:
 
                 CREATE INDEX IF NOT EXISTS idx_post_events_type_post
                 ON post_events(event_type, post_id);
+
+                CREATE TABLE IF NOT EXISTS post_seed_deletions (
+                    post_id TEXT PRIMARY KEY,
+                    deleted_by INTEGER,
+                    deleted_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+                );
                 """
             )
             self._ensure_post_author_user_id_column(connection)
@@ -817,6 +834,8 @@ class PostStore:
         inserted_post_ids: dict[str, str] = {}
         for row in seed_rows:
             post_id, board, title, content, author_name, created_at, like_count, comment_count, user_id = row
+            if self._seed_post_was_deleted(connection, post_id):
+                continue
             existing = self._post_seed_row(connection, post_id)
             if existing is not None:
                 if self._seed_post_changed(existing, row):
@@ -1099,6 +1118,24 @@ class PostStore:
             or int(existing["comment_count"]) != comment_count
             or existing_user_id != user_id
         )
+
+    def _seed_post_was_deleted(self, connection: Connection, post_id: str) -> bool:
+        """Return whether a configured seed post was explicitly deleted."""
+
+        row = connection.execute(
+            "SELECT 1 FROM post_seed_deletions WHERE post_id = ?",
+            (post_id,),
+        ).fetchone()
+        return row is not None
+
+    def _is_configured_seed_post(self, post_id: str) -> bool:
+        """Return whether the current seed file owns the given post ID."""
+
+        try:
+            seed_data = self._load_seed_data()
+        except (FileNotFoundError, ValueError):
+            return False
+        return any(row[0] == post_id for row in seed_data.posts)
 
     def _available_seed_id(
         self,

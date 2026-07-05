@@ -44,6 +44,11 @@ def _ensure_users_table(sqlite_path: str) -> None:
         tmp_store.create(username="test_user", password="test", display_name="测试用户")
     except ValueError:
         pass  # 已存在则跳过
+    # 种子文件中的 post-service-print 绑定 user_id=2，测试库需要对应用户满足 FK。
+    try:
+        tmp_store.create(username="test_user_2", password="test", display_name="我生活你主演")
+    except ValueError:
+        pass  # 已存在则跳过
 
 
 def _fake_user() -> UserRow:
@@ -336,6 +341,23 @@ def test_delete_post_allows_admin_for_post_without_author_user_id(tmp_path) -> N
 
     assert response.status_code == 204
     assert client.get("/posts/post-library-seat?user_id=student-1").status_code == 404
+
+
+def test_deleted_seed_post_is_not_reseeded_after_store_restart(tmp_path) -> None:
+    """删除过的种子帖在新的 PostStore 初始化时不会再次写回。"""
+
+    client = _client(tmp_path)
+    client.get("/reco/recommendations?user_id=user-1&limit=10")
+
+    app.dependency_overrides[get_current_user] = _fake_admin_user
+    response = client.delete("/posts/post-library-seat")
+    app.dependency_overrides[get_current_user] = _fake_user
+
+    assert response.status_code == 204
+
+    restarted_store = PostStore(_settings_for_tmp_db(tmp_path))
+    assert restarted_store.get_post("post-library-seat") is None
+
 
 def test_empty_store_seeds_current_demo_posts(tmp_path) -> None:
     """空库初始化后写入当前策划好的两条示例帖子。"""
