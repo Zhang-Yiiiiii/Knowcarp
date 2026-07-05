@@ -6408,6 +6408,18 @@ textarea {
   font-size: 14px;
 }
 
+@media (max-width: 780px) {
+  .page.notif-page .notif-page-header {
+    align-items: flex-start;
+    flex-direction: column;
+    justify-content: flex-start;
+    text-align: left;
+  }
+
+  .page.notif-page .notif-page-header > div {
+    width: 100%;
+  }
+}
 
 /* ---- 设置页（三列卡片布局） ---- */
 .settings-layout {
