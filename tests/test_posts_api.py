@@ -80,6 +80,22 @@ def _fake_user_with_id(user_id: int, display_name: str = "") -> UserRow:
     )
 
 
+def _fake_admin_user(user_id: int = 99, display_name: str = "管理员") -> UserRow:
+    """创建一个管理员测试用户。"""
+    return UserRow(
+        id=user_id,
+        username=f"admin_user_{user_id}",
+        password="",
+        display_name=display_name,
+        email="",
+        avatar="",
+        role="admin",
+        bio="",
+        status="active",
+        created_at="2026-01-01T00:00:00",
+        updated_at="2026-01-01T00:00:00",
+    )
+
 def _client(tmp_path: Path) -> TestClient:
     sqlite_path = tmp_path / "knowcarp.sqlite3"
     _ensure_users_table(str(sqlite_path))
@@ -290,6 +306,36 @@ def test_delete_post_rejects_non_author(tmp_path) -> None:
     detail = client.get(f"/posts/{created['post_id']}?user_id=student-1")
     assert detail.status_code == 200
 
+
+def test_delete_post_allows_admin_for_other_author(tmp_path) -> None:
+    """管理员可以删除其他用户发布的帖子。"""
+
+    client = _client(tmp_path)
+    created = client.post(
+        "/posts",
+        json={"board": "general", "title": "管理员可删", "content": "管理员删除权限验证正文"},
+    ).json()
+
+    app.dependency_overrides[get_current_user] = _fake_admin_user
+    response = client.delete(f"/posts/{created['post_id']}")
+    app.dependency_overrides[get_current_user] = _fake_user
+
+    assert response.status_code == 204
+    assert client.get(f"/posts/{created['post_id']}?user_id=student-1").status_code == 404
+
+
+def test_delete_post_allows_admin_for_post_without_author_user_id(tmp_path) -> None:
+    """管理员可以删除没有真实作者 ID 的示例或历史帖子。"""
+
+    client = _client(tmp_path)
+    client.get("/reco/recommendations?user_id=user-1&limit=10")
+
+    app.dependency_overrides[get_current_user] = _fake_admin_user
+    response = client.delete("/posts/post-library-seat")
+    app.dependency_overrides[get_current_user] = _fake_user
+
+    assert response.status_code == 204
+    assert client.get("/posts/post-library-seat?user_id=student-1").status_code == 404
 
 def test_empty_store_seeds_current_demo_posts(tmp_path) -> None:
     """空库初始化后写入当前策划好的两条示例帖子。"""

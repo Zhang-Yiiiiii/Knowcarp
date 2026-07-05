@@ -100,7 +100,7 @@ type RecommendationState =
 
 export function PostsPage() {
   const { settings } = useSettings()
-  const { userId: authUserId, isAuthenticated } = useAuth()
+  const { userId: authUserId, isAuthenticated, isAdmin } = useAuth()
   const { toast } = useToast()
   const navigate = useNavigate()
   // 已登录用户用真实 ID，未登录访客用本地生成的 visitor ID
@@ -366,6 +366,7 @@ export function PostsPage() {
               setOpenMenuPostId((current) => (current === postId ? null : postId))
             }
             onRequestDelete={handleDeletePost}
+            canDeleteAnyPost={isAdmin}
           />
         </section>
 
@@ -404,6 +405,7 @@ function RecommendationList({
   openMenuPostId,
   onTogglePostMenu,
   onRequestDelete,
+  canDeleteAnyPost,
 }: {
   apiBaseUrl: string
   userId: string  // 仅用于状态比较（检测用户切换），不传给子组件
@@ -435,6 +437,7 @@ function RecommendationList({
   openMenuPostId: string | null
   onTogglePostMenu: (postId: string) => void
   onRequestDelete: (item: RecommendationDisplayItem) => void
+  canDeleteAnyPost: boolean
 }) {
   const highlightRef = useRef<HTMLElement | null>(null)
   // 列表加载完成后把被高亮的帖子滚动到视口中央。
@@ -477,7 +480,7 @@ function RecommendationList({
           const post = toPostViewModel(item, author.name, item.post_id === expandedCommentPostId)
           const bodyExpanded = item.post_id === expandedBodyPostId
           const publishedDate = formatPostPublishedDate(item.created_at)
-          const ownedByMe = isPostOwnedByUser(item, userId)
+          const canDeletePost = canDeleteAnyPost || isPostOwnedByUser(item, userId)
 
           return (
             <article
@@ -508,7 +511,7 @@ function RecommendationList({
                         <span className="post-published-date">{publishedDate}</span>
                       ) : null}
                     </span>
-                    {ownedByMe ? (
+                    {canDeletePost ? (
                       <PostMenuButton
                         postTitle={item.title}
                         isOpen={openMenuPostId === item.post_id}
@@ -941,4 +944,3 @@ function stableIndex(value: string, size: number): number {
   const total = Array.from(value).reduce((sum, char) => sum + char.charCodeAt(0), 0)
   return size > 0 ? total % size : 0
 }
-

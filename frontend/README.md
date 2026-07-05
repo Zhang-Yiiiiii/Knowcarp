@@ -59,7 +59,7 @@ npm run build      # 类型检查 + 生产构建
 - 接口字段严格对应 [../docs/api-contract.md](../docs/api-contract.md)；后端字段改名只波及 `src/api/`（`useChat` 把后端 snake_case 映射为前端 camelCase 模型）。
 - 后端帖子推荐接口为 `GET /reco/recommendations?user_id=<userId>&limit=10&scene=feed&sort=recommended|hot|latest`；后端根据传入的 `user_id` 返回 `liked_by_me` 和 `author_user_id`，`sort=hot` 按 `like_count * 3 + read_count * 2 + comment_count * 4` 排序，`sort=latest` 按帖子发布时间倒序，请求失败时不使用本地 demo 数据兜底。推荐 tab 的“显示已读/互动过的帖子”开关会追加 `disable_consumed_filter=true`，用于本地调试已消费帖子过滤；热门和最新 tab 不受该开关影响。
 - 发布帖子调用 `POST /posts`，通过 JWT `Authorization: Bearer <token>` 认证；请求体包含 `title`、`content`、`board`；标题限制 40 字，正文限制 1500 字。发布入口在帖子页内打开非全屏子界面，发布成功后把新帖插入当前信息流顶部，正文在卡片中保留用户输入的换行。
-- 删除帖子调用 `DELETE /posts/{post_id}`，通过 JWT 认证。只有 `author_user_id` 与当前用户 ID 一致的帖子会在前端显示删除入口，后端仍会做权限校验。
+- 删除帖子调用 `DELETE /posts/{post_id}`，通过 JWT 认证。发布者本人或管理员会在前端显示删除入口，后端仍会校验作者或 `role='admin'`。
 - 后端不提供浏览数字段；评论数以后端评论表实时派生的 `comment_count` 为准，口径为主评论 + 一层回复。
 - 点赞/取消点赞调用 `POST /posts/{post_id}/like` / `DELETE /posts/{post_id}/like`，通过 JWT `Authorization: Bearer <token>` 认证。
 - 评论列表调用 `GET /posts/{post_id}/comments?user_id=<userId>&sort=default|latest`；默认排序按点赞优先，最新排序按发布时间优先。`user_id` 为可选参数，传入后返回 `liked_by_me`。

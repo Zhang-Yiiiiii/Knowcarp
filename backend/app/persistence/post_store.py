@@ -388,8 +388,8 @@ class PostStore:
             raise RuntimeError("Created post could not be loaded.")
         return post
 
-    def delete_post(self, post_id: str, *, user_id: int) -> str:
-        """仅允许作者删除帖子；返回 deleted / forbidden / missing。"""
+    def delete_post(self, post_id: str, *, user_id: int, allow_any: bool = False) -> str:
+        """允许作者删除自己的帖子；allow_any=True 时允许管理员删除任意帖子。"""
 
         self._ensure_schema()
         with self._connect() as connection:
@@ -405,7 +405,7 @@ class PostStore:
                 author_uid = int(author_user_id) if author_user_id is not None else None
             except (ValueError, TypeError):
                 author_uid = None
-            if author_uid is None or author_uid != user_id:
+            if not allow_any and (author_uid is None or author_uid != user_id):
                 return "forbidden"
             connection.execute("DELETE FROM posts WHERE post_id = ?", (post_id,))
         return "deleted"
