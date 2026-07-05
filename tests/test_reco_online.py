@@ -13,11 +13,13 @@ from app.api.dependencies import get_post_store, get_reco_pipeline
 from app.config import Settings
 from app.main import app
 from app.persistence.post_store import PostStore
+from app.persistence.user_store import UserStore
 from app.reco.online import (
     OnlineBehaviorRepository,
     OnlinePopularityRecall,
     OnlineVectorRecall,
     PostStoreRepository,
+    build_online_pipeline,
 )
 
 
@@ -32,6 +34,17 @@ def _store(tmp_path: Path) -> PostStore:
     finally:
         if old_sqlite_path is not None:
             os.environ["APP_SQLITE_PATH"] = old_sqlite_path
+    user_store = UserStore()
+    user_store._db_path = str(config.app_sqlite_path)
+    user_store._ensure_schema()
+    try:
+        user_store.create(username="test_user", password="test", display_name="测试用户")
+    except ValueError:
+        pass
+    try:
+        user_store.create(username="test_user_2", password="test", display_name="我生活你主演")
+    except ValueError:
+        pass
     return PostStore(config)
 
 
@@ -336,3 +349,41 @@ def test_online_popularity_recall_keeps_post_store_feed_order(tmp_path) -> None:
         "post-library-seat",
         "post-service-print",
     ]
+
+
+class _FakePostRecord:
+    def __init__(self, index: int) -> None:
+        self.post_id = f"same-board-{index}"
+        self.board = "general"
+        self.title = f"同板块帖子 {index}"
+        self.content = "正文"
+        self.created_at = f"2026-01-{index + 1:02d}T00:00:00+00:00"
+
+
+class _FakePostStore:
+    def __init__(self, count: int) -> None:
+        self._records = [_FakePostRecord(i) for i in range(count)]
+
+    def list_posts(self, *, user_id=None, limit=10):
+        del user_id
+        return self._records[:limit]
+
+    def get_post(self, post_id: str):
+        return next((record for record in self._records if record.post_id == post_id), None)
+
+    def consumed_post_ids(self, user_id: str) -> set[str]:
+        del user_id
+        return set()
+
+    def event_user_ids(self) -> set[str]:
+        return set()
+
+
+def test_online_pipeline_allows_ten_posts_per_board() -> None:
+    """在线推荐每个板块最多保留 10 条，而不是旧的 3 条。"""
+
+    pipeline = build_online_pipeline(_FakePostStore(11))
+
+    items = pipeline.recommend("user-1", top_k=20, filter_consumed=False)
+
+    assert len(items) == 10

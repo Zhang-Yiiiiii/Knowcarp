@@ -205,7 +205,7 @@ def build_online_pipeline(store: PostStore) -> RecommendationPipeline:
         recallers,
         post_repo,
         behavior_repo,
-        max_per_board=3,
+        max_per_board=10,
     )
 
 
